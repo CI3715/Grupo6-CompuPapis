@@ -13,33 +13,33 @@ pub mod sqlite_repo;
 pub mod tasas_monedas;
 
 #[cfg(test)]
-#[path = "pruebas/memoria_pruebas.rs"]
+#[path = "pruebas/soporte/memoria_pruebas.rs"]
 mod memoria_pruebas;
 #[cfg(test)]
-#[path = "pruebas/respaldo_y_sincronizacion.rs"]
+#[path = "pruebas/respaldo_y_sincronizacion/mod.rs"]
 mod pruebas_respaldo_y_sincronizacion;
 
 #[cfg(test)]
-#[path = "pruebas/pruebas_movimientos.rs"]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
 #[cfg(test)]
-#[path = "pruebas/pruebas_integracion.rs"]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_integracion.rs"]
 mod pruebas_integracion;
 
 #[cfg(test)]
-#[path = "pruebas/pruebas_patrimonio.rs"]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_patrimonio.rs"]
 mod pruebas_patrimonio;
 
 // Registra el módulo de pruebas de tasas y monedas para cargo test
 #[cfg(test)]
-#[path = "pruebas/pruebas_sincronizacion.rs"]
+#[path = "pruebas/sincronizacion_grupal/pruebas_sincronizacion.rs"]
 mod pruebas_sincronizacion;
 #[cfg(test)]
-#[path = "pruebas/pruebas_tasas_cambio.rs"]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_tasas_cambio.rs"]
 mod pruebas_tasas_cambio;
 #[cfg(test)]
-#[path = "pruebas/pruebas_tasas_monedas.rs"]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_tasas_monedas.rs"]
 mod pruebas_tasas_monedas;
 
 // Importa los tipos y casos de uso del dominio, incluyendo consulta de patrimonio

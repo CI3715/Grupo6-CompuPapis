@@ -333,7 +333,7 @@ solo INSERT para operaciones financieras y triggers contra UPDATE/DELETE.
 
 ### Regresiones de patrimonio y persistencia
 
-`app/src-tauri/src/pruebas/pruebas_patrimonio.rs` añade seis pruebas al motor integrado:
+`app/src-tauri/src/pruebas/monedas_y_patrimonio/pruebas_patrimonio.rs` añade seis pruebas al motor integrado:
 
 | Prueba                                                                           | Resultado esperado                                                                                                                                                                         |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -84,11 +84,7 @@ fn crear_cuenta_y_movimientos_base(repo: &mut RepositorioSqlite) -> String {
     cid
 }
 
-#[path = "respaldo_y_sincronizacion/exportacion.rs"]
 mod exportacion;
-#[path = "respaldo_y_sincronizacion/fusion.rs"]
 mod fusion;
-#[path = "respaldo_y_sincronizacion/respaldo.rs"]
 mod respaldo;
-#[path = "respaldo_y_sincronizacion/sincronizacion.rs"]
 mod sincronizacion;

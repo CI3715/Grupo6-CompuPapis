@@ -77,7 +77,7 @@ fn datos_gasto_grupo(datos: &Value) -> Value {
 }
 
 #[cfg(test)]
-#[path = "../pruebas/social_tests.rs"]
+#[path = "../pruebas/sincronizacion_grupal/social_tests.rs"]
 mod tests;
 
 #[tauri::command]
