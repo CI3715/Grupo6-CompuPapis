@@ -61,6 +61,90 @@ fn exportar_conserva_eventos() {
 }
 
 #[test]
+fn exportar_archivo_claro() {
+    let dir = DirTemp::nuevo("archivo_claro");
+    let mut repo = bd_en(dir.path(), "libro");
+    crear_cuenta_y_movimientos_base(&mut repo);
+
+    let antes = repo.obtener_eventos().unwrap();
+    let ruta = dir.path().join("respaldo.ndjson");
+    let res = exportar_a_archivo(&repo, &ruta, false, None, None).unwrap();
+
+    let texto = std::fs::read_to_string(&ruta).unwrap();
+    let lineas: Vec<&str> = texto.lines().collect();
+
+    // Revisamos el encabezado
+    let encabezado: serde_json::Value = serde_json::from_str(lineas[0]).unwrap();
+
+    assert_eq!(encabezado["formato"], "cuentas-claras-libro");
+    assert_eq!(encabezado["version"], 1);
+    assert_eq!(encabezado["cantidad_eventos"].as_u64().unwrap(), antes.len() as u64);
+    assert_eq!(encabezado["fecha_exportacion"].as_str().unwrap(), res.fecha_exportacion.as_str());
+    assert!(chrono::DateTime::parse_from_rfc3339(&res.fecha_exportacion).is_ok());
+    assert_eq!(lineas.len(), antes.len() + 1);
+
+    let mut eventos = Vec::new();
+
+    for linea in &lineas[1..] {
+        let dato: serde_json::Value = serde_json::from_str(linea).unwrap();
+        eventos.push(dato);
+    }
+
+    // Vemos si se guardaron todos los datos
+    for ev in &antes {
+        let dato = eventos.iter().find(|e| e["id"].as_str() == Some(ev.id.as_str())).unwrap();
+
+        assert_eq!(dato["tipo"].as_str().unwrap(), ev.tipo.as_str());
+        assert_eq!(dato["dispositivo_origen"].as_str().unwrap(), ev.dispositivo_origen.as_str());
+        assert_eq!(dato["momento_registro"].as_str().unwrap(), ev.momento_registro.to_rfc3339());
+
+        let datos: serde_json::Value = serde_json::from_str(&ev.datos_json).unwrap();
+        assert_eq!(dato["datos"], datos);
+    }
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn exportar_archivo_cifrado() {
+    let dir = DirTemp::nuevo("archivo_cifrado");
+    let mut repo = bd_en(dir.path(), "libro");
+    crear_cuenta_y_movimientos_base(&mut repo);
+
+    let antes = repo.obtener_eventos().unwrap();
+
+    let (bytes, cant, fecha) = exportar_bytes(
+        &repo,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+
+    // Chequeamos que no se puedan leer los datos
+    let texto = String::from_utf8_lossy(&bytes);
+
+    assert!(es_archivo_cifrado(&bytes));
+    assert!(!texto.contains("Efectivo USD"));
+    assert!(!texto.contains("Mercado semanal"));
+    assert!(!texto.contains("151.67"));
+    assert!(!texto.contains(FRASE_PRUEBA));
+    assert_eq!(cant, antes.len());
+
+    // Recuperamos el contenido del archivo
+    let plano = descifrar(&bytes, FRASE_PRUEBA).unwrap();
+    let fecha = chrono::DateTime::parse_from_rfc3339(&fecha)
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+
+    let esperado = crate::respaldo::serializar_eventos_ndjson(&antes, fecha).unwrap();
+
+    assert_eq!(plano.as_slice(), esperado.as_bytes());
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
 fn reconstruir_saldo_exportado() {
     use crate::domain::ejecutar_corregir_movimiento;
 
