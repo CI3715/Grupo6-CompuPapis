@@ -173,14 +173,104 @@ pub fn serializar_eventos_ndjson(
     Ok(texto)
 }
 
-/// Punto de implementación de lectura y validación para la Entrega 8.
 pub fn parsear_eventos_ndjson(
-    _contenido: &str,
+    contenido: &str,
 ) -> Result<(EncabezadoLibro, Vec<EventoLibro>), ErrorDominio> {
-    Err(ErrorDominio::nuevo(
-        "archivo",
-        "La lectura de eventos aún no está implementada.",
-    ))
+    #[derive(Deserialize)]
+    struct EventoArchivo {
+        id: String,
+        tipo: String,
+        momento_registro: DateTime<chrono::FixedOffset>,
+        dispositivo_origen: String,
+        datos: Value,
+    }
+
+    let mut lineas = contenido.lines();
+
+    // Leemos el encabezado
+    let primera = match lineas.next() {
+        Some(l) => l,
+        None => return Err(ErrorDominio::nuevo("archivo", "Archivo vacío.")),
+    };
+
+    let encabezado: EncabezadoLibro = serde_json::from_str(primera)
+        .map_err(|_| ErrorDominio::nuevo("archivo", "Encabezado inválido."))?;
+
+    if encabezado.formato != FORMATO_LIBRO {
+        return Err(ErrorDominio::nuevo("archivo", "Formato no reconocido."));
+    }
+
+    if encabezado.version != VERSION_FORMATO_ACTUAL {
+        let msg = format!(
+            "Versión {} no soportada, se esperaba la {}.",
+            encabezado.version, VERSION_FORMATO_ACTUAL
+        );
+        return Err(ErrorDominio::nuevo("version", &msg));
+    }
+
+    let fecha = DateTime::parse_from_rfc3339(&encabezado.fecha_exportacion)
+        .map_err(|_| ErrorDominio::nuevo("archivo", "Fecha de exportación inválida."))?;
+
+    if fecha.offset().local_minus_utc() != 0 {
+        return Err(ErrorDominio::nuevo("archivo", "La fecha debe estar en UTC."));
+    }
+
+    // No usamos la cantidad del encabezado para reservar memoria
+    let mut eventos = Vec::new();
+
+    // Revisamos cada evento
+    for (i, linea) in lineas.enumerate() {
+        let error = |msg: &str| {
+            ErrorDominio::nuevo("archivo", &format!("Línea {}: {}", i + 2, msg))
+        };
+
+        if eventos.len() == encabezado.cantidad_eventos {
+            return Err(error("Sobran eventos."));
+        }
+
+        let dato: EventoArchivo = serde_json::from_str(linea)
+            .map_err(|_| error("No se pudo leer el evento."))?;
+
+        if uuid::Uuid::parse_str(&dato.id).is_err() {
+            return Err(error("Id inválido."));
+        }
+
+        if dato.dispositivo_origen.trim().is_empty() {
+            return Err(error("Falta el dispositivo de origen."));
+        }
+
+        if dato.momento_registro.offset().local_minus_utc() != 0 {
+            return Err(error("Fecha fuera de UTC."));
+        }
+
+        if !dato.datos.is_object() {
+            return Err(error("Se esperaba un objeto JSON."));
+        }
+
+        let datos = dato.datos.to_string();
+
+        if !crate::domain::datos_evento_validos(&dato.tipo, &datos) {
+            return Err(error("Los datos no corresponden al tipo de evento."));
+        }
+
+        eventos.push(EventoLibro {
+            id: dato.id,
+            tipo: dato.tipo,
+            momento_registro: dato.momento_registro.with_timezone(&Utc),
+            dispositivo_origen: dato.dispositivo_origen,
+            datos_json: datos,
+        });
+    }
+
+    if eventos.len() != encabezado.cantidad_eventos {
+        let msg = format!(
+            "Se esperaban {} eventos y hay {}.",
+            encabezado.cantidad_eventos, eventos.len()
+        );
+        return Err(ErrorDominio::nuevo("archivo", &msg));
+    }
+
+    Ok((encabezado, eventos))
 }
 
 fn construir_aad(
