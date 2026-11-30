@@ -35,6 +35,8 @@ Se elige **AES-256-GCM** (`ring::aead::AES_256_GCM`, identificado por `ALGORITMO
 - **Datos Asociados Autenticados (AAD)**: se autentican exactamente los **77 bytes crudos** del encabezado binario (`EncabezadoCifrado::a_bytes()` al cifrar y `&contenido[..TAMANO_ENCABEZADO]` al descifrar). Así, cualquier modificación de un solo bit en el encabezado invalida la etiqueta GCM antes de aceptar el texto plano.
 - **Limpieza en memoria**: las claves derivadas de 32 bytes se envuelven en `zeroize::Zeroizing` para borrarlas al salir de ámbito.
 
+Los nuevos respaldos y lotes se escriben en formato binario. Para conservar los archivos y lotes ya publicados, el adaptador real también lee el envoltorio JSON anterior y verifica su AAD original, sus algoritmos y sus parámetros antes de aceptar los datos. Las versiones anteriores de la aplicación pueden no leer los nuevos lotes binarios: se deben actualizar todos los dispositivos antes de continuar la sincronización.
+
 #### 2.1. Estructura del envoltorio binario (`EncabezadoCifrado`)
 Cada archivo cifrado (`.ccbackup` y `.ccsync`) usa un formato binario directo en **orden big-endian** sin codificación textual intermedia. Consta de un encabezado fijo en claro de **`TAMANO_ENCABEZADO = 77` bytes** (`EncabezadoCifrado`) seguido inmediatamente por la carga cifrada y su etiqueta de autenticación GCM (`texto_cifrado || etiqueta_gcm` de 16 bytes):
 

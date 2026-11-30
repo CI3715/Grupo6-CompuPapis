@@ -346,12 +346,15 @@ pub fn parsear_eventos_ndjson(
         .map_err(|_| ErrorDominio::nuevo("archivo", "Encabezado inválido."))?;
 
     if encabezado.formato != FORMATO_LIBRO {
-        return Err(ErrorDominio::nuevo("archivo", "Formato no reconocido."));
+        return Err(ErrorDominio::nuevo(
+            "archivo",
+            "El archivo no corresponde a un respaldo de Cuentas Claras.",
+        ));
     }
 
     if encabezado.version != VERSION_FORMATO_ACTUAL {
         let msg = format!(
-            "Versión {} no soportada, se esperaba la {}.",
+            "Versión de formato no soportada: el archivo tiene la versión {} y esta aplicación soporta la versión {}.",
             encabezado.version, VERSION_FORMATO_ACTUAL
         );
         return Err(ErrorDominio::nuevo("version", &msg));
@@ -401,7 +404,10 @@ pub fn parsear_eventos_ndjson(
         let datos = dato.datos.to_string();
 
         if !crate::domain::datos_evento_validos(&dato.tipo, &datos) {
-            return Err(error("Los datos no corresponden al tipo de evento."));
+            return Err(ErrorDominio::nuevo(
+                "archivo",
+                &format!("Los datos del evento en la línea {} no son válidos.", i + 2),
+            ));
         }
 
         eventos.push(EventoLibro {

@@ -375,7 +375,8 @@ impl RepositorioSqlite {
                 } else {
                     res.rechazados.push(crate::domain::EventoRechazado {
                         evento_id: ev.id.clone(),
-                        motivo: "Ya existe un evento con ese id y otros datos.".to_string(),
+                        motivo: "El identificador ya existe en el libro con un contenido distinto."
+                            .to_string(),
                     });
                 }
 
