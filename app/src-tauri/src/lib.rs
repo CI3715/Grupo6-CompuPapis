@@ -1,34 +1,45 @@
+#[path = "infraestructura/autenticacion.rs"]
 mod autenticacion;
 mod diagnostico_libro;
 pub mod respaldo;
 pub mod sincronizacion;
 pub mod sincronizacion_personal;
+#[path = "infraestructura/social.rs"]
 mod social;
 use crate::domain::RegistrarMovimiento;
 pub mod domain;
+#[path = "infraestructura/sqlite_repo.rs"]
 pub mod sqlite_repo;
 pub mod tasas_monedas;
 
 #[cfg(test)]
+#[path = "pruebas/memoria_pruebas.rs"]
 mod memoria_pruebas;
 #[cfg(test)]
+#[path = "pruebas/pruebas_entrega8.rs"]
 mod pruebas_entrega8;
 
 #[cfg(test)]
+#[path = "pruebas/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
 #[cfg(test)]
+#[path = "pruebas/pruebas_integracion.rs"]
 mod pruebas_integracion;
 
 #[cfg(test)]
+#[path = "pruebas/pruebas_patrimonio.rs"]
 mod pruebas_patrimonio;
 
 // Registra el módulo de pruebas de tasas y monedas para cargo test
 #[cfg(test)]
+#[path = "pruebas/pruebas_sincronizacion.rs"]
 mod pruebas_sincronizacion;
 #[cfg(test)]
+#[path = "pruebas/pruebas_tasas_cambio.rs"]
 mod pruebas_tasas_cambio;
 #[cfg(test)]
+#[path = "pruebas/pruebas_tasas_monedas.rs"]
 mod pruebas_tasas_monedas;
 
 // Importa los tipos y casos de uso del dominio, incluyendo consulta de patrimonio

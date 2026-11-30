@@ -77,7 +77,7 @@ fn datos_gasto_grupo(datos: &Value) -> Value {
 }
 
 #[cfg(test)]
-#[path = "social_tests.rs"]
+#[path = "../pruebas/social_tests.rs"]
 mod tests;
 
 #[tauri::command]

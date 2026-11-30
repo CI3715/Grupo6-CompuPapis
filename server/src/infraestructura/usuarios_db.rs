@@ -42,7 +42,7 @@ mod tests {
 
         let pool = PgPool::connect(&url).await.unwrap();
 
-        sqlx::raw_sql(include_str!("../migrations/001_usuarios.sql"))
+        sqlx::raw_sql(include_str!("../../migrations/001_usuarios.sql"))
             .execute(&pool)
             .await
             .unwrap();
@@ -108,7 +108,7 @@ mod tests {
 
         assert_eq!(base, "cuentas_claras_pruebas");
 
-        sqlx::raw_sql(include_str!("../migrations/001_usuarios.sql"))
+        sqlx::raw_sql(include_str!("../../migrations/001_usuarios.sql"))
             .execute(&pool)
             .await?;
 

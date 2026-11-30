@@ -4,5 +4,5 @@ pub use crate::memoria_pruebas::RepositorioEnMemoria;
 pub use cuentas_claras_dominio::*;
 
 #[cfg(test)]
-#[path = "domain/tests.rs"]
+#[path = "pruebas/domain_tests.rs"]
 mod tests;

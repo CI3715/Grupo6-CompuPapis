@@ -2,14 +2,19 @@
 //!
 //! Dirigido al equipo backend para gestionar el arranque y contratos de sincronización
 
+#[path = "infraestructura/amistades_db.rs"]
 pub mod amistades_db;
 mod auth;
+#[path = "infraestructura/db.rs"]
 mod db;
 pub mod division;
+#[path = "infraestructura/gastos_db.rs"]
 pub mod gastos_db;
 mod grupos;
+#[path = "infraestructura/sincronizacion_db.rs"]
 pub mod sincronizacion_db;
 mod social;
+#[path = "infraestructura/usuarios_db.rs"]
 pub mod usuarios_db;
 
 use axum::{
@@ -733,5 +738,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
-#[path = "pruebas.rs"]
+#[path = "pruebas/servidor.rs"]
 mod tests;

@@ -706,10 +706,10 @@ mod tests {
             .await
             .unwrap();
         for sql in [
-            include_str!("../migrations/001_usuarios.sql"),
-            include_str!("../migrations/002_grupos.sql"),
-            include_str!("../migrations/003_gastos.sql"),
-            include_str!("../migrations/010_amistades.sql"),
+            include_str!("../../migrations/001_usuarios.sql"),
+            include_str!("../../migrations/002_grupos.sql"),
+            include_str!("../../migrations/003_gastos.sql"),
+            include_str!("../../migrations/010_amistades.sql"),
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
         }
