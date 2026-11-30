@@ -198,6 +198,125 @@ fn importaciones_concurrentes_del_mismo_archivo_no_duplican() {
 }
 
 #[test]
+fn importar_eventos_repetidos_en_un_archivo() {
+    let dir = DirTemp::nuevo("eventos_repetidos");
+    let mut origen = bd_en(dir.path(), "origen");
+    let mut destino = bd_en(dir.path(), "destino");
+
+    let cid = crear_cuenta_y_movimientos_base(&mut origen);
+    let antes = origen.obtener_eventos().unwrap();
+
+    let mut eventos = antes.clone();
+    let ev = antes[0].clone();
+    let mut distinto = ev.clone();
+
+    // Cambiamos los datos pero dejamos el mismo id
+    let mut datos: serde_json::Value = serde_json::from_str(&ev.datos_json).unwrap();
+    datos["nombre"] = serde_json::json!("Otra cuenta");
+    distinto.datos_json = datos.to_string();
+
+    eventos.push(ev.clone());
+    eventos.push(distinto);
+
+    let texto = crate::respaldo::serializar_eventos_ndjson(
+        &eventos,
+        ev.momento_registro,
+    )
+    .unwrap();
+
+    let res = importar_bytes(&mut destino, texto.as_bytes(), None).unwrap();
+
+    assert_eq!(res.nuevos, 3);
+    assert_eq!(res.ya_existian, 1);
+    assert_eq!(res.rechazados.len(), 1);
+    assert_eq!(res.rechazados[0].evento_id, ev.id);
+    assert!(!res.rechazados[0].motivo.is_empty());
+
+    let despues = destino.obtener_eventos().unwrap();
+    assert_eq!(despues.len(), antes.len());
+
+    // Vemos si quedaron los eventos originales
+    for e in &antes {
+        let guardado = despues.iter().find(|d| d.id == e.id).unwrap();
+        assert!(crate::domain::eventos_equivalentes(e, guardado));
+    }
+
+    let res = importar_bytes(&mut destino, texto.as_bytes(), None).unwrap();
+
+    assert_eq!(res.nuevos, 0);
+    assert_eq!(res.ya_existian, 4);
+    assert_eq!(res.rechazados.len(), 1);
+    assert_eq!(destino.obtener_eventos().unwrap(), despues);
+
+    let det = ejecutar_obtener_detalle_cuenta(&destino, &cid).unwrap();
+    assert_eq!(det.saldo_actual, "151.67");
+}
+
+#[test]
+fn importar_evento_invalido_al_final() {
+    let dir = DirTemp::nuevo("evento_invalido");
+    let mut origen = bd_en(dir.path(), "origen");
+    let mut destino = bd_en(dir.path(), "destino");
+
+    crear_cuenta_y_movimientos_base(&mut origen);
+
+    let disp = destino.dispositivo_id().unwrap();
+    let cuenta = ejecutar_crear_cuenta(
+        &mut destino, "Local", "efectivo", "USD", "50.00", &disp,
+    )
+    .unwrap();
+
+    let antes = destino.obtener_eventos().unwrap();
+
+    let (archivo, _, _) =
+        exportar_bytes(&origen, false, None, None, ParametrosKdf::para_pruebas())
+            .unwrap();
+
+    let texto = String::from_utf8(archivo.clone()).unwrap();
+    let mut lineas: Vec<&str> = texto.lines().collect();
+    let ultimo: serde_json::Value =
+        serde_json::from_str(lineas.pop().unwrap()).unwrap();
+
+    let cambios = [
+        ("id", "id-invalido"),
+        ("dispositivo_origen", ""),
+        ("momento_registro", "2026-11-21T12:00:00-04:00"),
+    ];
+
+    // Probamos cambiando un dato del ultimo evento
+    for (campo, valor) in cambios {
+        let mut dato = ultimo.clone();
+        dato[campo] = serde_json::json!(valor);
+
+        let texto = format!("{}\n{}\n", lineas.join("\n"), dato);
+
+        assert!(importar_bytes(&mut destino, texto.as_bytes(), None).is_err());
+        assert_eq!(destino.obtener_eventos().unwrap(), antes);
+    }
+
+    // Hacemos que el movimiento pertenezca a una cuenta que no existe
+    let mut dato = ultimo;
+    dato["datos"]["cuenta_id"] =
+        serde_json::json!("00000000-0000-4000-8000-000000000001");
+
+    let texto = format!("{}\n{}\n", lineas.join("\n"), dato);
+
+    assert!(parsear_eventos_ndjson(&texto).is_ok());
+    assert!(importar_bytes(&mut destino, texto.as_bytes(), None).is_err());
+    assert_eq!(destino.obtener_eventos().unwrap(), antes);
+
+    let det = ejecutar_obtener_detalle_cuenta(&destino, cuenta.id()).unwrap();
+    assert_eq!(det.saldo_actual, "50.00");
+
+    // Probamos con el archivo original
+    let res = importar_bytes(&mut destino, &archivo, None).unwrap();
+
+    assert_eq!(res.nuevos, 3);
+    assert!(res.rechazados.is_empty());
+    assert_eq!(destino.obtener_eventos().unwrap().len(), antes.len() + 3);
+}
+
+#[test]
 fn fusion_idempotente_archivo_antiguo_no_borra_y_conflicto_se_rechaza() {
     let dir = DirTemp::nuevo("fusion");
     let mut repo_a = bd_en(dir.path(), "a");
