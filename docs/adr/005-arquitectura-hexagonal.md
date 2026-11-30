@@ -25,15 +25,26 @@ La infraestructura implementará puertos definidos por la aplicación y no será
 
 ## Estado de implementación
 
-El libro local tiene un crate `app/crates/dominio` con reglas y puertos de repositorio, reloj e identificadores. Su manifiesto no incluye Tauri, SQLite ni clientes de red. El crate `app/crates/aplicacion` contiene los casos de uso de monedas y tasas y depende del dominio; `app/src-tauri` implementa los adaptadores y conserva módulos de compatibilidad para sus comandos. Un adaptador falso permite probar el dominio con reloj e identificadores controlados.
+## Estado de implementación
 
-En el servidor, autenticación define un puerto de repositorio de identidad, operaciones de aplicación genéricas y un adaptador PostgreSQL separado. Un repositorio falso comprueba las operaciones de identidad sin base de datos; las pruebas del servidor están en `server/src/pruebas/servidor.rs`.
+El libro local separa su núcleo en dos crates independientes bajo app/crates/:
 
-La separación es parcial: todavía hay casos de uso en el crate de dominio y en el adaptador Tauri, el archivo principal del dominio debe dividirse por responsabilidades y los puertos de tiempo e identificadores están asociados al repositorio. La autenticación aún conserva validación y criptografía junto a sus rutas HTTP. Amistades, grupos, gastos y sincronización del servidor requieren puertos propios, capas de aplicación y pruebas con adaptadores falsos; las rutas restantes de `server/src/main.rs` necesitan dividirse. Estas tareas siguen la dirección de esta decisión, pero no se consideran completadas aquí.
+- cuentas-claras-dominio: contiene modelos, eventos inmutables, proyecciones, reglas de negocio y los puertos RepositorioEventos, Reloj y GeneradorId (desacoplados entre sí). Su manifiesto no incluye Tauri, SQLite, clientes de red ni llamadas directas a Utc::now() o Uuid::new_v4().
+- cuentas-claras-aplicacion: contiene los casos de uso de monedas y tasas, reutilizando los puertos unificados Reloj y GeneradorId del dominio sin duplicar contratos.
+- app/src-tauri: actúa como adaptador externo (SQLite, comandos Tauri, red y llavero), inyectando RelojSistema y GeneradorUuid explícitamente en los comandos locales.
 
-Para inspeccionar las dependencias directas desde la raíz:
+En el servidor (server/), cada área expone puertos explícitos (pub trait), casos de uso independientes de HTTP/PostgreSQL, adaptadores sobre PgPool y pruebas unitarias con implementaciones falsas en memoria:
 
-```sh
-cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-dominio --depth 1
-cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-aplicacion --depth 1
-```
+- auth: RepositorioIdentidad, ServicioPassword (Argon2) y ServicioToken (JWT), con validación y criptografía separadas de las rutas HTTP.
+- social: RepositorioSocial y casos de uso de búsqueda exacta y amistades.
+- grupos: RepositorioGrupos y casos de uso de grupos, membresías y aislamiento.
+- gastos y sincronizacion: RepositorioGastos (con idempotencia) y RepositorioSincronizacion (GET /cambios), movidos fuera de server/src/main.rs, que queda dedicado al arranque y la composición de rutas.
+
+Trabajo futuro acotado: dividir el archivo app/crates/dominio/src/lib.rs en submódulos internos por responsabilidad y mover progresivamente el resto de operaciones locales al crate cuentas-claras-aplicacion.
+
+Para verificar la regla de dependencia y los puertos desde la raíz:
+
+    cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-dominio --depth 1
+    cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-aplicacion --depth 1
+    grep -rn "pub trait " server/src/
+    grep -rn "Utc::now\|Uuid::new_v4" app/crates/dominio/src/
