@@ -566,5 +566,7 @@ fn probar_crear_cuentas() {
     let mut repetidos = eventos.clone();
     repetidos.push(eventos[0].clone());
 
-    assert_eq!(proyectar_libro(&repetidos).unwrap().cuentas.len(), 4);
+    let mut libro = RepositorioEnMemoria::default();
+    for evento in &repetidos { libro.guardar_evento(evento).unwrap(); }
+    assert_eq!(ejecutar_listar_cuentas(&libro).unwrap().cuentas.len(), 4);
 }
