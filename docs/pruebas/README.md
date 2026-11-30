@@ -473,10 +473,24 @@ cargo test --manifest-path server/Cargo.toml
 
 ## Entrega 8: cifrado y respaldos
 
-El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs) define el puerto `CifradorRespaldo`, el encabezado binario en claro `EncabezadoCifrado` (77 bytes en big-endian), los errores tipados `ErrorCifrado` y dos adaptadores públicos:
+La suite automatizada de la Entrega 8 está ubicada en [`app/src-tauri/src/pruebas_entrega8/`](../../app/src-tauri/src/pruebas_entrega8/) (submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs`, registrados desde [`app/src-tauri/src/pruebas_entrega8.rs`](../../app/src-tauri/src/pruebas_entrega8.rs)) y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
+
+El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs) define el puerto `CifradorRespaldo`, el encabezado binario en claro `EncabezadoCifrado` (77 bytes en big-endian), los errores tipados `ErrorCifrado`, las advertencias de exportación (`ADVERTENCIA_EXPORTACION_CIFRADA`, `ADVERTENCIA_EXPORTACION_SIN_CIFRAR`, `ResumenExportacion`, `ExportacionBytes`) y dos adaptadores públicos:
 
 - **`CifradorArgon2AesGcm` (adaptador real):** deriva claves con Argon2id (`ParametrosKdf`), cifra y autentica con AES-256-GCM usando los 77 bytes del encabezado binario como AAD y genera sal y nonce aleatorios únicos en cada cifrado.
 - **`CifradorMemoria` (adaptador falso en memoria):** implementación ligera para pruebas sin el costo de Argon2id que usa el mismo encabezado binario, valida longitud mínima de frase, oculta el texto plano mediante flujo SHA-256 y detecta alteraciones mediante etiqueta de integridad.
+
+### Pruebas de exportación NDJSON, advertencias y secretos (`pruebas_entrega8/exportacion.rs`)
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `exportar_libro_vacio` | Exporta un libro vacío sin cifrar y valida encabezado NDJSON con `cantidad_eventos == 0` sin mutar el libro. |
+| `exportar_conserva_eventos` | Exporta eventos en formato NDJSON (RNF-04) y comprueba integridad de campos y no mutación del libro. |
+| `reconstruir_saldo_exportado` | Ejecuta `tools/reconstruir_saldos.mjs` sobre el NDJSON exportado y verifica coincidencia exacta del saldo (`176.67`). |
+| `importar_archivos_invalidos` | Rechaza versión no soportada, archivo incompleto, datos inválidos y JSON malformado sin alterar el libro destino. |
+| `exportar_importar_moneda_propia` | Exporta e importa un libro con moneda propia de 8 decimales, tasas y correcciones preservando el saldo exacto. |
+| `exportar_devuelve_advertencia_en_modo_sin_cifrar_y_cifrado` | Verifica la advertencia devuelta por `exportar_a_archivo` (incluyendo su serialización JSON como `ResumenExportacion`) y `exportar_bytes_con_advertencia` en ambos modos. |
+| `exportacion_sin_cifrar_no_incluye_secretos_ni_tokens` | Comprueba ausencia de tokens Git simulados, tokens de sesión y frases de paso en la exportación sin cifrar (**RF-INT-05**). |
 
 ### Pruebas de contrato compartidas y privacidad (RF-INT-06)
 
@@ -499,6 +513,10 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | `cifrado_ida_y_vuelta_con_parametros_de_produccion_y_sal_unica` | Cifra dos veces con parámetros estándar de producción (`ParametrosKdf::estandar()`), confirma salidas, sales y nonces distintos, ausencia de texto plano/frase y descifrado exacto de ambos resultados. |
 | `dos_exportaciones_del_mismo_libro_generan_sal_y_nonce_unicos` | Exporta el mismo libro dos veces con `exportar_bytes`, deserializa ambos encabezados en claro para verificar salidas, sales y nonces únicos, comprueba ausencia de secretos y valida la importación de ambas copias (incluyendo el adaptador real vía `CifradorRespaldo`). |
 | `cifrado_frase_incorrecta_y_archivo_alterado_fallan_sin_modificar_libro` | Verifica privacidad en claro y exige que frase incorrecta, alteración del ciphertext, alteración de parámetros KDF en el encabezado (AAD) y versión no soportada fallen sin modificar el libro destino. |
+| `validar_frase_doble_rechaza_corta_y_confirmacion_distinta` | Comprueba el rechazo de `validar_frase_doble` ante frases con menos de 12 caracteres útiles (`"frase"`) y confirmaciones que no coinciden (`"confirmacion"`). |
+| `exportacion_cifrada_no_incluye_secretos_ni_frase` | Comprueba explícitamente que la exportación cifrada no contiene tokens Git simulados, tokens de sesión ni la frase de paso (**RF-INT-05**). |
+| `encabezado_cifrado_expone_solo_metadatos_criptograficos` | Inspecciona directamente `FORMATO_CIFRADO` y `EncabezadoCifrado` (`version`, `algoritmo_kdf`, `algoritmo_cifrado`, `parametros_kdf`, `sal`, `nonce`) y verifica que no exponen datos del libro (**RF-INT-06**). |
+| `exportacion_cifrada_no_muta_el_libro` | Verifica explícitamente que `repo.obtener_eventos()` permanece idéntico antes y después de exportar cifrado con `exportar_bytes` y `exportar_a_archivo` (**RF-INT-01**). |
 
 ### Casos automatizados de validación de frase de paso (`respaldo.rs`)
 
@@ -514,6 +532,8 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 Ejecutar las pruebas de cifrado y respaldos desde la raíz del repositorio:
 
 ```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::exportacion
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::respaldo
 cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
 ```
