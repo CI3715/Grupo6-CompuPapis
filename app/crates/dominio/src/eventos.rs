@@ -130,3 +130,17 @@ pub fn id_derivado_evento_servidor(prefijo: &str, evento_servidor_id: &str) -> S
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     uuid::Uuid::from_bytes(bytes).to_string()
 }
+
+pub fn momento_causal(
+    ahora: DateTime<Utc>,
+    eventos: &[EventoLibro],
+) -> Result<DateTime<Utc>, String> {
+    match eventos.iter().map(|e| e.momento_registro).max() {
+        Some(ultimo) if ahora <= ultimo => ultimo
+            .checked_add_signed(chrono::Duration::nanoseconds(1))
+            .ok_or_else(|| {
+                "No se puede asignar un momento posterior al último evento.".to_string()
+            }),
+        _ => Ok(ahora),
+    }
+}
