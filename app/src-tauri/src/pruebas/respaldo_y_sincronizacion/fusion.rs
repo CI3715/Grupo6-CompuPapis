@@ -1092,3 +1092,109 @@ fn evento_de_resolucion_de_gasto_de_grupo_se_valida_por_sus_campos() {
     ));
     assert!(!crate::domain::datos_evento_validos(tipo, r#"{"cuenta_id":"c"}"#));
 }
+
+// ---------------------------------------------------------
+// Resolución del usuario: a qué cuenta se aplica un gasto de grupo
+// ---------------------------------------------------------
+
+/// Evento de resolución escrito `segundos` después del último evento del libro.
+fn evento_resolucion(
+    repo: &RepositorioSqlite,
+    evento_servidor_id: &str,
+    cuenta_id: &str,
+    segundos: i64,
+) -> crate::domain::EventoLibro {
+    let ultimo = repo
+        .obtener_eventos()
+        .unwrap()
+        .iter()
+        .map(|e| e.momento_registro)
+        .max()
+        .unwrap();
+    let datos = crate::domain::DatosGastoDeGrupoCuentaResuelta {
+        evento_servidor_id: evento_servidor_id.to_string(),
+        cuenta_id: cuenta_id.to_string(),
+    };
+    crate::domain::EventoLibro {
+        id: Uuid::new_v4().to_string(),
+        tipo: "GastoDeGrupoCuentaResuelta".into(),
+        momento_registro: ultimo + chrono::Duration::seconds(segundos),
+        dispositivo_origen: repo.dispositivo_id().unwrap(),
+        datos_json: serde_json::to_string(&datos).unwrap(),
+    }
+}
+
+/// La cuenta que hoy conserva 200.00 (la que no recibió el gasto).
+fn cuenta_sin_gasto(repo: &RepositorioSqlite, c1: &str, c2: &str) -> String {
+    let d1 = ejecutar_obtener_detalle_cuenta(repo, c1).unwrap();
+    if d1.saldo_actual == "200.00" {
+        c1.to_string()
+    } else {
+        c2.to_string()
+    }
+}
+
+#[test]
+fn resolucion_mueve_el_gasto_a_la_cuenta_elegida_y_ambos_dispositivos_convergen() {
+    let dir = DirTemp::nuevo("resolucion_mueve");
+    let (mut a, mut b, c1, c2, cambio) = escenario_cuentas_distintas(dir.path());
+    intercambiar(&mut a, &mut b);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+
+    let destino = cuenta_sin_gasto(&a, &c1, &c2);
+    let resolucion = evento_resolucion(&a, &cambio.id, &destino, 1);
+    assert_eq!(a.fusionar_eventos(&[resolucion]).unwrap().nuevos, 1);
+
+    // La resolución viaja como cualquier otro evento: B la recibe, A no recibe nada.
+    assert_eq!(intercambiar(&mut a, &mut b), [(1, 0), (0, 0)]);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+    for repo in [&a, &b] {
+        let detalle = ejecutar_obtener_detalle_cuenta(repo, &destino).unwrap();
+        assert_eq!(detalle.saldo_actual, "166.67", "el gasto debe estar en la cuenta elegida");
+    }
+
+    // Nada se borra: las dos variantes del gasto siguen en el libro.
+    assert_eq!(contar_gastos_grupo(&a), 2);
+    assert_eq!(contar_gastos_grupo(&b), 2);
+
+    // Repetir la sincronización no cambia nada.
+    let antes = huella_eventos(&a);
+    assert_eq!(intercambiar(&mut a, &mut b), [(0, 0), (0, 0)]);
+    assert_eq!(huella_eventos(&a), antes);
+}
+
+#[test]
+fn resolucion_hacia_una_cuenta_inexistente_se_ignora_sin_romper_el_libro() {
+    let dir = DirTemp::nuevo("resolucion_inexistente");
+    let (mut a, mut b, c1, c2, cambio) = escenario_cuentas_distintas(dir.path());
+    intercambiar(&mut a, &mut b);
+    let saldos = saldos_y_conteos(&a, &c1, &c2);
+
+    let resolucion = evento_resolucion(&a, &cambio.id, "cuenta-que-no-existe", 1);
+    assert_eq!(a.fusionar_eventos(&[resolucion]).unwrap().nuevos, 1);
+    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos);
+
+    assert_eq!(intercambiar(&mut a, &mut b), [(1, 0), (0, 0)]);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+}
+
+#[test]
+fn con_varias_resoluciones_gana_la_ultima_sin_importar_el_orden_de_llegada() {
+    let dir = DirTemp::nuevo("resolucion_ultima_gana");
+    let (mut a, mut b, c1, c2, cambio) = escenario_cuentas_distintas(dir.path());
+    intercambiar(&mut a, &mut b);
+
+    let primera = evento_resolucion(&a, &cambio.id, &c1, 1);
+    let segunda = evento_resolucion(&a, &cambio.id, &c2, 2);
+    a.fusionar_eventos(&[primera.clone()]).unwrap();
+    a.fusionar_eventos(&[segunda.clone()]).unwrap();
+    b.fusionar_eventos(&[segunda]).unwrap();
+    b.fusionar_eventos(&[primera]).unwrap();
+
+    assert_eq!(intercambiar(&mut a, &mut b), [(0, 0), (0, 0)]);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+    for repo in [&a, &b] {
+        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c2).unwrap().saldo_actual, "166.67");
+        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c1).unwrap().saldo_actual, "200.00");
+    }
+}

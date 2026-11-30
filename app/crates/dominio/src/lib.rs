@@ -356,6 +356,9 @@ fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDomi
     let mut ids_movimientos = HashSet::new();
     let mut eventos_servidor_aplicados = HashSet::new();
     let mut gastos_por_servidor: HashMap<String, DatosGastoDeGrupoAplicado> = HashMap::new();
+    // Resoluciones del usuario por gasto del servidor; se aplican al final. BTreeMap para
+    // que el orden de aplicación sea siempre el mismo en todos los dispositivos.
+    let mut resoluciones: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
 
     let ordenados = ordenar_eventos_determinista(eventos);
 
@@ -745,8 +748,57 @@ fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDomi
                 });
                 cta.saldo_actual()?;
             }
+            "GastoDeGrupoCuentaResuelta" => {
+                let r: DatosGastoDeGrupoCuentaResuelta =
+                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                // Los eventos llegan en orden determinista: la última resolución gana.
+                resoluciones.insert(r.evento_servidor_id, r.cuenta_id);
+            }
             _ => return Err(error_libro()),
         }
+    }
+    // Las resoluciones mueven un gasto ya aplicado a la cuenta elegida. Se ignoran, sin
+    // romper el libro, si el gasto no existe, si la cuenta destino no existe o si su
+    // moneda no coincide. El gasto original no se borra: solo cambia dónde se proyecta.
+    for (servidor_id, destino_id) in &resoluciones {
+        let Some(d) = gastos_por_servidor.get(servidor_id) else {
+            continue;
+        };
+        if d.cuenta_id == *destino_id {
+            continue;
+        }
+        let destino_valido = match cuentas.get(destino_id) {
+            Some(c) => d.monto.moneda() == c.moneda,
+            None => false,
+        };
+        if !destino_valido {
+            continue;
+        }
+        let origen = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
+        let Some(pos) = origen
+            .movimientos
+            .iter()
+            .position(|m| m.id == d.movimiento_id)
+        else {
+            return Err(error_libro());
+        };
+        let Some((tipo, cant, concepto, fecha)) = origen.originales.remove(&d.movimiento_id)
+        else {
+            return Err(error_libro());
+        };
+        let vista = origen.movimientos.remove(pos);
+        origen.gastos = sumar_exacto(origen.gastos, -cant)?;
+        origen.gastos_de_grupo.remove(&d.movimiento_id);
+        origen.saldo_actual()?;
+
+        let destino = cuentas.get_mut(destino_id).ok_or_else(error_libro)?;
+        destino.gastos = sumar_exacto(destino.gastos, cant)?;
+        destino
+            .originales
+            .insert(d.movimiento_id.clone(), (tipo, cant, concepto, fecha));
+        destino.gastos_de_grupo.insert(d.movimiento_id.clone());
+        destino.movimientos.push(vista);
+        destino.saldo_actual()?;
     }
     Ok(ProyeccionLibro {
         cuentas_orden,
