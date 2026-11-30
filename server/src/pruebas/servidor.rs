@@ -1,6 +1,11 @@
 use super::*;
-use axum::http::{HeaderName, HeaderValue};
-use std::collections::HashMap;
+use crate::gastos_db::{ErrorGasto, ResultadoRegistroGasto};
+use crate::sincronizacion_db::EventoUsuario;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use chrono::NaiveDate;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
 
 // Crea un UUID determinista para identificar entidades en pruebas
 fn id_fijo(valor: u128) -> Uuid {
