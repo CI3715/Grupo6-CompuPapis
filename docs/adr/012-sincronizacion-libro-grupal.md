@@ -36,3 +36,7 @@ La prueba del adaptador social utiliza un servidor HTTP temporal en localhost, e
 ```bash
 cargo test --lib comandos_y_adaptador_http_cubren_operaciones_y_errores
 ```
+
+## Actualización (ADR 016)
+
+El identificador del evento local `GastoDeGrupoAplicado` incluye ahora la cuenta elegida, y elegir una cuenta no vuelve a aplicar partes cuyo gasto ya está en el libro. Dos dispositivos con cuentas distintas convergen; ver [ADR 016](016-gastos-de-grupo-en-cuentas-distintas.md).

@@ -111,6 +111,9 @@ export function reconstruirDesdeNdjson(contenido) {
     ["USDT", 2],
   ]);
   const cuentas = new Map();
+  // Gastos de grupo aplicados por evento_servidor_id y resoluciones del usuario (ADR 016).
+  const gastosAplicados = new Map();
+  const resoluciones = new Map();
   const tasas = new Map();
   let monedaBase = "USD";
 
@@ -172,9 +175,26 @@ export function reconstruirDesdeNdjson(contenido) {
       case "GastoDeGrupoAplicado": {
         const cuenta = cuentas.get(d.cuenta_id);
         if (!cuenta) continue;
+        // Un gasto del servidor se aplica una sola vez. Otra variante que solo difiera en la
+        // cuenta no suma; si difiere en algo más, el libro es inconsistente.
+        const previo = gastosAplicados.get(d.evento_servidor_id);
+        if (previo) {
+          const sinCuenta = (x) =>
+            JSON.stringify(Object.entries(x).filter(([k]) => k !== "cuenta_id").sort());
+          if (sinCuenta(previo) !== sinCuenta(d)) {
+            throw new Error(`Gasto de grupo inconsistente: ${d.evento_servidor_id}`);
+          }
+          break;
+        }
         const cantidad = parseDecimal(d.monto.cantidad);
         cuenta.gastos += cantidad;
         cuenta.movimientos += 1;
+        gastosAplicados.set(d.evento_servidor_id, d);
+        break;
+      }
+      case "GastoDeGrupoCuentaResuelta": {
+        // La última resolución de cada gasto gana (los eventos ya están ordenados).
+        resoluciones.set(d.evento_servidor_id, d.cuenta_id);
         break;
       }
       case "CategoriaCreada":
@@ -183,6 +203,20 @@ export function reconstruirDesdeNdjson(contenido) {
     }
   }
 
+  // Las resoluciones se aplican al final: mueven el gasto a la cuenta elegida. Se ignoran si
+  // el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta.
+  for (const [servidorId, destinoId] of resoluciones) {
+    const gasto = gastosAplicados.get(servidorId);
+    const destino = cuentas.get(destinoId);
+    if (!gasto || !destino || gasto.cuenta_id === destinoId) continue;
+    if (destino.moneda !== gasto.monto.moneda) continue;
+    const origen = cuentas.get(gasto.cuenta_id);
+    const cantidad = parseDecimal(gasto.monto.cantidad);
+    origen.gastos -= cantidad;
+    origen.movimientos -= 1;
+    destino.gastos += cantidad;
+    destino.movimientos += 1;
+  }
   const resumenCuentas = [...cuentas.values()].map((c) => {
     const dec = decimalesMoneda.get(c.moneda) ?? 2;
     const saldo = c.inicial + c.ingresos - c.gastos + c.ajustes;
