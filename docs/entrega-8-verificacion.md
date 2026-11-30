@@ -3,6 +3,8 @@
 Las pruebas de respaldo y sincronización están organizadas por funcionalidad en `app/src-tauri/src/pruebas/respaldo_y_sincronizacion`. Consulta el catálogo de pruebas para ejecutarlas con bases SQLite y destinos temporales.
 
 
+En la integración de las ramas de respaldo, base de datos y arquitectura se ejecutaron 135 pruebas del cliente sin fallos; una prueba del llavero real quedó ignorada porque requiere un almacén de secretos activo. Las 52 pruebas del servidor, incluidas las de PostgreSQL, pasaron en una base temporal. También pasaron las pruebas y la compilación del frontend, y Clippy sin advertencias para cliente y servidor.
+
 Los escenarios comprobados incluyen:
 
 - Exportación sin alterar los eventos, encabezado y reconstrucción del saldo con una herramienta independiente.
