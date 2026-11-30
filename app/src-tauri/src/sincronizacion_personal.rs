@@ -4,7 +4,7 @@
 
 use crate::domain::{ErrorDominio, EventoRechazado, RepositorioEventos};
 use crate::respaldo::{
-    ParametrosKdf, cifrar_con_parametros, descifrar, escribir_archivo_atomico,
+    CifradorArgon2AesGcm, CifradorRespaldo, ParametrosKdf, escribir_archivo_atomico,
     parsear_eventos_ndjson, serializar_eventos_ndjson, validar_frase_minima,
 };
 use crate::sqlite_repo::RepositorioSqlite;
@@ -1069,17 +1069,13 @@ pub fn limpiar_configuracion_sync(
     Ok(())
 }
 
-/// Motor de sincronización de 4 pasos (Sección 2.5.3):
-/// 1. Traer lotes no leídos
-/// 2. Fusionar eventos descifrados (Sección 2.1)
-/// 3. Enviar únicamente los eventos locales que faltan en un lote cifrado nuevo (RNF-10)
-/// 4. Publicar (si el remoto cambió en Git, vuelve al paso 1 y reintenta)
-pub fn ejecutar_sincronizacion_personal(
+/// Sincroniza lotes cifrados en cuatro pasos usando el puerto de cifrado inyectado.
+pub fn ejecutar_sincronizacion_personal_con_cifrador(
     repo: &mut RepositorioSqlite,
     transporte: &mut dyn TransporteSincronizacion,
+    cifrador: &dyn CifradorRespaldo,
     destino_clave: &str,
     frase: &str,
-    params_kdf: ParametrosKdf,
 ) -> Result<InformeSyncPersonal, ErrorDominio> {
     validar_frase_minima(frase)?;
     let mi_dispositivo = repo
@@ -1117,7 +1113,7 @@ pub fn ejecutar_sincronizacion_personal(
             let bytes = transporte
                 .leer_lote(&lote)
                 .map_err(|e| e.a_error_dominio())?;
-            let plano_bytes = descifrar(&bytes, frase)?;
+            let plano_bytes = cifrador.descifrar(&bytes, frase)?;
             let plano_texto = String::from_utf8(plano_bytes).map_err(|_| {
                 ErrorDominio::nuevo("archivo", crate::respaldo::MENSAJE_FRASE_O_DANADO)
             })?;
@@ -1165,7 +1161,7 @@ pub fn ejecutar_sincronizacion_personal(
         if !faltantes.is_empty() {
             let ahora = Utc::now();
             let ndjson = serializar_eventos_ndjson(&faltantes, ahora)?;
-            let cifrado = cifrar_con_parametros(ndjson.as_bytes(), frase, params_kdf)?;
+            let cifrado = cifrador.cifrar(ndjson.as_bytes(), frase)?;
             let nombre_lote = format!(
                 "{}-{}{EXTENSION_LOTE}",
                 ahora.timestamp_millis(),
@@ -1233,6 +1229,18 @@ pub fn ejecutar_sincronizacion_personal(
         "destino",
         "No se pudo completar la publicación en el destino; se reintentará.",
     ))
+}
+
+/// Ejecuta el motor de sincronización delegando el cifrado al adaptador real.
+pub fn ejecutar_sincronizacion_personal(
+    repo: &mut RepositorioSqlite,
+    transporte: &mut dyn TransporteSincronizacion,
+    destino_clave: &str,
+    frase: &str,
+    params_kdf: ParametrosKdf,
+) -> Result<InformeSyncPersonal, ErrorDominio> {
+    let adaptador = CifradorArgon2AesGcm::con_parametros(params_kdf);
+    ejecutar_sincronizacion_personal_con_cifrador(repo, transporte, &adaptador, destino_clave, frase)
 }
 
 /// Construye el transporte real (Carpeta o Git) a partir de la configuración guardada y ejecuta la sincronización.
