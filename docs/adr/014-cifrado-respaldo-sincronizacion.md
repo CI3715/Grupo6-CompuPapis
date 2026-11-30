@@ -2,7 +2,7 @@
 
 - **Estado**: Aceptada
 - **Fecha**: 2026-11-26
-- **Requerimientos relacionados**: RF-INT-01 a RF-INT-07, RNF-01, RNF-04, RNF-05, RNF-10, RNF-14, RNF-15
+- **Requerimientos relacionados**: RF-INT-01 a RF-INT-07, RNF-01, RNF-04, RNF-05, RNF-10, RNF-14, RNF-15, RNF-18
 
 ## Contexto
 
@@ -51,6 +51,13 @@ Las funciones de respaldo `exportar_bytes_con_cifrador` e `importar_bytes_con_ci
 El módulo `app/src-tauri/src/respaldo.rs` define explícitamente las advertencias de seguridad mediante `ADVERTENCIA_EXPORTACION_CIFRADA`, `ADVERTENCIA_EXPORTACION_SIN_CIFRAR` y la función `advertencia_exportacion(cifrado)`. Tanto `ResumenExportacion` (devuelto por `exportar_a_archivo` y por el comando Tauri `exportar_copia_seguridad` en `app/src-tauri/src/lib.rs`) como `ExportacionBytes` (devuelto por `exportar_bytes_con_advertencia`) incluyen el campo `advertencia`:
 - **Modo cifrado**: advierte explícitamente que, si se olvida la frase de paso, el respaldo cifrado no se puede recuperar.
 - **Modo sin cifrar**: advierte explícitamente que el archivo queda sin cifrar y sin protección.
+
+### 6. Validación previa y mensajes sin trazas técnicas (RNF-18)
+Antes de invocar `repo.fusionar_eventos`, `importar_bytes_con_cifrador` ejecuta en memoria toda la cadena de validación:
+- **Detección e identificador de formato**: reconoce respaldos cifrados completos, truncados o con prefijo parcial (`FORMATO_CIFRADO`) y valida `FORMATO_LIBRO` en texto plano.
+- **Versión de formato**: exige `VERSION_FORMATO_ACTUAL` (`1`) tanto en `EncabezadoCifrado::desde_bytes` como en `parsear_eventos_ndjson`, informando explícitamente la versión encontrada y la soportada cuando difieren.
+- **Autenticación y estructura**: verifica el encabezado binario como AAD, la etiqueta de autenticación AES-256-GCM y cada línea NDJSON antes de abrir la transacción en SQLite, de modo que cualquier fallo deja intacto el libro local.
+- **Mensajes seguros (RNF-18)**: todos los errores se devuelven en español claro (`MENSAJE_FRASE_O_DANADO` ante frase incorrecta, truncamiento o alteración criptográfica/estructural; mensaje genérico ante fallos de persistencia) sin exponer trazas ni detalles internos de `serde_json`, `argon2`, `ring` o `rusqlite`.
 
 ## Alternativas Consideradas
 
