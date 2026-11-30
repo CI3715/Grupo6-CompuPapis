@@ -473,14 +473,14 @@ cargo test --manifest-path server/Cargo.toml
 
 ## Entrega 8: cifrado, respaldos y sincronización personal
 
-La suite automatizada de la Entrega 8 vive en [`app/src-tauri/src/pruebas_entrega8/`](../../app/src-tauri/src/pruebas_entrega8/) (y **no** en `app/src-tauri/tests/`), organizada en los submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs` registrados desde [`app/src-tauri/src/pruebas_entrega8.rs`](../../app/src-tauri/src/pruebas_entrega8.rs), y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
+La suite automatizada de la Entrega 8 vive en [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/`](../../app/src-tauri/src/pruebas/respaldo_y_sincronizacion/) (y **no** en `app/src-tauri/tests/`), organizada en los submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs` registrados desde [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/mod.rs`](../../app/src-tauri/src/pruebas/respaldo_y_sincronizacion/mod.rs), y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
 
 El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs) define el puerto `CifradorRespaldo`, el encabezado binario en claro `EncabezadoCifrado` (77 bytes en big-endian), los errores tipados `ErrorCifrado`, las advertencias de exportación (`ADVERTENCIA_EXPORTACION_CIFRADA`, `ADVERTENCIA_EXPORTACION_SIN_CIFRAR`, `ResumenExportacion`, `ExportacionBytes`) y dos adaptadores públicos:
 
 - **`CifradorArgon2AesGcm` (adaptador real):** deriva claves con Argon2id (`ParametrosKdf`), cifra y autentica con AES-256-GCM usando los 77 bytes del encabezado binario como AAD y genera sal y nonce aleatorios únicos en cada cifrado.
 - **`CifradorMemoria` (adaptador falso en memoria):** implementación ligera para pruebas sin el costo de Argon2id que usa el mismo encabezado binario, valida longitud mínima de frase, oculta el texto plano mediante flujo SHA-256 y detecta alteraciones mediante etiqueta de integridad.
 
-### Pruebas de exportación NDJSON, advertencias y secretos (`pruebas_entrega8/exportacion.rs`)
+### Pruebas de exportación NDJSON, advertencias y secretos (`pruebas/respaldo_y_sincronizacion/exportacion.rs`)
 
 | Prueba | Qué comprueba |
 | --- | --- |
@@ -496,7 +496,7 @@ El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs
 
 ### Pruebas de contrato compartidas y privacidad (RF-INT-06)
 
-Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../../app/src-tauri/src/pruebas_entrega8/respaldo.rs) ejecutan la función compartida `verificar_contrato_cifrador(&dyn CifradorRespaldo)` contra ambos adaptadores (`contrato_cifrador_real_argon2_aes_gcm` y `contrato_cifrador_falso_en_memoria`), comprobando:
+Las pruebas ubicadas en [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/respaldo.rs`](../../app/src-tauri/src/pruebas/respaldo_y_sincronizacion/respaldo.rs) ejecutan la función compartida `verificar_contrato_cifrador(&dyn CifradorRespaldo)` contra ambos adaptadores (`contrato_cifrador_real_argon2_aes_gcm` y `contrato_cifrador_falso_en_memoria`), comprobando:
 
 | Aspecto verificado | Evidencia esperada |
 | --- | --- |
@@ -506,7 +506,7 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | Validación de frase | Rechaza frases menores a 12 caracteres (`ErrorCifrado::FraseCorta`) y frases incorrectas (`ErrorCifrado::AutenticacionFallida`). |
 | Integridad y formato | Detecta bytes alterados en el cuerpo cifrado o en el encabezado binario, archivos truncados (`ErrorCifrado::FormatoInvalido`) y versiones no soportadas indicando versión encontrada y soportada (`ErrorCifrado::VersionNoSoportada`). |
 
-### Casos automatizados de cifrado de respaldo (`pruebas_entrega8/respaldo.rs`)
+### Casos automatizados de cifrado de respaldo (`pruebas/respaldo_y_sincronizacion/respaldo.rs`)
 
 | Prueba | Qué comprueba |
 | --- | --- |
@@ -526,11 +526,10 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | `exportacion_cifrada_no_muta_el_libro` | Verifica explícitamente que `repo.obtener_eventos()` permanece idéntico antes y después de exportar cifrado con `exportar_bytes` y `exportar_a_archivo` (**RF-INT-01**). |
 | `importacion_doble_respaldo_cifrado_es_idempotente` | Importa dos veces el mismo respaldo cifrado mediante `importar_bytes` y comprueba `nuevos == 0`, `ya_existian == 3`, cero duplicados y saldo exacto (**ESC-04**). |
 
-### Pruebas de fusión, idempotencia y conflictos (`pruebas_entrega8/fusion.rs`)
+### Pruebas de fusión, idempotencia y conflictos (`pruebas/respaldo_y_sincronizacion/fusion.rs`)
 
 | Prueba | Qué comprueba |
 | --- | --- |
-| `gastos_grupo_en_distintas_cuentas` | Comprueba la convergencia de gastos de grupo aplicados en cuentas distintas entre dispositivos y el rechazo ante conflicto de cuenta destino. |
 | `importacion_revierte_todo_si_sqlite_falla_a_mitad_del_lote` | Verifica la atomicidad transaccional de `importar_bytes` haciendo rollback completo si SQLite falla a mitad del lote. |
 | `importar_restaura_tasas_y_saldos_en_instalacion_nueva` | Restaura cuentas, movimientos y tasas de cambio en una instalación nueva y confirma idempotencia al reimportar. |
 | `importaciones_concurrentes_del_mismo_archivo_no_duplican` | Lanza dos importaciones simultáneas del mismo respaldo sobre la misma base y verifica ausencia de duplicados y saldo exacto. |
@@ -540,9 +539,29 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | `importar_archivo_con_conflicto_rechaza_con_motivo_sin_perder_locales` | Pasa un evento conflictivo junto a uno válido por `importar_bytes`, verificando `rechazados` (`evento_id`, `motivo`), preservación local y aplicación del evento válido. |
 | `fusionar_eventos_oculta_errores_internos_de_sqlite` | Simula un aborto de SQLite durante `fusionar_eventos` y verifica que no se expongan detalles internos de SQLite ni `rusqlite`. |
 
-### Pruebas de sincronización personal, contratos de transporte y privacidad (`pruebas_entrega8/sincronizacion.rs`)
+### Pruebas de gastos de grupo en cuentas distintas y su resolución (`pruebas/respaldo_y_sincronizacion/fusion.rs`)
 
-Las pruebas de contrato de [`app/src-tauri/src/pruebas_entrega8/sincronizacion.rs`](../../app/src-tauri/src/pruebas_entrega8/sincronizacion.rs) ejecutan `ejecutar_contrato_transporte` contra los tres adaptadores del puerto `TransporteSincronizacion` (**RNF-14**, **RNF-15**): `TransporteMemoria`, `TransporteCarpeta` y `TransporteGit`.
+Operan sobre dos libros SQLite y llaman a la fusión directamente; no pasan por Git ni por carpeta compartida (el transporte se cubre en las pruebas de sincronización). Ver ADR 016.
+
+| Qué comprueban | Pruebas |
+| --- | --- |
+| Cuentas distintas y mismo gasto: A → B y B → A, sin rechazos, mismos eventos y saldos, repetir no duplica | `gasto_de_grupo_en_cuentas_distintas_converge_sincronizando_a_luego_b`, `..._b_luego_a` |
+| Dos variantes con ids distintos se proyectan una sola vez | `variantes_con_ids_distintos_se_proyectan_una_sola_vez_a_luego_b`, `..._b_luego_a` |
+| El id depende de la cuenta y es estable | `id_de_evento_de_gasto_de_grupo_depende_de_la_cuenta_y_es_estable` |
+| Misma cuenta (caso que ya funcionaba) | `gastos_de_grupo_descargados_en_dos_dispositivos_convergen_una_sola_vez`, `parte_pendiente_y_descarga_directa_con_la_misma_cuenta_generan_el_mismo_evento` |
+| Partes pendientes | `parte_pendiente_con_cuenta_distinta_converge_sincronizando_a_luego_b`, `..._b_luego_a`, `parte_pendiente_ya_aplicada_por_fusion_no_crea_una_segunda_variante` |
+| Conflicto heredado (mismo id, cuentas distintas) | `conflicto_heredado_se_informa_en_ambos_sentidos_y_no_modifica_los_libros`, `conflicto_heredado_se_resuelve_con_un_evento_nuevo_sin_tocar_el_evento_en_conflicto`, `conflicto_heredado_se_marca_como_resuelto_solo_despues_de_la_resolucion` |
+| Interrupción durante la fusión y durante la resolución | `fusion_interrumpida_con_conflicto_heredado_no_deja_cambios_parciales`, `interrupcion_al_guardar_la_resolucion_no_deja_cambios_y_se_puede_reintentar`, `interrupcion_al_recibir_la_resolucion_no_deja_cambios_parciales` |
+| Proyección de la resolución | `resolucion_mueve_el_gasto_a_la_cuenta_elegida_y_ambos_dispositivos_convergen`, `resolucion_hacia_una_cuenta_inexistente_se_ignora_sin_romper_el_libro`, `con_varias_resoluciones_gana_la_ultima_sin_importar_el_orden_de_llegada`, `evento_de_resolucion_de_gasto_de_grupo_se_valida_por_sus_campos` |
+| Operaciones del repositorio | `resolver_cuenta_registra_un_evento_nuevo_y_ambos_dispositivos_convergen`, `resolver_cuenta_rechaza_gasto_o_cuenta_inexistente_sin_tocar_el_libro`, `resolver_por_id_de_conflicto_equivale_a_resolver_por_gasto_del_servidor`, `resolver_por_id_rechaza_eventos_que_no_son_gastos_de_grupo_sin_tocar_el_libro` |
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion::fusion -- --test-threads=1
+```
+
+### Pruebas de sincronización personal, contratos de transporte y privacidad (`pruebas/respaldo_y_sincronizacion/sincronizacion.rs`)
+
+Las pruebas de contrato de [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/sincronizacion.rs`](../../app/src-tauri/src/pruebas/respaldo_y_sincronizacion/sincronizacion.rs) ejecutan `ejecutar_contrato_transporte` contra los tres adaptadores del puerto `TransporteSincronizacion` (**RNF-14**, **RNF-15**): `TransporteMemoria`, `TransporteCarpeta` y `TransporteGit`.
 
 | Prueba | Qué comprueba |
 | --- | --- |
@@ -576,11 +595,11 @@ Ejecutar las pruebas, formato y linter de la Entrega 8 desde la raíz del reposi
 ```bash
 cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8
-cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::exportacion
-cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::respaldo
-cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::fusion
-cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::sincronizacion
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion::exportacion
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion::respaldo
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion::fusion
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion::sincronizacion
 cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
 ```
 

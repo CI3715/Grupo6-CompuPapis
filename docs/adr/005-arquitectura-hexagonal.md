@@ -38,7 +38,20 @@ En el servidor (server/), cada área expone puertos explícitos (pub trait), cas
 - grupos: RepositorioGrupos y casos de uso de grupos, membresías y aislamiento.
 - gastos y sincronizacion: RepositorioGastos (con idempotencia) y RepositorioSincronizacion (GET /cambios), movidos fuera de server/src/main.rs, que queda dedicado al arranque y la composición de rutas.
 
-Los tipos y las reglas de identificación y orden de eventos están en el módulo `eventos` del dominio. Queda trabajo para dividir el resto del dominio y separar los casos de uso de respaldo y el motor de sincronización de sus adaptadores concretos.
+El dominio se organiza en los módulos `valores`, `eventos`, `proyeccion` y `patrimonio`. Los casos de uso de respaldo y del motor de sincronización están en el crate de aplicación, detrás de puertos; SQLite, cifrado, Git, carpeta y llavero se conectan como adaptadores externos.
+
+Resolución de gastos de grupo en cuentas distintas (ADR 016):
+
+- Dominio: los datos de la resolución (`DatosGastoDeGrupoCuentaResuelta`), `id_evento_gasto_grupo`, la validación del tipo y la proyección (una aplicación por gasto del servidor y aplicación de resoluciones) están en `cuentas-claras-dominio`, sin dependencias de SQLite ni de Tauri.
+- Aplicación: `preparar_fusion` (`cuentas-claras-aplicacion`) marca como `resuelto` los conflictos de gastos de grupo que tienen resolución.
+- Adaptador: `sqlite_repo.rs` crea el gasto (`aplicar_lote_cambios`, `elegir_cuenta_grupo`) y registra la resolución (`resolver_cuenta_gasto_grupo`, `resolver_conflicto_gasto_grupo`); `lib.rs` expone el comando Tauri.
+
+Separaciones que siguen pendientes:
+
+- La resolución se arma, se valida y se guarda dentro del adaptador SQLite; no existe un caso de uso en `cuentas-claras-aplicacion` ni un puerto para ella. El comando Tauri llama directamente al repositorio concreto.
+- `resolver_cuenta_gasto_grupo` usa `Utc::now()` y `Uuid::new_v4()` directamente, en lugar de los puertos `Reloj` y `GeneradorId`. La verificación de `grep` de abajo solo cubre el crate de dominio.
+- Siguen existiendo dos implementaciones de gastos de grupo: la usada por la aplicación (`cuentas_grupos`, `pendientes_aplicar`) y el módulo `entrega7_local` (`grupo_cuentas`, `partes_pendientes`, `construir_evento_gasto_grupo`), con su propio esquema y ids aleatorios. Según una búsqueda de usos, solo lo invocan sus propias pruebas. No está consolidado.
+
 
 Para verificar la regla de dependencia y los puertos desde la raíz:
 

@@ -77,6 +77,38 @@ Si el libro no puede proyectarse, en **Mis cuentas** puedes elegir **Revisar eve
 
 ---
 
+## Gastos de grupo aplicados a cuentas distintas
+
+Cuando descargas un gasto de un grupo, Cuentas Claras lo aplica a la cuenta personal que elegiste para ese grupo **en ese dispositivo**. Si en otro de tus dispositivos elegiste una cuenta distinta (por ejemplo, Efectivo en uno y Banco en el otro) y ambos descargaron el mismo gasto antes de sincronizar entre ellos:
+
+- **No hay conflicto.** Al sincronizar, ambos dispositivos guardan los dos registros y el gasto se descuenta **una sola vez**. Los dos muestran los mismos saldos.
+- **La cuenta final puede no ser la que elegiste en ese dispositivo.** Queda en la cuenta del registro que va primero en el orden del libro, que es el mismo en todos tus dispositivos.
+- Nada se borra ni se modifica: los dos registros permanecen en el historial.
+
+> **Actualiza todos tus dispositivos a la misma versión antes de seguir sincronizando.** Las versiones anteriores no entienden los registros nuevos y pueden rechazar el libro.
+
+### Resolver un conflicto de gasto de grupo (libros que ya tenían el problema)
+
+Si tus dispositivos ya habían registrado el mismo gasto con cuentas distintas con una versión anterior, la sincronización (o la importación) lo informa como **rechazado**: ese evento tiene el mismo identificador en ambos libros pero contenido distinto. Para estos gastos de grupo aparece el botón **Resolver**:
+
+1. Abre **Respaldo y Sync** y pulsa **Sincronizar ahora** (o importa el archivo).
+2. En el informe, busca la línea del evento rechazado y pulsa **Resolver**.
+3. En **Cuenta para este gasto**, elige la cuenta donde quieres que quede el gasto. Debe tener la misma moneda que el gasto; si no, verás un mensaje de error y no se guarda nada.
+4. Pulsa **Confirmar**.
+
+Qué pasa con tus datos:
+
+- Se agrega un registro nuevo con tu decisión. **No se borra ni se modifica ningún registro existente**, tampoco el que estaba en conflicto.
+- En este dispositivo el gasto pasa a la cuenta elegida y los saldos se recalculan. El importe total no cambia: solo se mueve entre tus cuentas, y el gasto se cuenta una sola vez.
+- Tu otro dispositivo recibe la decisión en su próxima sincronización y ajusta sus saldos. Hasta entonces, los saldos de los dos dispositivos pueden diferir.
+- El evento en conflicto seguirá apareciendo como rechazado, ahora con la marca «Resuelto». Los dos libros conservan su propio registro de ese evento; lo que se iguala son los saldos.
+- Si registras varias decisiones para el mismo gasto, vale la más reciente.
+- Si no resuelves, no se pierde nada, pero los saldos de cada dispositivo seguirán distintos.
+
+Solo los gastos de grupo se pueden resolver desde la aplicación. Para otros tipos de evento rechazados, Cuentas Claras conserva el evento local y no ofrece resolución.
+
+---
+
 ## Solución de problemas frecuentes
 
 | Mensaje / Situación | Qué significa y cómo resolverlo |
@@ -85,7 +117,7 @@ Si el libro no puede proyectarse, en **Mis cuentas** puedes elegir **Revisar eve
 | **Versión de formato no soportada** | El archivo fue creado por una versión más nueva de Cuentas Claras. Actualiza la aplicación e inténtalo de nuevo. |
 | **No se pudo llegar al repositorio o a la carpeta; se reintentará.** | Estás sin conexión, la carpeta externa está desmontada o la URL es incorrecta. Tus datos locales siguen seguros y se enviarán en el próximo intento. |
 | **Las credenciales de Git fueron rechazadas** | Tu token expiró o no tiene permisos de escritura. Genera un token nuevo y actualízalo en la configuración de sincronización. |
-| **Evento rechazado por identificador repetido con contenido distinto** | Un evento recibido tenía el mismo ID que uno local pero distinto contenido. Cuentas Claras protege el evento local y aplica normalmente el resto de eventos válidos. |
+| **Evento rechazado por identificador repetido con contenido distinto** | Un evento recibido tenía el mismo ID que uno local pero distinto contenido. Cuentas Claras protege el evento local y aplica normalmente el resto de eventos válidos. Si es un gasto de grupo, pulsa **Resolver** en el informe (ver «Gastos de grupo aplicados a cuentas distintas»). |
 
 ---
 

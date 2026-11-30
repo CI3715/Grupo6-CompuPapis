@@ -147,6 +147,8 @@ export interface ResumenExportacion {
 export interface EventoRechazado {
   eventoId: string;
   motivo: string;
+  resuelto: boolean;
+  tipo: string;
 }
 
 export interface ResultadoFusion {

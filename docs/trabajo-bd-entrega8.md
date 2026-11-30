@@ -12,7 +12,7 @@ Esta rama es una base de trabajo para implementar la exportación y la importaci
 Desde la raíz del repositorio:
 
 ```fish
-cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion
 cargo test --manifest-path app/src-tauri/Cargo.toml --lib
 cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
 ```

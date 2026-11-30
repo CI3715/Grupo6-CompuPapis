@@ -21,3 +21,7 @@ Las instalaciones deben fusionar eventos inmutables y obtener los mismos saldos 
 Un libro histórico con dependencias anteriores a sus eventos de origen puede requerir revisión: el diagnóstico no modifica ni repara eventos. Una copia conserva los eventos legibles, pero un archivo con contenido incompatible no necesariamente puede importarse. Una marca temporal futura en el libro adelanta las marcas de los eventos locales posteriores para conservar el orden causal.
 
 Las pruebas automatizadas cubren importación repetida y concurrente, rollback, restauración, cifrado y contratos de transporte. El procedimiento de comprobación con dos instalaciones está en la [guía de sincronización](../guia-sincronizacion-personal.md).
+
+## Actualización (ADR 016)
+
+Los eventos con el mismo identificador y contenido distinto se siguen rechazando. Para los gastos de grupo, el usuario puede registrar una resolución (`GastoDeGrupoCuentaResuelta`) que no reemplaza ningún evento; ver [ADR 016](016-gastos-de-grupo-en-cuentas-distintas.md).

@@ -56,6 +56,16 @@ pub struct DatosGastoDeGrupoAplicado {
     pub incluye_centimos_redondeo: bool,
 }
 
+/// Decisión del usuario sobre a qué cuenta se aplica un gasto de grupo. Es un evento
+/// nuevo e inmutable: no reemplaza ni borra el gasto original, solo indica a qué cuenta
+/// debe proyectarse. Si hay varias resoluciones del mismo gasto, gana la última en el
+/// orden determinista.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatosGastoDeGrupoCuentaResuelta {
+    pub evento_servidor_id: String,
+    pub cuenta_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventoLibro {
     pub id: String,
@@ -70,6 +80,14 @@ pub struct EventoLibro {
 pub struct EventoRechazado {
     pub evento_id: String,
     pub motivo: String,
+    /// El usuario ya registró una resolución (`GastoDeGrupoCuentaResuelta`) para este
+    /// gasto. El conflicto se sigue informando, porque el evento no se reemplaza.
+    #[serde(default)]
+    pub resuelto: bool,
+    /// Tipo del evento rechazado (por ejemplo, "GastoDeGrupoAplicado"). Permite que la
+    /// interfaz ofrezca «Resolver» solo en los conflictos que se pueden resolver.
+    #[serde(default)]
+    pub tipo: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -113,6 +131,25 @@ pub fn eventos_equivalentes(a: &EventoLibro, b: &EventoLibro) -> bool {
         _ => false,
     }
 }
+/// Identificador del gasto del servidor al que se refiere un evento `GastoDeGrupoAplicado`.
+pub fn servidor_id_de_gasto_de_grupo(evento: &EventoLibro) -> Option<String> {
+    if evento.tipo != "GastoDeGrupoAplicado" {
+        return None;
+    }
+    serde_json::from_str::<DatosGastoDeGrupoAplicado>(&evento.datos_json)
+        .ok()
+        .map(|d| d.evento_servidor_id)
+}
+
+/// Indica si el libro contiene alguna resolución del usuario para ese gasto del servidor.
+pub fn gasto_de_grupo_tiene_resolucion(eventos: &[EventoLibro], evento_servidor_id: &str) -> bool {
+    eventos.iter().any(|e| {
+        e.tipo == "GastoDeGrupoCuentaResuelta"
+            && serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(&e.datos_json)
+                .map(|d| d.evento_servidor_id == evento_servidor_id)
+                .unwrap_or(false)
+    })
+}
 
 /// Deriva un UUID determinista a partir del identificador de un evento del servidor (Sección 2.1),
 /// de modo que dos dispositivos que descargan la misma parte generen el mismo evento.
@@ -129,6 +166,17 @@ pub fn id_derivado_evento_servidor(prefijo: &str, evento_servidor_id: &str) -> S
     bytes[6] = (bytes[6] & 0x0f) | 0x50;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     uuid::Uuid::from_bytes(bytes).to_string()
+}
+
+/// Identificador del evento local de un gasto de grupo. Incluye la cuenta elegida:
+/// dos dispositivos que eligieron cuentas distintas generan eventos con ids distintos
+/// (ambos se aceptan al fusionar y la proyección aplica uno solo). Si eligieron la misma
+/// cuenta, el id coincide y el evento se reconoce como el mismo.
+pub fn id_evento_gasto_grupo(evento_servidor_id: &str, cuenta_id: &str) -> String {
+    id_derivado_evento_servidor(
+        "cuentas-claras:gasto-grupo-ev-cuenta",
+        &format!("{cuenta_id}:{evento_servidor_id}"),
+    )
 }
 
 pub fn momento_causal(

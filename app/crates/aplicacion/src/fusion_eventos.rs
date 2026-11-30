@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use cuentas_claras_dominio::{
     ErrorDominio, EventoLibro, EventoRechazado, ResultadoFusion, eventos_equivalentes,
-    validar_proyeccion_eventos,
+    gasto_de_grupo_tiene_resolucion, servidor_id_de_gasto_de_grupo, validar_proyeccion_eventos,
 };
 
 /// Prepara los eventos nuevos y el informe; el adaptador debe guardarlos atómicamente.
@@ -18,6 +18,8 @@ pub fn preparar_fusion(
         .map(|(i, evento)| (evento.id.clone(), i))
         .collect();
     let mut resultado = ResultadoFusion::default();
+    // (posición en `rechazados`, gasto del servidor) de los conflictos de gastos de grupo.
+    let mut conflictos_gasto: Vec<(usize, String)> = Vec::new();
     for evento in entrantes {
         if let Some(&indice) = posiciones.get(&evento.id) {
             if eventos_equivalentes(&libro[indice], evento) {
@@ -33,12 +35,23 @@ pub fn preparar_fusion(
                 resultado.rechazados.push(EventoRechazado {
                     evento_id: evento.id.clone(),
                     motivo: motivo.to_string(),
+                    resuelto: false,
+                    tipo: evento.tipo.clone(),
                 });
+                if let Some(servidor_id) = servidor_id_de_gasto_de_grupo(evento) {
+                    conflictos_gasto.push((resultado.rechazados.len() - 1, servidor_id));
+                }
             }
             continue;
         }
         posiciones.insert(evento.id.clone(), libro.len());
         libro.push(evento.clone());
+    }
+    // La resolución puede venir en el mismo lote que el conflicto: se revisa al final.
+    for (posicion, servidor_id) in conflictos_gasto {
+        if gasto_de_grupo_tiene_resolucion(&libro, &servidor_id) {
+            resultado.rechazados[posicion].resuelto = true;
+        }
     }
     if libro.len() > existentes.len() {
         validar_proyeccion_eventos(&libro)?;
