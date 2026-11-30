@@ -1198,3 +1198,151 @@ fn con_varias_resoluciones_gana_la_ultima_sin_importar_el_orden_de_llegada() {
         assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c1).unwrap().saldo_actual, "200.00");
     }
 }
+
+// ---------------------------------------------------------
+// Operación "resolver": el usuario decide la cuenta de un gasto de grupo
+// ---------------------------------------------------------
+
+fn crear_trigger_de_fallo(dir: &Path, bd: &str, nombre: &str, tipo: &str) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open(dir.join(format!("{bd}.sqlite"))).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER {nombre} BEFORE INSERT ON eventos_libro \
+         WHEN NEW.tipo = '{tipo}' \
+         BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END;"
+    ))
+    .unwrap();
+    conn
+}
+
+#[test]
+fn resolver_cuenta_registra_un_evento_nuevo_y_ambos_dispositivos_convergen() {
+    let dir = DirTemp::nuevo("resolver_convergen");
+    let (mut a, mut b, c1, c2, cambio) = escenario_cuentas_distintas(dir.path());
+    intercambiar(&mut a, &mut b);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+    let destino = cuenta_sin_gasto(&a, &c1, &c2);
+    let antes = a.obtener_eventos().unwrap();
+
+    a.resolver_cuenta_gasto_grupo(&cambio.id, &destino).unwrap();
+
+    // Solo se agrega un evento; ninguno existente cambia ni se borra.
+    let despues = a.obtener_eventos().unwrap();
+    assert_eq!(despues.len(), antes.len() + 1);
+    for e in &antes {
+        assert!(despues.contains(e), "un evento existente cambió o desapareció");
+    }
+    assert_eq!(
+        despues
+            .iter()
+            .filter(|e| e.tipo == "GastoDeGrupoCuentaResuelta")
+            .count(),
+        1
+    );
+
+    // La resolución llega al otro dispositivo por la sincronización normal.
+    assert_eq!(intercambiar(&mut a, &mut b), [(1, 0), (0, 0)]);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+    for repo in [&a, &b] {
+        let detalle = ejecutar_obtener_detalle_cuenta(repo, &destino).unwrap();
+        assert_eq!(detalle.saldo_actual, "166.67");
+    }
+    let huella = huella_eventos(&a);
+    assert_eq!(intercambiar(&mut a, &mut b), [(0, 0), (0, 0)]);
+    assert_eq!(huella_eventos(&a), huella);
+}
+
+#[test]
+fn resolver_cuenta_rechaza_gasto_o_cuenta_inexistente_sin_tocar_el_libro() {
+    let dir = DirTemp::nuevo("resolver_invalido");
+    let (mut a, mut b, c1, _c2, cambio) = escenario_cuentas_distintas(dir.path());
+    intercambiar(&mut a, &mut b);
+    let antes = huella_eventos(&a);
+
+    assert!(a.resolver_cuenta_gasto_grupo("gasto-que-no-existe", &c1).is_err());
+    assert!(a.resolver_cuenta_gasto_grupo(&cambio.id, "cuenta-que-no-existe").is_err());
+    assert_eq!(huella_eventos(&a), antes);
+}
+
+#[test]
+fn conflicto_heredado_se_resuelve_con_un_evento_nuevo_sin_tocar_el_evento_en_conflicto() {
+    let dir = DirTemp::nuevo("heredado_resuelto");
+    let (mut a, mut b, c1, c2, servidor_id) = escenario_conflicto_heredado(dir.path());
+    let gasto = |r: &RepositorioSqlite| {
+        r.obtener_eventos()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.tipo == "GastoDeGrupoAplicado")
+            .unwrap()
+    };
+    let en_conflicto_a = gasto(&a);
+    let en_conflicto_b = gasto(&b);
+    assert_ne!(
+        saldos_y_conteos(&a, &c1, &c2),
+        saldos_y_conteos(&b, &c1, &c2),
+        "antes de resolver los saldos difieren"
+    );
+
+    // El usuario de A decide que el gasto va a Banco (c2).
+    a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).unwrap();
+
+    // El conflicto sigue informándose (mismo id, contenido distinto), pero la
+    // resolución se acepta y llega a B.
+    assert_eq!(intercambiar(&mut a, &mut b), [(1, 1), (0, 1)]);
+    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+    for repo in [&a, &b] {
+        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c1).unwrap().saldo_actual, "200.00");
+        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c2).unwrap().saldo_actual, "166.67");
+    }
+
+    // Cada libro conserva su propio evento en conflicto, sin modificar.
+    assert_eq!(gasto(&a), en_conflicto_a);
+    assert_eq!(gasto(&b), en_conflicto_b);
+    assert_ne!(en_conflicto_a, en_conflicto_b);
+
+    // Repetir la sincronización no cambia nada.
+    assert_eq!(intercambiar(&mut a, &mut b), [(0, 1), (0, 1)]);
+    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+}
+
+#[test]
+fn interrupcion_al_guardar_la_resolucion_no_deja_cambios_y_se_puede_reintentar() {
+    let dir = DirTemp::nuevo("resolucion_interrumpida_local");
+    let (mut a, _b, c1, c2, servidor_id) = escenario_conflicto_heredado(dir.path());
+    let antes = a.obtener_eventos().unwrap();
+    let saldos = saldos_y_conteos(&a, &c1, &c2);
+
+    let conn = crear_trigger_de_fallo(dir.path(), "a", "fallo_resolucion", "GastoDeGrupoCuentaResuelta");
+    assert!(a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).is_err());
+    assert_eq!(a.obtener_eventos().unwrap(), antes, "no debe quedar nada a medias");
+    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos);
+
+    conn.execute_batch("DROP TRIGGER fallo_resolucion;").unwrap();
+    a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).unwrap();
+    assert_eq!(a.obtener_eventos().unwrap().len(), antes.len() + 1);
+}
+
+#[test]
+fn interrupcion_al_recibir_la_resolucion_no_deja_cambios_parciales() {
+    let dir = DirTemp::nuevo("resolucion_interrumpida_recepcion");
+    let (mut a, mut b, c1, c2, servidor_id) = escenario_conflicto_heredado(dir.path());
+    let disp = a.dispositivo_id().unwrap();
+    ejecutar_crear_cuenta(&mut a, "Extra", "efectivo", "USD", "10.00", &disp).unwrap();
+    a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).unwrap();
+    let eventos_a = a.obtener_eventos().unwrap();
+    let antes_b = b.obtener_eventos().unwrap();
+
+    // B recibe primero la cuenta extra y falla al guardar la resolución.
+    let conn = crear_trigger_de_fallo(dir.path(), "b", "fallo_recepcion", "GastoDeGrupoCuentaResuelta");
+    assert!(b.fusionar_eventos(&eventos_a).is_err());
+    assert_eq!(
+        b.obtener_eventos().unwrap(),
+        antes_b,
+        "la cuenta extra tampoco puede quedar guardada"
+    );
+
+    conn.execute_batch("DROP TRIGGER fallo_recepcion;").unwrap();
+    let r = b.fusionar_eventos(&eventos_a).unwrap();
+    assert_eq!((r.nuevos, r.rechazados.len()), (2, 1));
+    a.fusionar_eventos(&b.obtener_eventos().unwrap()).unwrap();
+    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+}
