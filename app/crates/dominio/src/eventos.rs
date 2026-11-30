@@ -56,6 +56,16 @@ pub struct DatosGastoDeGrupoAplicado {
     pub incluye_centimos_redondeo: bool,
 }
 
+/// Decisión del usuario sobre a qué cuenta se aplica un gasto de grupo. Es un evento
+/// nuevo e inmutable: no reemplaza ni borra el gasto original, solo indica a qué cuenta
+/// debe proyectarse. Si hay varias resoluciones del mismo gasto, gana la última en el
+/// orden determinista.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatosGastoDeGrupoCuentaResuelta {
+    pub evento_servidor_id: String,
+    pub cuenta_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventoLibro {
     pub id: String,

@@ -1078,3 +1078,17 @@ fn parte_pendiente_con_cuenta_distinta_converge_sincronizando_a_luego_b() {
 fn parte_pendiente_con_cuenta_distinta_converge_sincronizando_b_luego_a() {
     ejecutar_pendiente_con_cuentas_distintas(false);
 }
+
+#[test]
+fn evento_de_resolucion_de_gasto_de_grupo_se_valida_por_sus_campos() {
+    let tipo = "GastoDeGrupoCuentaResuelta";
+    assert!(crate::domain::datos_evento_validos(
+        tipo,
+        r#"{"evento_servidor_id":"s","cuenta_id":"c"}"#
+    ));
+    assert!(!crate::domain::datos_evento_validos(
+        tipo,
+        r#"{"evento_servidor_id":"","cuenta_id":"c"}"#
+    ));
+    assert!(!crate::domain::datos_evento_validos(tipo, r#"{"cuenta_id":"c"}"#));
+}

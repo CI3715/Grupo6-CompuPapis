@@ -335,6 +335,7 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
         "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
         "GastoDeGrupoAplicado" => serde_json::from_str::<DatosGastoDeGrupoAplicado>(datos).is_ok(),
+        "GastoDeGrupoCuentaResuelta" => {serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(datos).map(|d| !d.evento_servidor_id.is_empty() && !d.cuenta_id.is_empty()).unwrap_or(false)}
         "MonedaCreada" => serde_json::from_str::<Moneda>(datos).is_ok(),
         "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos).is_ok(),
         "TasaEliminada" => serde_json::from_str::<DatosTasaEliminada>(datos).is_ok(),
