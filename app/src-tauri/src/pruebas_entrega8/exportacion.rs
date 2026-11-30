@@ -392,6 +392,7 @@ fn exportar_devuelve_advertencia_en_modo_sin_cifrar_y_cifrado() {
 }
 
 #[test]
+/// Comprueba que la exportación sin cifrar y los eventos del libro no guardan secretos.
 fn exportacion_sin_cifrar_no_incluye_secretos_ni_tokens() {
     let dir = DirTemp::nuevo("sin_secretos_claro");
     let mut repo = bd_en(dir.path(), "libro");
@@ -400,12 +401,13 @@ fn exportacion_sin_cifrar_no_incluye_secretos_ni_tokens() {
     // Simula credenciales en el almacén de secretos y archivo de sesión.
     let token_git = "ghp_token_git_simulado_987654321";
     let token_sesion = "jwt_sesion_simulado_abcdef123456";
+    let usuario_git = "usuario_git_sin_cifrar_prueba";
     let almacen = AlmacenSecretosMemoria::default();
     let config = ConfigSyncPersonal {
         tipo: TipoDestinoSync::Git,
         destino: "https://github.com/ejemplo/respaldo.git".to_string(),
         rama: Some("main".to_string()),
-        usuario_git: Some("usuario-prueba".to_string()),
+        usuario_git: Some(usuario_git.to_string()),
     };
     guardar_configuracion_sync(
         &repo,
@@ -424,7 +426,21 @@ fn exportacion_sin_cifrar_no_incluye_secretos_ni_tokens() {
     let texto = std::fs::read_to_string(&ruta).unwrap();
     assert!(!texto.contains(token_git));
     assert!(!texto.contains(token_sesion));
+    assert!(!texto.contains(usuario_git));
     assert!(!texto.contains(FRASE_PRUEBA));
+
+    // Verifica que ningún evento persistido del libro incluya secretos configurados.
+    let eventos_libro = repo.obtener_eventos().unwrap();
+    assert_eq!(eventos_libro.len(), 3);
+    let secretos = [FRASE_PRUEBA, token_git, token_sesion, usuario_git];
+    for ev in &eventos_libro {
+        for secreto in secretos {
+            assert!(!ev.id.contains(secreto));
+            assert!(!ev.tipo.contains(secreto));
+            assert!(!ev.dispositivo_origen.contains(secreto));
+            assert!(!ev.datos_json.contains(secreto));
+        }
+    }
 
     let (_encabezado, eventos) = parsear_eventos_ndjson(&texto).unwrap();
     assert_eq!(eventos.len(), 3);

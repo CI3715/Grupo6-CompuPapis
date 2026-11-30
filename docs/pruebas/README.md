@@ -471,7 +471,7 @@ cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path server/Cargo.toml
 ```
 
-## Entrega 8: cifrado y respaldos
+## Entrega 8: cifrado, respaldos y sincronización personal
 
 La suite automatizada de la Entrega 8 vive en [`app/src-tauri/src/pruebas_entrega8/`](../../app/src-tauri/src/pruebas_entrega8/) (y **no** en `app/src-tauri/tests/`), organizada en los submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs` registrados desde [`app/src-tauri/src/pruebas_entrega8.rs`](../../app/src-tauri/src/pruebas_entrega8.rs), y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
 
@@ -485,12 +485,12 @@ El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs
 | Prueba | Qué comprueba |
 | --- | --- |
 | `exportar_libro_vacio` | Exporta un libro vacío sin cifrar y valida encabezado NDJSON con `cantidad_eventos == 0` sin mutar el libro. |
-| `exportar_conserva_eventos` | Exporta eventos en formato NDJSON (RNF-04) y comprueba integridad de campos y no mutación del libro. |
-| `reconstruir_saldo_exportado` | Ejecuta `tools/reconstruir_saldos.mjs` sobre el NDJSON exportado y verifica coincidencia exacta del saldo (`176.67`). |
+| `exportar_conserva_eventos` | Exporta eventos en formato NDJSON (**RNF-04**) y comprueba integridad de campos y no mutación del libro. |
+| `reconstruir_saldo_exportado` | Ejecuta `tools/reconstruir_saldos.mjs` sobre el NDJSON exportado (**RNF-04**) y verifica coincidencia exacta del saldo (`176.67`) y de eventos (`4`). |
 | `importar_archivos_invalidos` | Rechaza identificador de formato inválido, versión no soportada (`99`), archivo incompleto, datos inválidos y JSON malformado sin trazas técnicas (**RNF-18**) ni alteraciones al libro destino. |
 | `exportar_importar_moneda_propia` | Exporta e importa un libro con moneda propia de 8 decimales, tasas y correcciones preservando el saldo exacto. |
 | `exportar_devuelve_advertencia_en_modo_sin_cifrar_y_cifrado` | Verifica la advertencia devuelta por `exportar_a_archivo` (incluyendo su serialización JSON como `ResumenExportacion`) y `exportar_bytes_con_advertencia` en ambos modos. |
-| `exportacion_sin_cifrar_no_incluye_secretos_ni_tokens` | Comprueba ausencia de tokens Git simulados, tokens de sesión y frases de paso en la exportación sin cifrar (**RF-INT-05**). |
+| `exportacion_sin_cifrar_no_incluye_secretos_ni_tokens` | Comprueba ausencia de frase de paso, token Git, usuario Git y token de sesión tanto en la exportación sin cifrar (`.ndjson`) como en los eventos persistidos del libro (**RF-INT-05**). |
 | `comandos_tauri_validan_ruta_vacia_y_sugieren_extension` | Comprueba rutas sugeridas (`.ccbackup` y `.ndjson`) y rechazo de rutas vacías o inexistentes en los comandos envoltorio Tauri sin trazas (**RNF-18**). |
 | `comandos_tauri_exportan_verifican_e_importan_sin_servidor` | Ejecuta el flujo completo sin servidor en modo claro y cifrado mediante `exportar_copia_seguridad`, `verificar_archivo_cifrado` e `importar_copia_seguridad`. |
 
@@ -506,10 +506,11 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | Validación de frase | Rechaza frases menores a 12 caracteres (`ErrorCifrado::FraseCorta`) y frases incorrectas (`ErrorCifrado::AutenticacionFallida`). |
 | Integridad y formato | Detecta bytes alterados en el cuerpo cifrado o en el encabezado binario, archivos truncados (`ErrorCifrado::FormatoInvalido`) y versiones no soportadas indicando versión encontrada y soportada (`ErrorCifrado::VersionNoSoportada`). |
 
-### Casos automatizados de cifrado de respaldo
+### Casos automatizados de cifrado de respaldo (`pruebas_entrega8/respaldo.rs`)
 
 | Prueba | Qué comprueba |
 | --- | --- |
+| `importar_cantidad_declarada_excesiva_rechaza_sin_reservar_memoria` | Rechaza un encabezado NDJSON con `cantidad_eventos` desmesurada antes de reservar memoria excesiva. |
 | `contrato_cifrador_real_argon2_aes_gcm` | Ejecuta el contrato completo de `CifradorRespaldo` sobre el adaptador real `CifradorArgon2AesGcm` (Argon2id + AES-256-GCM + AAD). |
 | `contrato_cifrador_falso_en_memoria` | Verifica el contrato de `CifradorRespaldo` sobre `CifradorMemoria` y valida exportación/importación completa mediante el puerto. |
 | `cifrado_ida_y_vuelta_con_parametros_de_produccion_y_sal_unica` | Cifra dos veces con parámetros estándar de producción (`ParametrosKdf::estandar()`), confirma salidas, sales y nonces distintos, ausencia de texto plano/frase y descifrado exacto de ambos resultados. |
@@ -539,6 +540,26 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | `importar_archivo_con_conflicto_rechaza_con_motivo_sin_perder_locales` | Pasa un evento conflictivo junto a uno válido por `importar_bytes`, verificando `rechazados` (`evento_id`, `motivo`), preservación local y aplicación del evento válido. |
 | `fusionar_eventos_oculta_errores_internos_de_sqlite` | Simula un aborto de SQLite durante `fusionar_eventos` y verifica que no se expongan detalles internos de SQLite ni `rusqlite`. |
 
+### Pruebas de sincronización personal, contratos de transporte y privacidad (`pruebas_entrega8/sincronizacion.rs`)
+
+Las pruebas de contrato de [`app/src-tauri/src/pruebas_entrega8/sincronizacion.rs`](../../app/src-tauri/src/pruebas_entrega8/sincronizacion.rs) ejecutan `ejecutar_contrato_transporte` contra los tres adaptadores del puerto `TransporteSincronizacion` (**RNF-14**, **RNF-15**): `TransporteMemoria`, `TransporteCarpeta` y `TransporteGit`.
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `publicacion_fallida_no_marca_lote_local_como_leido` | Verifica que un fallo al publicar en el destino no marca lotes ni eventos locales como enviados y permite reintentar luego sin pérdida de datos. |
+| `contrato_transporte_memoria_ambos_ordenes_y_privacidad` | Ejecuta el contrato **RNF-14** sobre `TransporteMemoria` en ambos órdenes (convergencia Ejemplo 2.6, idempotencia, inmutabilidad de lotes) y confirma cifrado y privacidad en todos los bytes almacenados. |
+| `contrato_transporte_carpeta_compartida_ambos_ordenes_y_escritura_atomica` | Ejecuta el contrato **RNF-14** sobre `TransporteCarpeta` en ambos órdenes e ignora archivos temporales `.tmp-*` para garantizar escritura atómica. |
+| `contrato_transporte_git_real_ambos_ordenes_y_sin_credenciales_en_disco` | Ejecuta el contrato **RNF-14** sobre `TransporteGit` contra un repositorio `bare` local (sin y con `CredencialesGit`) comprobando lotes cifrados y ausencia de frase y credenciales en `.git/config`, URL remota, archivos `.ccsync` en disco, repositorio remoto y scripts temporales `GIT_ASKPASS`. |
+| `reintento_ante_remoto_actualizado_y_errores_sin_perdida_de_datos` | Comprueba mensajes claros ante destino inaccesible o credenciales rechazadas y reintento automático tras `RemotoActualizado` sin perder eventos. |
+| `git_conserva_carpeta_existente_que_no_es_repositorio` | Verifica que `TransporteGit::preparar()` falla sin borrar ni alterar una carpeta existente que no sea un repositorio Git. |
+| `secretos_no_se_guardan_en_sqlite_ni_en_url_git` | Rechaza URLs Git con credenciales incrustadas y comprueba que ni la frase de paso ni el token Git se guardan en `.sqlite` ni en los eventos persistidos del libro. |
+| `sincronizacion_incremental_solo_envia_eventos_faltantes_rnf10` | Verifica la incrementalidad (**RNF-10**): tras un lote inicial de 26 eventos, una segunda sincronización envía solo un lote con los 2 eventos nuevos. |
+| `validacion_de_transporte_rechaza_lotes_y_dispositivos_con_rutas_inseguras` | Rechaza rutas de dispositivo con traversal (`../`), lotes inexistentes y encabezados NDJSON con versión no soportada. |
+| `contrato_almacen_secretos_memoria` | Verifica guardar, leer, sobrescribir y eliminar frase de paso y token Git sobre `AlmacenSecretosMemoria`. |
+| `contrato_almacen_secretos_so` | Ejecuta el mismo contrato de `AlmacenSecretos` sobre el llavero real del sistema operativo (`#[ignore]`). |
+| `limpiar_configuracion_sync_elimina_config_local_y_secretos` | Confirma que `limpiar_configuracion_sync` borra configuración local y secretos de forma idempotente. |
+| `fallo_almacen_secretos_no_se_silencia_y_devuelve_mensaje_claro` | Comprueba que errores de `AlmacenSecretos` no se silencian y devuelven un mensaje claro sin trazas técnicas ni secretos (**RNF-18**). |
+
 ### Casos automatizados de validación de frase de paso (`respaldo.rs`)
 
 | Prueba | Qué comprueba |
@@ -550,12 +571,21 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | `validar_frase_minima_acepta_doce_caracteres_ascii_y_unicode` | Acepta frases válidas de exactamente 12 caracteres útiles en ASCII y en Unicode multibyte. |
 | `validar_frase_doble_rechaza_frase_invalida_y_confirmacion_distinta` | Verifica que frases inválidas fallen en `"frase"`, que confirmaciones distintas o con un espacio extra fallen en `"confirmacion"`, y que la comparación exacta acepte coincidencias válidas en ASCII y Unicode. |
 
-Ejecutar las pruebas de cifrado y respaldos desde la raíz del repositorio:
+Ejecutar las pruebas, formato y linter de la Entrega 8 desde la raíz del repositorio:
 
 ```bash
+cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::exportacion
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::respaldo
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::fusion
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::sincronizacion
 cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
+```
+
+Para ejecutar opcionalmente la prueba del almacén de secretos contra el llavero activo del sistema operativo:
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so -- --ignored
 ```

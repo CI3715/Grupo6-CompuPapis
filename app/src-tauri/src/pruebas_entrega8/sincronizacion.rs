@@ -404,6 +404,7 @@ fn contrato_transporte_carpeta_compartida_ambos_ordenes_y_escritura_atomica() {
 }
 
 #[test]
+/// Verifica el contrato Git en ambos órdenes sin exponer credenciales en disco ni lotes.
 fn contrato_transporte_git_real_ambos_ordenes_y_sin_credenciales_en_disco() {
     const USUARIO_GIT_PRUEBA: &str = "usuario_git_prueba_exclusivo";
     const TOKEN_GIT_PRUEBA: &str = "ghp_token_git_prueba_exclusivo_98765";
@@ -458,13 +459,48 @@ fn contrato_transporte_git_real_ambos_ordenes_y_sin_credenciales_en_disco() {
                 assert!(!s.contains(TOKEN_GIT_PRUEBA));
             }
 
-            // Ninguna credencial ni frase aparece en .git/config de ningún clon
+            // Ninguna credencial ni frase aparece en .git/config, URL remota ni lotes en disco.
             for nombre_clon in ["clon_laptop", "clon_telefono", "clon_tablet"] {
-                let ruta_config = dir.path().join(nombre_clon).join(".git/config");
+                let ruta_clon = dir.path().join(nombre_clon);
+                let ruta_config = ruta_clon.join(".git/config");
                 let git_config = std::fs::read_to_string(&ruta_config).unwrap();
                 assert!(!git_config.contains(FRASE_PRUEBA));
                 assert!(!git_config.contains(USUARIO_GIT_PRUEBA));
                 assert!(!git_config.contains(TOKEN_GIT_PRUEBA));
+
+                // Confirma que la URL remota de cada clon no incluye credenciales.
+                let salida_url = Command::new("git")
+                    .args([
+                        "-C",
+                        ruta_clon.to_str().unwrap(),
+                        "remote",
+                        "get-url",
+                        "origin",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(salida_url.status.success());
+                let url_remota = String::from_utf8(salida_url.stdout).unwrap();
+                let url_remota = url_remota.trim();
+                assert_eq!(url_remota, url);
+                assert!(!url_remota.contains(FRASE_PRUEBA));
+                assert!(!url_remota.contains(USUARIO_GIT_PRUEBA));
+                assert!(!url_remota.contains(TOKEN_GIT_PRUEBA));
+
+                // Comprueba que los archivos de lote en disco estén cifrados y sin secretos.
+                let mut lotes_en_disco = Vec::new();
+                recolectar_archivos_recursivo(&ruta_clon.join("dispositivos"), &mut lotes_en_disco);
+                assert!(!lotes_en_disco.is_empty());
+                for archivo in lotes_en_disco {
+                    let bytes = std::fs::read(&archivo).unwrap();
+                    assert!(es_archivo_cifrado(&bytes));
+                    let texto = String::from_utf8_lossy(&bytes);
+                    assert!(!texto.contains("Efectivo USD"));
+                    assert!(!texto.contains("Almuerzo"));
+                    assert!(!texto.contains(FRASE_PRUEBA));
+                    assert!(!texto.contains(USUARIO_GIT_PRUEBA));
+                    assert!(!texto.contains(TOKEN_GIT_PRUEBA));
+                }
             }
 
             // Ninguna credencial ni frase aparece en los archivos del repositorio remoto/destino
@@ -558,9 +594,11 @@ fn git_conserva_carpeta_existente_que_no_es_repositorio() {
 }
 
 #[test]
+/// Comprueba que los secretos de sincronización no se guardan en SQLite ni en eventos.
 fn secretos_no_se_guardan_en_sqlite_ni_en_url_git() {
     let dir = DirTemp::nuevo("secretos");
-    let repo = bd_en(dir.path(), "secretos");
+    let mut repo = bd_en(dir.path(), "secretos");
+    crear_cuenta_y_movimientos_base(&mut repo);
     let secretos = AlmacenSecretosMemoria::default();
 
     // Rechaza URL con credenciales incrustadas
@@ -572,20 +610,17 @@ fn secretos_no_se_guardan_en_sqlite_ni_en_url_git() {
     assert!(validar_url_sin_credenciales("ssh://git@github.com/u/repo.git").is_ok());
     assert!(validar_url_sin_credenciales("ssh://git:secreto@github.com/u/repo.git").is_err());
 
+    let usuario_git = "usuario_git_sqlite_prueba";
+    let token_git = "ghp_token_super_secreto_12345";
     let cfg = ConfigSyncPersonal {
         tipo: TipoDestinoSync::Git,
         destino: "https://github.com/beto/cuentas-claras-sync.git".into(),
         rama: Some("main".into()),
-        usuario_git: Some("beto".into()),
+        usuario_git: Some(usuario_git.into()),
     };
-    let estado = guardar_configuracion_sync(
-        &repo,
-        &secretos,
-        &cfg,
-        Some(FRASE_PRUEBA),
-        Some("ghp_token_super_secreto_12345"),
-    )
-    .unwrap();
+    let estado =
+        guardar_configuracion_sync(&repo, &secretos, &cfg, Some(FRASE_PRUEBA), Some(token_git))
+            .unwrap();
     assert!(estado.configurado);
     assert!(estado.tiene_frase);
     assert!(estado.tiene_credencial_git);
@@ -594,11 +629,23 @@ fn secretos_no_se_guardan_en_sqlite_ni_en_url_git() {
     let sqlite_bytes = std::fs::read(dir.path().join("secretos.sqlite")).unwrap();
     let sqlite_str = String::from_utf8_lossy(&sqlite_bytes);
     assert!(!sqlite_str.contains(FRASE_PRUEBA));
-    assert!(!sqlite_str.contains("ghp_token_super_secreto_12345"));
+    assert!(!sqlite_str.contains(token_git));
     assert_eq!(
         secretos.leer("frase_paso_sync").unwrap().as_deref(),
         Some(FRASE_PRUEBA)
     );
+
+    // Comprueba que los eventos persistidos del libro no contienen secretos ni credenciales.
+    let eventos = repo.obtener_eventos().unwrap();
+    assert_eq!(eventos.len(), 3);
+    for ev in &eventos {
+        for secreto in [FRASE_PRUEBA, token_git, usuario_git] {
+            assert!(!ev.id.contains(secreto));
+            assert!(!ev.tipo.contains(secreto));
+            assert!(!ev.dispositivo_origen.contains(secreto));
+            assert!(!ev.datos_json.contains(secreto));
+        }
+    }
 }
 
 #[test]
