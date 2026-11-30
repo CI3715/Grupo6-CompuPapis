@@ -5,101 +5,6 @@ use super::*;
 // =========================================================
 
 #[test]
-fn gastos_grupo_en_distintas_cuentas() {
-    let dir = DirTemp::nuevo("gastos_grupo");
-    let mut a = bd_en(dir.path(), "a");
-    let mut b = bd_en(dir.path(), "b");
-
-    let disp = a.dispositivo_id().unwrap();
-
-    let cuenta1 =
-        ejecutar_crear_cuenta(&mut a, "Efectivo", "efectivo", "USD", "200.00", &disp).unwrap();
-
-    let cuenta2 =
-        ejecutar_crear_cuenta(&mut a, "Ahorros", "efectivo", "USD", "200.00", &disp).unwrap();
-
-    let c1 = cuenta1.id();
-    let c2 = cuenta2.id();
-
-    let inicial = a.obtener_eventos().unwrap();
-    b.fusionar_eventos(&inicial).unwrap();
-
-    let grupo = Uuid::new_v4().to_string();
-
-    // Cada dispositivo elige una cuenta distinta
-    a.elegir_cuenta_grupo(&grupo, c1).unwrap();
-    b.elegir_cuenta_grupo(&grupo, c2).unwrap();
-
-    let mut cambio = EventoCambioRecibido {
-        id: Uuid::new_v4().to_string(),
-        cursor: 1,
-        tipo: "gasto_grupo".into(),
-        grupo_id: grupo,
-        grupo_nombre: "Viaje".into(),
-        gasto_id: Uuid::new_v4().to_string(),
-        concepto: "Hotel".into(),
-        fecha: "2026-11-20".into(),
-        moneda: "USD".into(),
-        monto_parte: "33.33".into(),
-        incluye_centimos_redondeo: false,
-    };
-
-    // Primero pasamos el gasto de un libro al otro
-    assert_eq!(a.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap(), 1);
-
-    let eventos = a.obtener_eventos().unwrap();
-    let res = b.fusionar_eventos(&eventos).unwrap();
-
-    assert_eq!(res.nuevos, 1);
-    assert!(res.rechazados.is_empty());
-
-    // Bajamos el mismo gasto otra vez
-    assert_eq!(b.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap(), 0);
-    assert_eq!(b.obtener_eventos().unwrap(), eventos);
-
-    let det1 = ejecutar_obtener_detalle_cuenta(&b, c1).unwrap();
-    let det2 = ejecutar_obtener_detalle_cuenta(&b, c2).unwrap();
-
-    assert_eq!(det1.saldo_actual, "166.67");
-    assert_eq!(det1.movimientos.len(), 1);
-    assert_eq!(det2.saldo_actual, "200.00");
-    assert!(det2.movimientos.is_empty());
-
-    // Ahora los 2 reciben otro gasto por separado
-    cambio.id = Uuid::new_v4().to_string();
-    cambio.gasto_id = Uuid::new_v4().to_string();
-    cambio.cursor = 2;
-
-    assert_eq!(a.aplicar_lote_cambios(2, vec![cambio.clone()]).unwrap(), 1);
-    assert_eq!(b.aplicar_lote_cambios(2, vec![cambio]).unwrap(), 1);
-
-    let ev_a = a.obtener_eventos().unwrap();
-    let ev_b = b.obtener_eventos().unwrap();
-
-    assert_eq!(ev_a.len(), 4);
-    assert_eq!(ev_b.len(), 4);
-    assert_eq!(ev_a[3].id, ev_b[3].id);
-
-    // Vemos que pasa al juntar los libros
-    let res_a = a.fusionar_eventos(&ev_b).unwrap();
-    let res_b = b.fusionar_eventos(&ev_a).unwrap();
-
-    assert_eq!(res_a.nuevos, 0);
-    assert_eq!(res_b.nuevos, 0);
-
-    assert_eq!(res_a.rechazados.len(), 1);
-    assert_eq!(res_b.rechazados.len(), 1);
-
-    assert_eq!(res_a.rechazados[0].evento_id, ev_a[3].id);
-    assert_eq!(res_b.rechazados[0].evento_id, ev_b[3].id);
-    assert!(res_a.rechazados[0].motivo.contains("cuentas elegidas"));
-    assert!(res_b.rechazados[0].motivo.contains("cuentas elegidas"));
-
-    assert_eq!(a.obtener_eventos().unwrap(), ev_a);
-    assert_eq!(b.obtener_eventos().unwrap(), ev_b);
-}
-
-#[test]
 fn importacion_revierte_todo_si_sqlite_falla_a_mitad_del_lote() {
     let dir = DirTemp::nuevo("rollback_importacion");
     let mut origen = bd_en(dir.path(), "origen");
@@ -1036,3 +941,17 @@ fn variantes_con_ids_distintos_se_proyectan_una_sola_vez_b_luego_a() {
     ejecutar_variantes_con_ids_distintos(false);
 }
 
+#[test]
+fn id_de_evento_de_gasto_de_grupo_depende_de_la_cuenta_y_es_estable() {
+    let servidor = Uuid::new_v4().to_string();
+    let c1 = Uuid::new_v4().to_string();
+    let c2 = Uuid::new_v4().to_string();
+    let id1 = crate::domain::id_evento_gasto_grupo(&servidor, &c1);
+    assert_eq!(id1, crate::domain::id_evento_gasto_grupo(&servidor, &c1));
+    assert_ne!(id1, crate::domain::id_evento_gasto_grupo(&servidor, &c2));
+    assert_ne!(
+        id1,
+        crate::domain::id_derivado_evento_servidor("cuentas-claras:gasto-grupo-ev", &servidor),
+        "no debe coincidir con el id del formato anterior"
+    );
+}

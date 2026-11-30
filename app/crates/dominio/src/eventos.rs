@@ -130,3 +130,14 @@ pub fn id_derivado_evento_servidor(prefijo: &str, evento_servidor_id: &str) -> S
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     uuid::Uuid::from_bytes(bytes).to_string()
 }
+
+/// Identificador del evento local de un gasto de grupo. Incluye la cuenta elegida:
+/// dos dispositivos que eligieron cuentas distintas generan eventos con ids distintos
+/// (ambos se aceptan al fusionar y la proyección aplica uno solo). Si eligieron la misma
+/// cuenta, el id coincide y el evento se reconoce como el mismo.
+pub fn id_evento_gasto_grupo(evento_servidor_id: &str, cuenta_id: &str) -> String {
+    id_derivado_evento_servidor(
+        "cuentas-claras:gasto-grupo-ev-cuenta",
+        &format!("{cuenta_id}:{evento_servidor_id}"),
+    )
+}

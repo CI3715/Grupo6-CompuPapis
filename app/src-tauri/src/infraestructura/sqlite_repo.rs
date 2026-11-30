@@ -908,7 +908,7 @@ impl RepositorioSqlite {
                 };
 
                 let evento = EventoLibro {
-                    id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-ev", &ev.id),
+                    id: crate::domain::id_evento_gasto_grupo(&ev.id, cuenta_id),
                     tipo: "GastoDeGrupoAplicado".to_string(),
                     momento_registro: momento_gasto,
                     dispositivo_origen: "servidor".to_string(),
