@@ -458,8 +458,8 @@ impl CifradorRespaldo for CifradorArgon2AesGcm {
         let mut salida = encabezado.a_bytes();
         let mut datos = texto_plano.to_vec();
 
-        let unbound =
-            UnboundKey::new(&AES_256_GCM, clave.as_ref()).map_err(|_| ErrorCifrado::ErrorInterno)?;
+        let unbound = UnboundKey::new(&AES_256_GCM, clave.as_ref())
+            .map_err(|_| ErrorCifrado::ErrorInterno)?;
         let key = LessSafeKey::new(unbound);
         let nonce = Nonce::assume_unique_for_key(nonce_bytes);
         key.seal_in_place_append_tag(nonce, Aad::from(&salida), &mut datos)

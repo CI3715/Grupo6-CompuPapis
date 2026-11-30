@@ -1240,7 +1240,13 @@ pub fn ejecutar_sincronizacion_personal(
     params_kdf: ParametrosKdf,
 ) -> Result<InformeSyncPersonal, ErrorDominio> {
     let adaptador = CifradorArgon2AesGcm::con_parametros(params_kdf);
-    ejecutar_sincronizacion_personal_con_cifrador(repo, transporte, &adaptador, destino_clave, frase)
+    ejecutar_sincronizacion_personal_con_cifrador(
+        repo,
+        transporte,
+        &adaptador,
+        destino_clave,
+        frase,
+    )
 }
 
 /// Construye el transporte real (Carpeta o Git) a partir de la configuración guardada y ejecuta la sincronización.
