@@ -128,4 +128,46 @@ mod tests {
                 .is_none()
         );
     }
+    
+#[tokio::test]
+    async fn nombre_de_usuario_duplicado_es_rechazado() {
+        let repo = Fake::default();
+        registrar(&repo, Uuid::new_v4(), "ana", "Ana", "ana@example.com", "h1")
+            .await
+            .unwrap();
+
+        let resultado = registrar(
+            &repo,
+            Uuid::new_v4(),
+            "ana",
+            "Otra Ana",
+            "otra@example.com",
+            "h2",
+        )
+        .await;
+
+        assert!(matches!(resultado, Err(ErrorRepositorio::NombreDuplicado)));
+    }
+
+    #[tokio::test]
+    async fn buscar_por_correo_inexistente_devuelve_none() {
+        let repo = Fake::default();
+        let encontrado = buscar_por_correo(&repo, "nadie@example.com").await.unwrap();
+        assert!(encontrado.is_none());
+    }
+
+    #[tokio::test]
+    async fn buscar_por_correo_es_insensible_a_mayusculas() {
+        let repo = Fake::default();
+        registrar(&repo, Uuid::new_v4(), "beto", "Beto", "Beto@Example.com", "h1")
+            .await
+            .unwrap();
+
+        let encontrado = buscar_por_correo(&repo, "BETO@EXAMPLE.COM")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(encontrado.usuario.nombre_usuario, "beto");
+        assert_eq!(encontrado.usuario.correo, "beto@example.com");
+    }
 }

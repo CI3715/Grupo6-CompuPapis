@@ -1,6 +1,6 @@
 mod aplicacion;
 mod postgres;
-mod repositorio;
+pub mod repositorio;
 use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
     password_hash::{SaltString, rand_core::OsRng},
@@ -55,7 +55,7 @@ struct Credenciales {
     password: String,
 }
 #[derive(Clone, Serialize)]
-struct Usuario {
+pub struct Usuario {
     id: Uuid,
     nombre_usuario: String,
     nombre_visible: String,

@@ -2,19 +2,20 @@
 use super::Usuario;
 use uuid::Uuid;
 
-pub(super) struct UsuarioConClave {
+pub struct UsuarioConClave {
     pub usuario: Usuario,
     pub hash: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum ErrorRepositorio {
+pub enum ErrorRepositorio {
     CorreoDuplicado,
     NombreDuplicado,
     Almacenamiento,
 }
 
-pub(super) trait RepositorioIdentidad {
+#[allow(async_fn_in_trait)]
+pub trait RepositorioIdentidad {
     async fn crear(
         &self,
         id: Uuid,
