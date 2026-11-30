@@ -442,3 +442,112 @@ fn gastos_de_grupo_descargados_en_dos_dispositivos_convergen_una_sola_vez() {
     assert_eq!(det.saldo_actual, "166.67");
     assert_eq!(det.movimientos.len(), 1);
 }
+
+#[test]
+/// Comprueba el rechazo de un evento conflictivo con motivo mediante importar_bytes.
+fn importar_archivo_con_conflicto_rechaza_con_motivo_sin_perder_locales() {
+    let dir = DirTemp::nuevo("conflicto_extremo_a_extremo");
+    let mut origen = bd_en(dir.path(), "origen");
+    let cid = crear_cuenta_y_movimientos_base(&mut origen);
+
+    let (respaldo_base, _, _) =
+        exportar_bytes(&origen, false, None, None, ParametrosKdf::para_pruebas()).unwrap();
+    let mut destino = bd_en(dir.path(), "destino");
+    assert_eq!(
+        importar_bytes(&mut destino, &respaldo_base, None)
+            .unwrap()
+            .nuevos,
+        3
+    );
+
+    // Agrega un evento local en destino que debe conservarse tras la importación.
+    let disp_dest = destino.dispositivo_id().unwrap();
+    ejecutar_registrar_movimiento(
+        &mut destino,
+        RegistrarMovimiento {
+            cuenta_id: &cid,
+            tipo_str: "ingreso",
+            monto_str: "50.00",
+            fecha_str: "2026-11-22",
+            categoria_str: "Ventas",
+            nota_opt: None,
+            dispositivo_id: &disp_dest,
+        },
+    )
+    .unwrap();
+    let eventos_locales_antes = destino.obtener_eventos().unwrap();
+    assert_eq!(eventos_locales_antes.len(), 4);
+
+    // Crea un movimiento nuevo válido en origen y altera otro ya existente.
+    let disp_orig = origen.dispositivo_id().unwrap();
+    ejecutar_registrar_movimiento(
+        &mut origen,
+        RegistrarMovimiento {
+            cuenta_id: &cid,
+            tipo_str: "gasto",
+            monto_str: "10.00",
+            fecha_str: "2026-11-23",
+            categoria_str: "Transporte",
+            nota_opt: Some("Bus".into()),
+            dispositivo_id: &disp_orig,
+        },
+    )
+    .unwrap();
+
+    let mut eventos_origen = origen.obtener_eventos().unwrap();
+    let id_conflictivo = eventos_origen[1].id.clone();
+    eventos_origen[1].datos_json = eventos_origen[1].datos_json.replace("100.00", "999.99");
+
+    let ndjson =
+        crate::respaldo::serializar_eventos_ndjson(&eventos_origen, chrono::Utc::now()).unwrap();
+    let res = importar_bytes(&mut destino, ndjson.as_bytes(), None).unwrap();
+
+    assert_eq!(res.nuevos, 1);
+    assert_eq!(res.ya_existian, 2);
+    assert_eq!(res.rechazados.len(), 1);
+    assert_eq!(res.rechazados[0].evento_id, id_conflictivo);
+    assert_eq!(
+        res.rechazados[0].motivo,
+        "El identificador ya existe en el libro con un contenido distinto."
+    );
+
+    let eventos_destino = destino.obtener_eventos().unwrap();
+    assert_eq!(eventos_destino.len(), 5);
+    for ev_local in &eventos_locales_antes {
+        assert!(eventos_destino.contains(ev_local));
+    }
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&destino, &cid)
+            .unwrap()
+            .saldo_actual,
+        "191.67"
+    );
+}
+
+#[test]
+/// Comprueba que fusionar_eventos devuelva un error controlado ante fallos de SQLite.
+fn fusionar_eventos_oculta_errores_internos_de_sqlite() {
+    let dir = DirTemp::nuevo("fusion_error_sqlite");
+    let mut origen = bd_en(dir.path(), "origen");
+    crear_cuenta_y_movimientos_base(&mut origen);
+    let eventos = origen.obtener_eventos().unwrap();
+
+    let mut destino = bd_en(dir.path(), "destino");
+    let conn = rusqlite::Connection::open(dir.path().join("destino.sqlite")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fallo_fusion BEFORE INSERT ON eventos_libro
+         BEGIN SELECT RAISE(ABORT, 'fallo interno sqlite'); END;",
+    )
+    .unwrap();
+
+    let mensaje = destino
+        .fusionar_eventos(&eventos)
+        .expect_err("Debe fallar cuando SQLite aborta la inserción");
+    let en_minusculas = mensaje.to_lowercase();
+    assert!(!mensaje.trim().is_empty());
+    assert!(!en_minusculas.contains("sqlite"));
+    assert!(!en_minusculas.contains("rusqlite"));
+    assert!(!en_minusculas.contains("fallo interno"));
+    assert!(!en_minusculas.contains("abort"));
+    assert!(destino.obtener_eventos().unwrap().is_empty());
+}
