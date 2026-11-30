@@ -129,15 +129,48 @@ pub fn validar_frase_minima(frase: &str) -> Result<(), ErrorDominio> {
     Ok(())
 }
 
-/// Punto de implementación de exportación para la Entrega 8.
+
 pub fn serializar_eventos_ndjson(
-    _eventos: &[EventoLibro],
-    _fecha_exportacion: DateTime<Utc>,
+    eventos: &[EventoLibro],
+    fecha_exportacion: DateTime<Utc>,
 ) -> Result<String, ErrorDominio> {
-    Err(ErrorDominio::nuevo(
-        "exportacion",
-        "La exportación de eventos aún no está implementada.",
-    ))
+    // Armamos el encabezado
+    let encabezado = EncabezadoLibro {
+        formato: FORMATO_LIBRO.to_string(),
+        version: VERSION_FORMATO_ACTUAL,
+        fecha_exportacion: fecha_exportacion.to_rfc3339(),
+        cantidad_eventos: eventos.len(),
+    };
+
+    let mut texto = serde_json::to_string(&encabezado)
+        .map_err(|_| ErrorDominio::nuevo("exportacion", "No se pudo crear el encabezado."))?;
+
+    texto.push('\n');
+
+    let ordenados = crate::domain::ordenar_eventos_determinista(eventos);
+
+    // Guardamos los datos de cada evento
+    for ev in ordenados {
+        let datos: Value = serde_json::from_str(&ev.datos_json)
+            .map_err(|_| ErrorDominio::nuevo("exportacion", "Datos del evento inválidos."))?;
+
+        if !datos.is_object() {
+            return Err(ErrorDominio::nuevo("exportacion", "Datos del evento inválidos."));
+        }
+
+        let dato = serde_json::json!({
+            "id": ev.id,
+            "tipo": ev.tipo,
+            "momento_registro": ev.momento_registro.to_rfc3339(),
+            "dispositivo_origen": ev.dispositivo_origen,
+            "datos": datos
+        });
+
+        texto.push_str(&dato.to_string());
+        texto.push('\n');
+    }
+
+    Ok(texto)
 }
 
 /// Punto de implementación de lectura y validación para la Entrega 8.
