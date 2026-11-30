@@ -1356,6 +1356,8 @@ fn conflicto_heredado_se_marca_como_resuelto_solo_despues_de_la_resolucion() {
     let r = a.fusionar_eventos(&b.obtener_eventos().unwrap()).unwrap();
     assert_eq!(r.rechazados.len(), 1);
     assert!(!r.rechazados[0].resuelto);
+    assert_eq!(r.rechazados[0].tipo, "GastoDeGrupoAplicado");
+
 
     // A resuelve. Al volver a ver el evento en conflicto de B, se informa como resuelto.
     a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).unwrap();

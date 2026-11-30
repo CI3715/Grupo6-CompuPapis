@@ -36,6 +36,7 @@ pub fn preparar_fusion(
                     evento_id: evento.id.clone(),
                     motivo: motivo.to_string(),
                     resuelto: false,
+                    tipo: evento.tipo.clone(),
                 });
                 if let Some(servidor_id) = servidor_id_de_gasto_de_grupo(evento) {
                     conflictos_gasto.push((resultado.rechazados.len() - 1, servidor_id));

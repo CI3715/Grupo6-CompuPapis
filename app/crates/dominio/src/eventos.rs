@@ -84,6 +84,10 @@ pub struct EventoRechazado {
     /// gasto. El conflicto se sigue informando, porque el evento no se reemplaza.
     #[serde(default)]
     pub resuelto: bool,
+    /// Tipo del evento rechazado (por ejemplo, "GastoDeGrupoAplicado"). Permite que la
+    /// interfaz ofrezca «Resolver» solo en los conflictos que se pueden resolver.
+    #[serde(default)]
+    pub tipo: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

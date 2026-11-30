@@ -604,6 +604,36 @@ async fn importar_copia_seguridad(
     importar_copia_seguridad_con_estado(&state, ruta, frase).await
 }
 
+/// Registra la decisión del usuario sobre un gasto de grupo en conflicto. Agrega un evento
+/// nuevo al libro; no modifica ni borra ningún evento existente.
+pub(crate) fn resolver_conflicto_gasto_grupo_con_estado(
+    state: &AppState,
+    evento_id: &str,
+    cuenta_id: &str,
+) -> Result<(), ErrorDominio> {
+    if evento_id.trim().is_empty() || cuenta_id.trim().is_empty() {
+        return Err(ErrorDominio::nuevo(
+            "general",
+            "Indica el conflicto y la cuenta que quieres conservar.",
+        ));
+    }
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    repo.resolver_conflicto_gasto_grupo(evento_id.trim(), cuenta_id.trim())
+        .map_err(|e| ErrorDominio::nuevo("general", &e))
+}
+
+#[tauri::command]
+fn resolver_conflicto_gasto_grupo(
+    state: State<'_, AppState>,
+    evento_id: String,
+    cuenta_id: String,
+) -> Result<(), ErrorDominio> {
+    resolver_conflicto_gasto_grupo_con_estado(&state, &evento_id, &cuenta_id)
+}
+
 #[tauri::command]
 fn obtener_config_sync_personal(
     state: State<'_, AppState>,
@@ -765,6 +795,7 @@ pub fn run() {
             exportar_copia_seguridad,
             verificar_archivo_cifrado,
             importar_copia_seguridad,
+            resolver_conflicto_gasto_grupo,
             obtener_config_sync_personal,
             guardar_config_sync_personal,
             limpiar_config_sync_personal,
