@@ -335,7 +335,11 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
         "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
         "GastoDeGrupoAplicado" => serde_json::from_str::<DatosGastoDeGrupoAplicado>(datos).is_ok(),
-        "GastoDeGrupoCuentaResuelta" => {serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(datos).map(|d| !d.evento_servidor_id.is_empty() && !d.cuenta_id.is_empty()).unwrap_or(false)}
+        "GastoDeGrupoCuentaResuelta" => {
+            serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(datos)
+                .map(|d| !d.evento_servidor_id.is_empty() && !d.cuenta_id.is_empty())
+                .unwrap_or(false)
+        }
         "MonedaCreada" => serde_json::from_str::<Moneda>(datos).is_ok(),
         "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos).is_ok(),
         "TasaEliminada" => serde_json::from_str::<DatosTasaEliminada>(datos).is_ok(),
@@ -358,7 +362,8 @@ fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDomi
     let mut gastos_por_servidor: HashMap<String, DatosGastoDeGrupoAplicado> = HashMap::new();
     // Resoluciones del usuario por gasto del servidor; se aplican al final. BTreeMap para
     // que el orden de aplicación sea siempre el mismo en todos los dispositivos.
-    let mut resoluciones: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    let mut resoluciones: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
 
     let ordenados = ordenar_eventos_determinista(eventos);
 
@@ -782,8 +787,7 @@ fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDomi
         else {
             return Err(error_libro());
         };
-        let Some((tipo, cant, concepto, fecha)) = origen.originales.remove(&d.movimiento_id)
-        else {
+        let Some((tipo, cant, concepto, fecha)) = origen.originales.remove(&d.movimiento_id) else {
             return Err(error_libro());
         };
         let vista = origen.movimientos.remove(pos);

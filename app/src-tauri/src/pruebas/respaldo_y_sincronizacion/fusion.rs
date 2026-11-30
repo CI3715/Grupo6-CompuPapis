@@ -615,7 +615,13 @@ fn saldos_y_conteos(
 /// antes de sincronizar entre ellos.
 fn escenario_cuentas_distintas(
     dir: &Path,
-) -> (RepositorioSqlite, RepositorioSqlite, String, String, EventoCambioRecibido) {
+) -> (
+    RepositorioSqlite,
+    RepositorioSqlite,
+    String,
+    String,
+    EventoCambioRecibido,
+) {
     let mut a = bd_en(dir, "a");
     let mut b = bd_en(dir, "b");
     let disp = a.dispositivo_id().unwrap();
@@ -678,8 +684,14 @@ fn comprobar_convergencia(a: &RepositorioSqlite, b: &RepositorioSqlite, c1: &str
     );
     let (a1, am1, a2, am2) = saldos_y_conteos(a, c1, c2);
     let (b1, bm1, b2, bm2) = saldos_y_conteos(b, c1, c2);
-    assert_eq!(a1, b1, "saldo de la primera cuenta distinto entre dispositivos");
-    assert_eq!(a2, b2, "saldo de la segunda cuenta distinto entre dispositivos");
+    assert_eq!(
+        a1, b1,
+        "saldo de la primera cuenta distinto entre dispositivos"
+    );
+    assert_eq!(
+        a2, b2,
+        "saldo de la segunda cuenta distinto entre dispositivos"
+    );
     assert_eq!((am1, am2), (bm1, bm2));
     assert_eq!(am1 + am2, 1, "el gasto debe aplicarse una sola vez");
     let mut saldos = vec![a1, a2];
@@ -754,8 +766,11 @@ fn evento_gasto_grupo_formato_anterior(
         gasto_id: "gasto-heredado".to_string(),
         concepto: "Viaje · Hotel".to_string(),
         fecha: "2026-11-20".to_string(),
-        monto: crate::domain::Monto::nuevo("33.33".parse::<rust_decimal::Decimal>().unwrap(), "USD")
-            .unwrap(),
+        monto: crate::domain::Monto::nuevo(
+            "33.33".parse::<rust_decimal::Decimal>().unwrap(),
+            "USD",
+        )
+        .unwrap(),
         incluye_centimos_redondeo: false,
     };
     crate::domain::EventoLibro {
@@ -792,7 +807,10 @@ fn escenario_conflicto_heredado(
     let grupo = Uuid::new_v4().to_string();
     let ev_a = evento_gasto_grupo_formato_anterior(&a, &c1, &servidor_id, &grupo);
     let ev_b = evento_gasto_grupo_formato_anterior(&b, &c2, &servidor_id, &grupo);
-    assert_eq!(ev_a.id, ev_b.id, "el conflicto heredado comparte id de evento");
+    assert_eq!(
+        ev_a.id, ev_b.id,
+        "el conflicto heredado comparte id de evento"
+    );
     assert_ne!(ev_a.datos_json, ev_b.datos_json);
     assert_eq!(a.fusionar_eventos(&[ev_a]).unwrap().nuevos, 1);
     assert_eq!(b.fusionar_eventos(&[ev_b]).unwrap().nuevos, 1);
@@ -880,8 +898,7 @@ fn evento_gasto_grupo_variante(
     evento_servidor_id: &str,
     grupo_id: &str,
 ) -> crate::domain::EventoLibro {
-    let mut ev =
-        evento_gasto_grupo_formato_anterior(repo, cuenta_id, evento_servidor_id, grupo_id);
+    let mut ev = evento_gasto_grupo_formato_anterior(repo, cuenta_id, evento_servidor_id, grupo_id);
     ev.id = crate::domain::id_derivado_evento_servidor(
         &format!("prueba:variante:{cuenta_id}"),
         evento_servidor_id,
@@ -917,7 +934,11 @@ fn ejecutar_variantes_con_ids_distintos(a_primero: bool) {
     } else {
         intercambiar(&mut b, &mut a)
     };
-    assert_eq!(pasos, [(1, 0), (1, 0)], "cada libro recibe la variante ajena sin rechazos");
+    assert_eq!(
+        pasos,
+        [(1, 0), (1, 0)],
+        "cada libro recibe la variante ajena sin rechazos"
+    );
     comprobar_convergencia(&a, &b, &c1, &c2);
 
     let antes = huella_eventos(&a);
@@ -964,7 +985,14 @@ fn id_de_evento_de_gasto_de_grupo_depende_de_la_cuenta_y_es_estable() {
 /// así que la tiene pendiente.
 fn escenario_parte_pendiente(
     dir: &Path,
-) -> (RepositorioSqlite, RepositorioSqlite, String, String, String, EventoCambioRecibido) {
+) -> (
+    RepositorioSqlite,
+    RepositorioSqlite,
+    String,
+    String,
+    String,
+    EventoCambioRecibido,
+) {
     let mut a = bd_en(dir, "a");
     let mut b = bd_en(dir, "b");
     let disp = a.dispositivo_id().unwrap();
@@ -1090,7 +1118,10 @@ fn evento_de_resolucion_de_gasto_de_grupo_se_valida_por_sus_campos() {
         tipo,
         r#"{"evento_servidor_id":"","cuenta_id":"c"}"#
     ));
-    assert!(!crate::domain::datos_evento_validos(tipo, r#"{"cuenta_id":"c"}"#));
+    assert!(!crate::domain::datos_evento_validos(
+        tipo,
+        r#"{"cuenta_id":"c"}"#
+    ));
 }
 
 // ---------------------------------------------------------
@@ -1150,7 +1181,10 @@ fn resolucion_mueve_el_gasto_a_la_cuenta_elegida_y_ambos_dispositivos_convergen(
     comprobar_convergencia(&a, &b, &c1, &c2);
     for repo in [&a, &b] {
         let detalle = ejecutar_obtener_detalle_cuenta(repo, &destino).unwrap();
-        assert_eq!(detalle.saldo_actual, "166.67", "el gasto debe estar en la cuenta elegida");
+        assert_eq!(
+            detalle.saldo_actual, "166.67",
+            "el gasto debe estar en la cuenta elegida"
+        );
     }
 
     // Nada se borra: las dos variantes del gasto siguen en el libro.
@@ -1186,16 +1220,26 @@ fn con_varias_resoluciones_gana_la_ultima_sin_importar_el_orden_de_llegada() {
 
     let primera = evento_resolucion(&a, &cambio.id, &c1, 1);
     let segunda = evento_resolucion(&a, &cambio.id, &c2, 2);
-    a.fusionar_eventos(&[primera.clone()]).unwrap();
-    a.fusionar_eventos(&[segunda.clone()]).unwrap();
+    a.fusionar_eventos(std::slice::from_ref(&primera)).unwrap();
+    a.fusionar_eventos(std::slice::from_ref(&segunda)).unwrap();
     b.fusionar_eventos(&[segunda]).unwrap();
     b.fusionar_eventos(&[primera]).unwrap();
 
     assert_eq!(intercambiar(&mut a, &mut b), [(0, 0), (0, 0)]);
     comprobar_convergencia(&a, &b, &c1, &c2);
     for repo in [&a, &b] {
-        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c2).unwrap().saldo_actual, "166.67");
-        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c1).unwrap().saldo_actual, "200.00");
+        assert_eq!(
+            ejecutar_obtener_detalle_cuenta(repo, &c2)
+                .unwrap()
+                .saldo_actual,
+            "166.67"
+        );
+        assert_eq!(
+            ejecutar_obtener_detalle_cuenta(repo, &c1)
+                .unwrap()
+                .saldo_actual,
+            "200.00"
+        );
     }
 }
 
@@ -1229,7 +1273,10 @@ fn resolver_cuenta_registra_un_evento_nuevo_y_ambos_dispositivos_convergen() {
     let despues = a.obtener_eventos().unwrap();
     assert_eq!(despues.len(), antes.len() + 1);
     for e in &antes {
-        assert!(despues.contains(e), "un evento existente cambió o desapareció");
+        assert!(
+            despues.contains(e),
+            "un evento existente cambió o desapareció"
+        );
     }
     assert_eq!(
         despues
@@ -1258,8 +1305,14 @@ fn resolver_cuenta_rechaza_gasto_o_cuenta_inexistente_sin_tocar_el_libro() {
     intercambiar(&mut a, &mut b);
     let antes = huella_eventos(&a);
 
-    assert!(a.resolver_cuenta_gasto_grupo("gasto-que-no-existe", &c1).is_err());
-    assert!(a.resolver_cuenta_gasto_grupo(&cambio.id, "cuenta-que-no-existe").is_err());
+    assert!(
+        a.resolver_cuenta_gasto_grupo("gasto-que-no-existe", &c1)
+            .is_err()
+    );
+    assert!(
+        a.resolver_cuenta_gasto_grupo(&cambio.id, "cuenta-que-no-existe")
+            .is_err()
+    );
     assert_eq!(huella_eventos(&a), antes);
 }
 
@@ -1288,10 +1341,23 @@ fn conflicto_heredado_se_resuelve_con_un_evento_nuevo_sin_tocar_el_evento_en_con
     // El conflicto sigue informándose (mismo id, contenido distinto), pero la
     // resolución se acepta y llega a B.
     assert_eq!(intercambiar(&mut a, &mut b), [(1, 1), (0, 1)]);
-    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+    assert_eq!(
+        saldos_y_conteos(&a, &c1, &c2),
+        saldos_y_conteos(&b, &c1, &c2)
+    );
     for repo in [&a, &b] {
-        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c1).unwrap().saldo_actual, "200.00");
-        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c2).unwrap().saldo_actual, "166.67");
+        assert_eq!(
+            ejecutar_obtener_detalle_cuenta(repo, &c1)
+                .unwrap()
+                .saldo_actual,
+            "200.00"
+        );
+        assert_eq!(
+            ejecutar_obtener_detalle_cuenta(repo, &c2)
+                .unwrap()
+                .saldo_actual,
+            "166.67"
+        );
     }
 
     // Cada libro conserva su propio evento en conflicto, sin modificar.
@@ -1301,7 +1367,10 @@ fn conflicto_heredado_se_resuelve_con_un_evento_nuevo_sin_tocar_el_evento_en_con
 
     // Repetir la sincronización no cambia nada.
     assert_eq!(intercambiar(&mut a, &mut b), [(0, 1), (0, 1)]);
-    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+    assert_eq!(
+        saldos_y_conteos(&a, &c1, &c2),
+        saldos_y_conteos(&b, &c1, &c2)
+    );
 }
 
 #[test]
@@ -1311,12 +1380,22 @@ fn interrupcion_al_guardar_la_resolucion_no_deja_cambios_y_se_puede_reintentar()
     let antes = a.obtener_eventos().unwrap();
     let saldos = saldos_y_conteos(&a, &c1, &c2);
 
-    let conn = crear_trigger_de_fallo(dir.path(), "a", "fallo_resolucion", "GastoDeGrupoCuentaResuelta");
+    let conn = crear_trigger_de_fallo(
+        dir.path(),
+        "a",
+        "fallo_resolucion",
+        "GastoDeGrupoCuentaResuelta",
+    );
     assert!(a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).is_err());
-    assert_eq!(a.obtener_eventos().unwrap(), antes, "no debe quedar nada a medias");
+    assert_eq!(
+        a.obtener_eventos().unwrap(),
+        antes,
+        "no debe quedar nada a medias"
+    );
     assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos);
 
-    conn.execute_batch("DROP TRIGGER fallo_resolucion;").unwrap();
+    conn.execute_batch("DROP TRIGGER fallo_resolucion;")
+        .unwrap();
     a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).unwrap();
     assert_eq!(a.obtener_eventos().unwrap().len(), antes.len() + 1);
 }
@@ -1332,7 +1411,12 @@ fn interrupcion_al_recibir_la_resolucion_no_deja_cambios_parciales() {
     let antes_b = b.obtener_eventos().unwrap();
 
     // B recibe primero la cuenta extra y falla al guardar la resolución.
-    let conn = crear_trigger_de_fallo(dir.path(), "b", "fallo_recepcion", "GastoDeGrupoCuentaResuelta");
+    let conn = crear_trigger_de_fallo(
+        dir.path(),
+        "b",
+        "fallo_recepcion",
+        "GastoDeGrupoCuentaResuelta",
+    );
     assert!(b.fusionar_eventos(&eventos_a).is_err());
     assert_eq!(
         b.obtener_eventos().unwrap(),
@@ -1344,7 +1428,10 @@ fn interrupcion_al_recibir_la_resolucion_no_deja_cambios_parciales() {
     let r = b.fusionar_eventos(&eventos_a).unwrap();
     assert_eq!((r.nuevos, r.rechazados.len()), (2, 1));
     a.fusionar_eventos(&b.obtener_eventos().unwrap()).unwrap();
-    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+    assert_eq!(
+        saldos_y_conteos(&a, &c1, &c2),
+        saldos_y_conteos(&b, &c1, &c2)
+    );
 }
 
 #[test]
@@ -1357,7 +1444,6 @@ fn conflicto_heredado_se_marca_como_resuelto_solo_despues_de_la_resolucion() {
     assert_eq!(r.rechazados.len(), 1);
     assert!(!r.rechazados[0].resuelto);
     assert_eq!(r.rechazados[0].tipo, "GastoDeGrupoAplicado");
-
 
     // A resuelve. Al volver a ver el evento en conflicto de B, se informa como resuelto.
     a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).unwrap();
@@ -1394,13 +1480,27 @@ fn resolver_por_id_de_conflicto_equivale_a_resolver_por_gasto_del_servidor() {
         .find(|e| e.id == id_conflicto)
         .unwrap();
 
-    a.resolver_conflicto_gasto_grupo(&id_conflicto, &c2).unwrap();
+    a.resolver_conflicto_gasto_grupo(&id_conflicto, &c2)
+        .unwrap();
 
     assert_eq!(intercambiar(&mut a, &mut b), [(1, 1), (0, 1)]);
-    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+    assert_eq!(
+        saldos_y_conteos(&a, &c1, &c2),
+        saldos_y_conteos(&b, &c1, &c2)
+    );
     for repo in [&a, &b] {
-        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c2).unwrap().saldo_actual, "166.67");
-        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c1).unwrap().saldo_actual, "200.00");
+        assert_eq!(
+            ejecutar_obtener_detalle_cuenta(repo, &c2)
+                .unwrap()
+                .saldo_actual,
+            "166.67"
+        );
+        assert_eq!(
+            ejecutar_obtener_detalle_cuenta(repo, &c1)
+                .unwrap()
+                .saldo_actual,
+            "200.00"
+        );
     }
     // El evento en conflicto de A no se tocó.
     let evento_propio_despues = a
@@ -1426,6 +1526,9 @@ fn resolver_por_id_rechaza_eventos_que_no_son_gastos_de_grupo_sin_tocar_el_libro
         .id;
 
     assert!(a.resolver_conflicto_gasto_grupo(&id_cuenta, &c1).is_err());
-    assert!(a.resolver_conflicto_gasto_grupo("evento-que-no-existe", &c1).is_err());
+    assert!(
+        a.resolver_conflicto_gasto_grupo("evento-que-no-existe", &c1)
+            .is_err()
+    );
     assert_eq!(huella_eventos(&a), antes);
 }
