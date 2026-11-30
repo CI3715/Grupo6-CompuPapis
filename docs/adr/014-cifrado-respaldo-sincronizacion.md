@@ -47,6 +47,11 @@ El cifrado autenticado de respaldos y lotes se encapsula en `app/src-tauri/src/r
 
 Las funciones de respaldo `exportar_bytes_con_cifrador` e `importar_bytes_con_cifrador` reciben `&dyn CifradorRespaldo`, mientras `exportar_bytes`, `importar_bytes`, `cifrar`, `descifrar` y `cifrar_con_parametros` delegan en `CifradorArgon2AesGcm`.
 
+### 5. Advertencias de exportación devueltas por el backend
+El módulo `app/src-tauri/src/respaldo.rs` define explícitamente las advertencias de seguridad mediante `ADVERTENCIA_EXPORTACION_CIFRADA`, `ADVERTENCIA_EXPORTACION_SIN_CIFRAR` y la función `advertencia_exportacion(cifrado)`. Tanto `ResumenExportacion` (devuelto por `exportar_a_archivo` y por el comando Tauri `exportar_copia_seguridad` en `app/src-tauri/src/lib.rs`) como `ExportacionBytes` (devuelto por `exportar_bytes_con_advertencia`) incluyen el campo `advertencia`:
+- **Modo cifrado**: advierte explícitamente que, si se olvida la frase de paso, el respaldo cifrado no se puede recuperar.
+- **Modo sin cifrar**: advierte explícitamente que el archivo queda sin cifrar y sin protección.
+
 ## Alternativas Consideradas
 
 - **PBKDF2-HMAC-SHA256 / scrypt**: PBKDF2 carece de dureza frente a memoria (vulnerable a GPU/ASIC); Argon2id es el ganador de PHC y la recomendación actual de OWASP (combina resistencia contra ataques de canal lateral de Argon2i y resistencia GPU de Argon2d).
@@ -61,4 +66,4 @@ Las funciones de respaldo `exportar_bytes_con_cifrador` e `importar_bytes_con_ci
   - El mismo envoltorio sirve tanto para respaldos manuales (`.ccbackup`) como para lotes de sincronización (`.ccsync`), simplificando el mantenimiento.
 - **Trade-offs**:
   - Cada exportación/lote tarda una fracción de segundo debido a Argon2id (64 MiB), por lo que las operaciones se ejecutan en hilos bloqueantes (`tokio::task::spawn_blocking`) para no congelar la interfaz.
-  - Si el usuario olvida la frase de paso, el respaldo es irrecuperable por diseño; la interfaz muestra una advertencia explícita antes de exportar y exige confirmar la frase dos veces.
+  - Si el usuario olvida la frase de paso, el respaldo es irrecuperable por diseño. Las advertencias de ambos modos (irrecuperabilidad sin frase en modo cifrado y falta de protección en modo sin cifrar) son devueltas directamente por el backend en `ResumenExportacion` y `ExportacionBytes`, sin delegarlas únicamente a la interfaz; además, la exportación cifrada exige confirmar la frase dos veces.
