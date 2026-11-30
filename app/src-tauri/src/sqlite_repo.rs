@@ -349,12 +349,15 @@ impl RepositorioSqlite {
         &mut self,
         entrantes: &[EventoLibro],
     ) -> Result<ResultadoFusion, String> {
-        let mut conn = self.abrir()?;
+        let mut conn = self
+            .abrir()
+            .map_err(|_| "No se pudo abrir la base de datos local.".to_string())?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| "No se pudo iniciar la importación.".to_string())?;
 
-        let mut libro = leer_eventos(&tx)?;
+        let mut libro = leer_eventos(&tx)
+            .map_err(|_| "No se pudieron leer los eventos locales del libro.".to_string())?;
         let cant = libro.len();
         let mut pos = std::collections::HashMap::new();
         let mut res = ResultadoFusion::default();

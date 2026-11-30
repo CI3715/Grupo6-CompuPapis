@@ -461,8 +461,8 @@ fn corregir_movimiento(
 
 // --- COMANDOS ENTREGA 8: COPIA DE SEGURIDAD Y SINCRONIZACIÓN PERSONAL ---
 
-#[tauri::command]
-fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
+/// Construye la ruta sugerida para guardar una copia de seguridad.
+pub(crate) fn ruta_respaldo_sugerida_con_estado(state: &AppState, cifrado: bool) -> String {
     let fecha = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let ext = if cifrado { "ccbackup" } else { "ndjson" };
     state
@@ -474,8 +474,13 @@ fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
 }
 
 #[tauri::command]
-async fn exportar_copia_seguridad(
-    state: State<'_, AppState>,
+fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
+    ruta_respaldo_sugerida_con_estado(&state, cifrado)
+}
+
+/// Valida la ruta y exporta el libro local a disco con su advertencia.
+pub(crate) async fn exportar_copia_seguridad_con_estado(
+    state: &AppState,
     ruta: String,
     cifrado: bool,
     frase: Option<String>,
@@ -505,8 +510,27 @@ async fn exportar_copia_seguridad(
     .map_err(|_| ErrorDominio::nuevo("exportacion", "Error interno al exportar la copia."))?
 }
 
+/// Exporta el libro local a disco devolviendo el resumen con su advertencia.
+#[tauri::command]
+async fn exportar_copia_seguridad(
+    state: State<'_, AppState>,
+    ruta: String,
+    cifrado: bool,
+    frase: Option<String>,
+    confirmacion: Option<String>,
+) -> Result<respaldo::ResumenExportacion, ErrorDominio> {
+    exportar_copia_seguridad_con_estado(&state, ruta, cifrado, frase, confirmacion).await
+}
+
+/// Indica si el archivo de respaldo en disco tiene formato cifrado.
 #[tauri::command]
 fn verificar_archivo_cifrado(ruta: String) -> Result<bool, ErrorDominio> {
+    if ruta.trim().is_empty() {
+        return Err(ErrorDominio::nuevo(
+            "ruta",
+            "Indica la ruta del archivo de copia de seguridad a verificar.",
+        ));
+    }
     let bytes = std::fs::read(ruta.trim()).map_err(|_| {
         ErrorDominio::nuevo(
             "ruta",
@@ -516,9 +540,9 @@ fn verificar_archivo_cifrado(ruta: String) -> Result<bool, ErrorDominio> {
     Ok(respaldo::es_archivo_cifrado(&bytes))
 }
 
-#[tauri::command]
-async fn importar_copia_seguridad(
-    state: State<'_, AppState>,
+/// Valida la ruta e importa una copia de seguridad al libro local.
+pub(crate) async fn importar_copia_seguridad_con_estado(
+    state: &AppState,
     ruta: String,
     frase: Option<String>,
 ) -> Result<domain::ResultadoFusion, ErrorDominio> {
@@ -542,6 +566,15 @@ async fn importar_copia_seguridad(
     })
     .await
     .map_err(|_| ErrorDominio::nuevo("importacion", "Error interno al importar la copia."))?
+}
+
+#[tauri::command]
+async fn importar_copia_seguridad(
+    state: State<'_, AppState>,
+    ruta: String,
+    frase: Option<String>,
+) -> Result<domain::ResultadoFusion, ErrorDominio> {
+    importar_copia_seguridad_con_estado(&state, ruta, frase).await
 }
 
 #[tauri::command]
