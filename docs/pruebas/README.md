@@ -469,3 +469,29 @@ Ejecutar las pruebas unitarias, formato y linter desde la raíz del repositorio:
 cargo fmt --manifest-path server/Cargo.toml -- --check
 cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path server/Cargo.toml
+```
+
+## Entrega 8: cifrado y respaldos
+
+El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs) define el puerto `CifradorRespaldo`, el encabezado binario en claro `EncabezadoCifrado` (77 bytes en big-endian), los errores tipados `ErrorCifrado` y dos adaptadores públicos:
+
+- **`CifradorArgon2AesGcm` (adaptador real):** deriva claves con Argon2id (`ParametrosKdf`), cifra y autentica con AES-256-GCM usando los 77 bytes del encabezado binario como AAD y genera sal y nonce aleatorios únicos en cada cifrado.
+- **`CifradorMemoria` (adaptador falso en memoria):** implementación ligera para pruebas sin el costo de Argon2id que usa el mismo encabezado binario, valida longitud mínima de frase, oculta el texto plano mediante flujo SHA-256 y detecta alteraciones mediante etiqueta de integridad.
+
+### Pruebas de contrato compartidas y privacidad (RF-INT-06)
+
+Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../../app/src-tauri/src/pruebas_entrega8/respaldo.rs) ejecutan la función compartida `verificar_contrato_cifrador(&dyn CifradorRespaldo)` contra ambos adaptadores (`contrato_cifrador_real_argon2_aes_gcm` y `contrato_cifrador_falso_en_memoria`), comprobando:
+
+| Aspecto verificado | Evidencia esperada |
+| --- | --- |
+| Ciclo de ida y vuelta | Cifrar y descifrar recupera el contenido exacto en ambos adaptadores. |
+| Sal y nonce únicos | Dos cifrados del mismo contenido generan salidas, sales y nonces distintos. |
+| Privacidad en claro (**RF-INT-06**) | Ni la parte en claro del encabezado binario ni el cuerpo cifrado exponen nombres, montos, notas ni frase de paso. |
+| Validación de frase | Rechaza frases menores a 12 caracteres (`ErrorCifrado::FraseCorta`) y frases incorrectas (`ErrorCifrado::AutenticacionFallida`). |
+| Integridad y formato | Detecta bytes alterados en el cuerpo cifrado o en el encabezado binario, archivos truncados (`ErrorCifrado::FormatoInvalido`) y versiones no soportadas indicando versión encontrada y soportada (`ErrorCifrado::VersionNoSoportada`). |
+
+Ejecutar las pruebas de cifrado y respaldos desde la raíz del repositorio:
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::respaldo
+```
