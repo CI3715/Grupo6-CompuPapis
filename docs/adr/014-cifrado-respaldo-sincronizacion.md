@@ -40,6 +40,13 @@ La frase de paso de sincronización y el token/contraseña de Git se almacenan e
 
 Para el transporte Git, las credenciales se inyectan únicamente en tiempo de ejecución mediante un script temporal efímero `GIT_ASKPASS` (permisos `0700` en Unix) y variables de entorno del proceso hijo que se eliminan inmediatamente al terminar cada operación, evitando escribir secretos en `.git/config` o en la URL remota.
 
+### 4. Encapsulación hexagonal (puerto y adaptadores)
+El cifrado autenticado de respaldos y lotes se encapsula en `app/src-tauri/src/respaldo.rs` detrás del puerto `CifradorRespaldo` (`trait`):
+- **`CifradorArgon2AesGcm`**: adaptador real de producción que implementa Argon2id + AES-256-GCM con sal de 16 bytes, nonce de 12 bytes y AAD del encabezado binario completo.
+- **`CifradorMemoria`**: adaptador ligero en memoria utilizado en pruebas automatizadas sin el costo computacional de Argon2id.
+
+Las funciones de respaldo `exportar_bytes_con_cifrador` e `importar_bytes_con_cifrador` reciben `&dyn CifradorRespaldo`, mientras `exportar_bytes`, `importar_bytes`, `cifrar`, `descifrar` y `cifrar_con_parametros` delegan en `CifradorArgon2AesGcm`.
+
 ## Alternativas Consideradas
 
 - **PBKDF2-HMAC-SHA256 / scrypt**: PBKDF2 carece de dureza frente a memoria (vulnerable a GPU/ASIC); Argon2id es el ganador de PHC y la recomendación actual de OWASP (combina resistencia contra ataques de canal lateral de Argon2i y resistencia GPU de Argon2d).

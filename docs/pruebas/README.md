@@ -490,6 +490,16 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | Validación de frase | Rechaza frases menores a 12 caracteres (`ErrorCifrado::FraseCorta`) y frases incorrectas (`ErrorCifrado::AutenticacionFallida`). |
 | Integridad y formato | Detecta bytes alterados en el cuerpo cifrado o en el encabezado binario, archivos truncados (`ErrorCifrado::FormatoInvalido`) y versiones no soportadas indicando versión encontrada y soportada (`ErrorCifrado::VersionNoSoportada`). |
 
+### Casos automatizados de cifrado de respaldo
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `contrato_cifrador_real_argon2_aes_gcm` | Ejecuta el contrato completo de `CifradorRespaldo` sobre el adaptador real `CifradorArgon2AesGcm` (Argon2id + AES-256-GCM + AAD). |
+| `contrato_cifrador_falso_en_memoria` | Verifica el contrato de `CifradorRespaldo` sobre `CifradorMemoria` y valida exportación/importación completa mediante el puerto. |
+| `cifrado_ida_y_vuelta_con_parametros_de_produccion_y_sal_unica` | Cifra dos veces con parámetros estándar de producción (`ParametrosKdf::estandar()`), confirma salidas, sales y nonces distintos, ausencia de texto plano/frase y descifrado exacto de ambos resultados. |
+| `dos_exportaciones_del_mismo_libro_generan_sal_y_nonce_unicos` | Exporta el mismo libro dos veces con `exportar_bytes`, deserializa ambos encabezados en claro para verificar salidas, sales y nonces únicos, comprueba ausencia de secretos y valida la importación de ambas copias (incluyendo el adaptador real vía `CifradorRespaldo`). |
+| `cifrado_frase_incorrecta_y_archivo_alterado_fallan_sin_modificar_libro` | Verifica privacidad en claro y exige que frase incorrecta, alteración del ciphertext, alteración de parámetros KDF en el encabezado (AAD) y versión no soportada fallen sin modificar el libro destino. |
+
 Ejecutar las pruebas de cifrado y respaldos desde la raíz del repositorio:
 
 ```bash

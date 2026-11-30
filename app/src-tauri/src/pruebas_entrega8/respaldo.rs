@@ -139,9 +139,17 @@ fn cifrado_ida_y_vuelta_con_parametros_de_produccion_y_sal_unica() {
     let c1 = cifrar(plano, FRASE_PRUEBA).unwrap();
     let c2 = cifrar(plano, FRASE_PRUEBA).unwrap();
 
-    // Dos cifrados del mismo contenido con la misma frase generan salidas distintas (sal y nonce nuevos)
+    // Dos cifrados del mismo contenido con la misma frase generan salidas, sales y nonces distintos
     assert_ne!(c1, c2);
     assert!(es_archivo_cifrado(&c1));
+    assert!(es_archivo_cifrado(&c2));
+
+    let (enc1, _) = EncabezadoCifrado::desde_bytes(&c1).unwrap();
+    let (enc2, _) = EncabezadoCifrado::desde_bytes(&c2).unwrap();
+    assert_eq!(enc1.parametros_kdf, ParametrosKdf::estandar());
+    assert_eq!(enc2.parametros_kdf, ParametrosKdf::estandar());
+    assert_ne!(enc1.sal, enc2.sal);
+    assert_ne!(enc1.nonce, enc2.nonce);
 
     // La parte en claro no revela ningún dato del contenido ni la frase
     let texto_c1 = String::from_utf8_lossy(&c1);
@@ -149,9 +157,97 @@ fn cifrado_ida_y_vuelta_con_parametros_de_produccion_y_sal_unica() {
     assert!(!texto_c1.contains("financiero"));
     assert!(!texto_c1.contains(FRASE_PRUEBA));
 
-    // Descifrado exacto
-    let recuperado = descifrar(&c1, FRASE_PRUEBA).unwrap();
-    assert_eq!(recuperado, plano);
+    // Descifrado exacto de ambas salidas
+    assert_eq!(descifrar(&c1, FRASE_PRUEBA).unwrap(), plano);
+    assert_eq!(descifrar(&c2, FRASE_PRUEBA).unwrap(), plano);
+}
+
+#[test]
+fn dos_exportaciones_del_mismo_libro_generan_sal_y_nonce_unicos() {
+    let dir = DirTemp::nuevo("exportacion_unica");
+    let mut origen = bd_en(dir.path(), "origen");
+    let cid = crear_cuenta_y_movimientos_base(&mut origen);
+
+    // Dos exportaciones idénticas del mismo libro con la misma frase de paso
+    let exportacion1 = exportar_bytes(
+        &origen,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap()
+    .0;
+    let exportacion2 = exportar_bytes(
+        &origen,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap()
+    .0;
+
+    assert_ne!(exportacion1, exportacion2);
+    assert!(es_archivo_cifrado(&exportacion1));
+    assert!(es_archivo_cifrado(&exportacion2));
+
+    // Extrae el encabezado en claro de ambas exportaciones y comprueba sal y nonce únicos
+    let (enc1, _) = EncabezadoCifrado::desde_bytes(&exportacion1).unwrap();
+    let (enc2, _) = EncabezadoCifrado::desde_bytes(&exportacion2).unwrap();
+    assert_ne!(enc1.sal, enc2.sal);
+    assert_ne!(enc1.nonce, enc2.nonce);
+
+    // Ninguna de las dos exportaciones filtra datos del libro ni la frase de paso
+    for salida in [&exportacion1, &exportacion2] {
+        let texto = String::from_utf8_lossy(salida);
+        assert!(!texto.contains("Efectivo USD"));
+        assert!(!texto.contains("Mercado semanal"));
+        assert!(!texto.contains("151.67"));
+        assert!(!texto.contains(FRASE_PRUEBA));
+    }
+
+    // Ambas exportaciones se descifran e importan correctamente
+    for (nombre, salida) in [("destino1", &exportacion1), ("destino2", &exportacion2)] {
+        let mut destino = bd_en(dir.path(), nombre);
+        let res = importar_bytes(&mut destino, salida, Some(FRASE_PRUEBA)).unwrap();
+        assert_eq!(res.nuevos, 3);
+        assert_eq!(res.ya_existian, 0);
+        assert!(res.rechazados.is_empty());
+        let det = ejecutar_obtener_detalle_cuenta(&destino, &cid).unwrap();
+        assert_eq!(det.saldo_actual, "151.67");
+    }
+
+    // Validación explícita del adaptador real a través del puerto CifradorRespaldo
+    let adaptador_real = CifradorArgon2AesGcm::con_parametros(ParametrosKdf::para_pruebas());
+    let (exportacion_puerto, _, _) = exportar_bytes_con_cifrador(
+        &origen,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        &adaptador_real,
+    )
+    .unwrap();
+    assert_ne!(exportacion_puerto, exportacion1);
+    let (enc_puerto, _) = EncabezadoCifrado::desde_bytes(&exportacion_puerto).unwrap();
+    assert_ne!(enc_puerto.sal, enc1.sal);
+    assert_ne!(enc_puerto.nonce, enc1.nonce);
+
+    let mut destino_puerto = bd_en(dir.path(), "destino_puerto");
+    let res_puerto = importar_bytes_con_cifrador(
+        &mut destino_puerto,
+        &exportacion_puerto,
+        Some(FRASE_PRUEBA),
+        &adaptador_real,
+    )
+    .unwrap();
+    assert_eq!(res_puerto.nuevos, 3);
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&destino_puerto, &cid)
+            .unwrap()
+            .saldo_actual,
+        "151.67"
+    );
 }
 
 #[test]

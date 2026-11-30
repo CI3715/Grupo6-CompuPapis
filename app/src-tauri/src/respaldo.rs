@@ -106,6 +106,7 @@ impl ParametrosKdf {
     }
 }
 
+/// Metadatos iniciales de una exportación NDJSON en texto claro del libro.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EncabezadoLibro {
     pub formato: String,
@@ -214,6 +215,7 @@ fn leer_u32_be(datos: &[u8], inicio: usize) -> Result<u32, ErrorCifrado> {
     Ok(u32::from_be_bytes(bytes))
 }
 
+/// Resumen del resultado devuelto tras exportar el libro a un archivo en disco.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumenExportacion {
