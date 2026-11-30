@@ -237,7 +237,7 @@ Un encabezado fijo de **77 bytes** en claro (enteros en big-endian), seguido de 
 
 ### 4.2. Envoltorio JSON anterior (solo lectura)
 
-Los archivos creados antes del formato binario son un documento JSON (empieza con `{`):
+Los archivos creados antes del formato binario son un documento JSON. La aplicación lo reconoce al leerlo como JSON con el campo `formato` igual a `cuentas-claras-respaldo-cifrado`:
 
 ```json
 {
