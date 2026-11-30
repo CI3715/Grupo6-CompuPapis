@@ -4,6 +4,34 @@ use crate::respaldo::{
     exportar_bytes_con_advertencia,
 };
 
+/// Verifica que un mensaje de error sea claro y no exponga trazas técnicas (RNF-18).
+fn asegurar_mensaje_sin_trazas(mensaje: &str) {
+    assert!(!mensaje.trim().is_empty());
+    let texto = mensaje.to_lowercase();
+    let marcas = [
+        "serde_json",
+        "base64",
+        "aes_gcm",
+        "argon2",
+        "rusqlite",
+        "sqlite",
+        "ring",
+        "panic",
+        "backtrace",
+        "stack",
+        "unwrap",
+        "::",
+        "errorcifrado",
+        "errordominio",
+    ];
+    for marca in marcas {
+        assert!(
+            !texto.contains(marca),
+            "El mensaje expone detalles técnicos ({marca}): {mensaje}"
+        );
+    }
+}
+
 #[test]
 fn exportar_libro_vacio() {
     let dir = DirTemp::nuevo("libro_vacio");
@@ -134,7 +162,8 @@ fn importar_archivos_invalidos() {
     let mut lineas: Vec<String> = texto.lines().map(str::to_string).collect();
     let n = lineas.len() - 1;
 
-    // Cambiamos la version y probamos con un evento menos
+    // Cambiamos formato, versión y probamos con un evento menos
+    let formato_invalido = texto.replacen("\"cuentas-claras-libro\"", "\"formato-invalido\"", 1);
     let version = texto.replacen("\"version\":1", "\"version\":99", 1);
     let incompleto = lineas[..n].join("\n");
 
@@ -147,10 +176,39 @@ fn importar_archivos_invalidos() {
     lineas[n] = "{".to_string();
     let mal_json = lineas.join("\n");
 
-    // Vemos si alguno de estos archivos cambia el libro
-    for archivo in [version, incompleto, sin_datos, mal_json] {
+    // Verifica formato inválido, versión no soportada y fallos estructurales sin alterar el libro.
+    std::fs::write(&ruta, formato_invalido).unwrap();
+    let err_formato = importar_desde_archivo(&mut destino, &ruta, None)
+        .expect_err("Debe rechazar formato inválido");
+    assert_eq!(
+        err_formato.mensaje,
+        "El archivo no corresponde a un respaldo de Cuentas Claras."
+    );
+    asegurar_mensaje_sin_trazas(&err_formato.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), antes);
+
+    std::fs::write(&ruta, version).unwrap();
+    let err_version = importar_desde_archivo(&mut destino, &ruta, None)
+        .expect_err("Debe rechazar versión no soportada");
+    assert_eq!(
+        err_version.mensaje,
+        "Versión de formato no soportada: el archivo tiene la versión 99 y esta aplicación soporta la versión 1."
+    );
+    asegurar_mensaje_sin_trazas(&err_version.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), antes);
+
+    std::fs::write(&ruta, sin_datos).unwrap();
+    let err_datos = importar_desde_archivo(&mut destino, &ruta, None)
+        .expect_err("Debe rechazar evento con datos inválidos");
+    assert!(err_datos.mensaje.contains("línea") && err_datos.mensaje.contains("válidos"));
+    asegurar_mensaje_sin_trazas(&err_datos.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), antes);
+
+    for archivo in [incompleto, mal_json] {
         std::fs::write(&ruta, archivo).unwrap();
-        assert!(importar_desde_archivo(&mut destino, &ruta, None).is_err());
+        let err = importar_desde_archivo(&mut destino, &ruta, None)
+            .expect_err("Debe rechazar archivo incompleto o malformado");
+        asegurar_mensaje_sin_trazas(&err.mensaje);
         assert_eq!(destino.obtener_eventos().unwrap(), antes);
     }
 
