@@ -354,11 +354,14 @@ impl RepositorioSqlite {
         &mut self,
         entrantes: &[EventoLibro],
     ) -> Result<ResultadoFusion, String> {
-        let mut conn = self.abrir()?;
+        let mut conn = self
+            .abrir()
+            .map_err(|_| "No se pudo abrir la base de datos local.".to_string())?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        let existentes = leer_eventos(&tx)?;
+            .map_err(|_| "No se pudo iniciar la transacción para fusionar eventos.".to_string())?;
+        let existentes = leer_eventos(&tx)
+            .map_err(|_| "No se pudieron leer los eventos locales del libro.".to_string())?;
         let mut mapa_actual: HashMap<String, EventoLibro> = existentes
             .iter()
             .cloned()
@@ -448,10 +451,14 @@ impl RepositorioSqlite {
                         ev.datos_json
                     ],
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|_| {
+                    "No se pudieron guardar los eventos importados en el libro local.".to_string()
+                })?;
             insertados_total += filas;
         }
-        tx.commit().map_err(|e| e.to_string())?;
+        tx.commit().map_err(|_| {
+            "No se pudo confirmar la fusión de eventos en el libro local.".to_string()
+        })?;
 
         Ok(ResultadoFusion {
             nuevos: insertados_total,
