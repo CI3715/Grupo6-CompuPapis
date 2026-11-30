@@ -1373,3 +1373,57 @@ fn conflicto_heredado_se_marca_como_resuelto_solo_despues_de_la_resolucion() {
     assert_eq!((r.nuevos, r.rechazados.len()), (0, 1));
     assert!(r.rechazados[0].resuelto);
 }
+
+#[test]
+fn resolver_por_id_de_conflicto_equivale_a_resolver_por_gasto_del_servidor() {
+    let dir = DirTemp::nuevo("resolver_por_id_conflicto");
+    let (mut a, mut b, c1, c2, _servidor_id) = escenario_conflicto_heredado(dir.path());
+    let id_conflicto = a
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.tipo == "GastoDeGrupoAplicado")
+        .unwrap()
+        .id;
+    let evento_propio_antes = a
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == id_conflicto)
+        .unwrap();
+
+    a.resolver_conflicto_gasto_grupo(&id_conflicto, &c2).unwrap();
+
+    assert_eq!(intercambiar(&mut a, &mut b), [(1, 1), (0, 1)]);
+    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
+    for repo in [&a, &b] {
+        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c2).unwrap().saldo_actual, "166.67");
+        assert_eq!(ejecutar_obtener_detalle_cuenta(repo, &c1).unwrap().saldo_actual, "200.00");
+    }
+    // El evento en conflicto de A no se tocó.
+    let evento_propio_despues = a
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == id_conflicto)
+        .unwrap();
+    assert_eq!(evento_propio_despues, evento_propio_antes);
+}
+
+#[test]
+fn resolver_por_id_rechaza_eventos_que_no_son_gastos_de_grupo_sin_tocar_el_libro() {
+    let dir = DirTemp::nuevo("resolver_id_invalido");
+    let (mut a, _b, c1, _c2, _servidor_id) = escenario_conflicto_heredado(dir.path());
+    let antes = huella_eventos(&a);
+    let id_cuenta = a
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.tipo == "CuentaCreada")
+        .unwrap()
+        .id;
+
+    assert!(a.resolver_conflicto_gasto_grupo(&id_cuenta, &c1).is_err());
+    assert!(a.resolver_conflicto_gasto_grupo("evento-que-no-existe", &c1).is_err());
+    assert_eq!(huella_eventos(&a), antes);
+}

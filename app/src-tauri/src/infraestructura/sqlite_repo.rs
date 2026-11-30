@@ -500,6 +500,26 @@ impl RepositorioSqlite {
             .optional()
             .map_err(|e| e.to_string())
     }
+    /// Resuelve un conflicto de gasto de grupo a partir del identificador del evento en
+    /// conflicto (el que muestra el informe de fusión). Busca ese evento en el libro local,
+    /// obtiene el gasto del servidor y registra la decisión con `resolver_cuenta_gasto_grupo`.
+    pub fn resolver_conflicto_gasto_grupo(
+        &mut self,
+        evento_id: &str,
+        cuenta_id: &str,
+    ) -> Result<(), String> {
+        let servidor_id = {
+            let conn = self.abrir()?;
+            let eventos = leer_eventos(&conn)?;
+            let evento = eventos
+                .iter()
+                .find(|e| e.id == evento_id)
+                .ok_or("El evento indicado no está en el libro.")?;
+            crate::domain::servidor_id_de_gasto_de_grupo(evento)
+                .ok_or("El evento indicado no es un gasto de grupo.")?
+        };
+        self.resolver_cuenta_gasto_grupo(&servidor_id, cuenta_id)
+    }
     /// Registra la decisión del usuario sobre a qué cuenta se aplica un gasto de grupo ya
     /// aplicado. Agrega un evento nuevo e inmutable; no toca ni borra el gasto original.
     /// Todo ocurre en una sola transacción: si algo falla, el libro queda como estaba.
