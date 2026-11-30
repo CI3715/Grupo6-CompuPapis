@@ -110,7 +110,6 @@ pub struct EncabezadoLibro {
     pub cantidad_eventos: usize,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncabezadoCifrado {
     pub version: u32,
@@ -438,7 +437,6 @@ pub fn es_archivo_cifrado(contenido: &[u8]) -> bool {
         || (contenido.len() >= 4 && FORMATO_CIFRADO.as_bytes().starts_with(contenido))
 }
 
-
 /// Devuelve la advertencia de seguridad correspondiente al modo de exportación elegido.
 pub fn advertencia_exportacion(cifrado: bool) -> &'static str {
     if cifrado {
@@ -447,7 +445,6 @@ pub fn advertencia_exportacion(cifrado: bool) -> &'static str {
         ADVERTENCIA_EXPORTACION_SIN_CIFRAR
     }
 }
-
 
 /// Exporta eventos a bytes usando los puertos de cifrado y reloj inyectados.
 pub fn exportar_bytes_con_cifrador_y_reloj(
@@ -538,7 +535,10 @@ mod tests {
     }
 
     impl RepositorioFusion for RepoMemoriaFusion {
-        fn fusionar_eventos(&mut self, entrantes: &[EventoLibro]) -> Result<ResultadoFusion, String> {
+        fn fusionar_eventos(
+            &mut self,
+            entrantes: &[EventoLibro],
+        ) -> Result<ResultadoFusion, String> {
             let (nuevos, informe) =
                 preparar_fusion(&self.eventos, entrantes).map_err(|e| e.mensaje)?;
             self.eventos.extend(nuevos);
@@ -597,7 +597,12 @@ mod tests {
     #[test]
     fn exportar_e_importar_sin_cifrar_es_idempotente_en_memoria() {
         let mut origen = RepoMemoriaFusion::default();
-        origen.guardar_evento(&evento_cuenta("00000000-0000-0000-0000-000000000001", "Cartera")).unwrap();
+        origen
+            .guardar_evento(&evento_cuenta(
+                "00000000-0000-0000-0000-000000000001",
+                "Cartera",
+            ))
+            .unwrap();
 
         let (bytes, cantidad, fecha) = exportar_bytes_con_cifrador_y_reloj(
             &origen,
@@ -627,7 +632,12 @@ mod tests {
     #[test]
     fn exportar_e_importar_cifrado_valida_frase_con_puertos_falsos() {
         let mut origen = RepoMemoriaFusion::default();
-        origen.guardar_evento(&evento_cuenta("00000000-0000-0000-0000-000000000002", "Banco")).unwrap();
+        origen
+            .guardar_evento(&evento_cuenta(
+                "00000000-0000-0000-0000-000000000002",
+                "Banco",
+            ))
+            .unwrap();
         let frase = "frase-secreta-segura";
 
         let (bytes, _, _) = exportar_bytes_con_cifrador_y_reloj(
@@ -655,8 +665,8 @@ mod tests {
         .unwrap_err();
         assert_eq!(frase_mala.campo, "frase");
 
-        let ok = importar_bytes_con_cifrador(&mut destino, &bytes, Some(frase), &CifradorFalso)
-            .unwrap();
+        let ok =
+            importar_bytes_con_cifrador(&mut destino, &bytes, Some(frase), &CifradorFalso).unwrap();
         assert_eq!(ok.nuevos, 1);
         assert_eq!(destino.eventos.len(), 1);
     }

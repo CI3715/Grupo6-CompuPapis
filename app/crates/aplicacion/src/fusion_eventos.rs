@@ -67,7 +67,11 @@ mod tests {
     #[test]
     fn duplicado_equivalente_no_genera_eventos_nuevos() {
         let original = evento("GastoDeGrupoAplicado", r#"{"cuenta_id":"a"}"#);
-        let (nuevos, informe) = preparar_fusion(&[original.clone()], &[original]).unwrap();
+        let (nuevos, informe) = preparar_fusion(
+            std::slice::from_ref(&original),
+            std::slice::from_ref(&original),
+        )
+        .unwrap();
         assert!(nuevos.is_empty());
         assert_eq!(informe.ya_existian, 1);
         assert!(informe.rechazados.is_empty());

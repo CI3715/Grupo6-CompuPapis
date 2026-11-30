@@ -177,7 +177,6 @@ pub fn ejecutar_consultar_patrimonio<R: RepositorioEventos>(
     })
 }
 
-
 // Calcula saldos por cuenta y subtotales por moneda hasta una fecha dada
 pub(crate) fn calcular_saldos_en_fecha(
     libro: &ProyeccionLibro,
@@ -235,7 +234,6 @@ pub(crate) fn calcular_saldos_en_fecha(
         subtotales,
     })
 }
-
 
 /// Tasa original seleccionada y sentido de aplicación. Las tasas se reciben
 /// en orden de inserción del libro, con las anuladas ya excluidas.

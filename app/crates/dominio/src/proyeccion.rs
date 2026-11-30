@@ -70,7 +70,10 @@ impl EstadoCuentaInterno {
     }
 
     // Calcula el saldo sumando movimientos y ajustes hasta la fecha indicada
-    pub(crate) fn saldo_en_fecha(&self, fecha_consulta: NaiveDate) -> Result<Decimal, ErrorDominio> {
+    pub(crate) fn saldo_en_fecha(
+        &self,
+        fecha_consulta: NaiveDate,
+    ) -> Result<Decimal, ErrorDominio> {
         let mut saldo = self.inicial;
 
         // Filtra cada movimiento registrado cuya fecha no supere la fecha consultada
@@ -585,4 +588,3 @@ pub(crate) fn validar_efecto_subtotal(
     sumar_exacto(subtotal, efecto)?;
     Ok(())
 }
-

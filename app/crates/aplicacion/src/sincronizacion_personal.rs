@@ -128,7 +128,6 @@ pub fn validar_url_sin_credenciales(url: &str) -> Result<(), ErrorDominio> {
 }
 
 /// Valida y guarda la configuración local y los secretos de sincronización.
-
 pub fn guardar_configuracion_sync(
     repo: &impl RepositorioSincronizacionPersonal,
     secretos: &dyn AlmacenSecretos,
@@ -298,7 +297,6 @@ pub fn limpiar_configuracion_sync(
     Ok(())
 }
 
-
 /// Sincroniza lotes cifrados en cuatro pasos usando el puerto de cifrado inyectado.
 #[allow(clippy::too_many_arguments)]
 pub fn ejecutar_sincronizacion_personal_con_puertos(
@@ -464,8 +462,6 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
     ))
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,7 +505,10 @@ mod tests {
     }
 
     impl RepositorioFusion for RepoSyncMemoria {
-        fn fusionar_eventos(&mut self, entrantes: &[EventoLibro]) -> Result<ResultadoFusion, String> {
+        fn fusionar_eventos(
+            &mut self,
+            entrantes: &[EventoLibro],
+        ) -> Result<ResultadoFusion, String> {
             let (nuevos, informe) =
                 preparar_fusion(&self.eventos, entrantes).map_err(|e| e.mensaje)?;
             self.eventos.extend(nuevos);

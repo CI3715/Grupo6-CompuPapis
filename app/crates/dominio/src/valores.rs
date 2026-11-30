@@ -422,7 +422,6 @@ impl Monto {
 // CUENTA Y CATEGORÍA (RF-LIB-01, RF-LIB-07)
 // ==========================================
 
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TipoCuenta {
     #[serde(rename = "efectivo")]
@@ -550,4 +549,3 @@ pub fn categorias_de_fabrica() -> Vec<Categoria> {
     }
     lista
 }
-

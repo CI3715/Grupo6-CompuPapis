@@ -131,7 +131,6 @@ pub fn id_derivado_evento_servidor(prefijo: &str, evento_servidor_id: &str) -> S
     uuid::Uuid::from_bytes(bytes).to_string()
 }
 
-
 pub fn momento_causal(
     ahora: DateTime<Utc>,
     eventos: &[EventoLibro],
@@ -145,4 +144,3 @@ pub fn momento_causal(
         _ => Ok(ahora),
     }
 }
-

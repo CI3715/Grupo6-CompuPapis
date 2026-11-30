@@ -662,7 +662,6 @@ pub fn ejecutar_listar_cuentas<R: RepositorioEventos>(
     })
 }
 
-
 // Obtiene las cuentas y subtotales proyectados hasta una fecha de consulta
 pub fn ejecutar_listar_cuentas_en_fecha_con_puertos<R: RepositorioEventos>(
     repo: &R,
@@ -695,10 +694,9 @@ pub fn ejecutar_listar_cuentas_en_fecha<R: RepositorioEventos + Reloj>(
     ejecutar_listar_cuentas_en_fecha_con_puertos(repo, fecha_consulta, repo)
 }
 
-
 mod patrimonio;
-pub use patrimonio::*;
 use patrimonio::calcular_saldos_en_fecha;
+pub use patrimonio::*;
 
 #[cfg(test)]
 mod pruebas_puertos {
@@ -773,4 +771,3 @@ mod pruebas_puertos {
         assert_eq!(repo.0[0].momento_registro, reloj.ahora());
     }
 }
-
