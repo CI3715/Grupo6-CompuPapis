@@ -638,3 +638,42 @@ fn exportacion_cifrada_no_muta_el_libro() {
     exportar_a_archivo(&repo, &ruta, true, Some(FRASE_PRUEBA), Some(FRASE_PRUEBA)).unwrap();
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
 }
+
+#[test]
+/// Comprueba que importar dos veces el mismo respaldo cifrado es idempotente.
+fn importacion_doble_respaldo_cifrado_es_idempotente() {
+    let dir = DirTemp::nuevo("doble_importacion_cifrada");
+    let mut origen = bd_en(dir.path(), "origen");
+    let cid = crear_cuenta_y_movimientos_base(&mut origen);
+
+    let (bytes_cifrados, cantidad, _) = exportar_bytes(
+        &origen,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    assert_eq!(cantidad, 3);
+
+    let mut destino = bd_en(dir.path(), "destino");
+    let primera = importar_bytes(&mut destino, &bytes_cifrados, Some(FRASE_PRUEBA)).unwrap();
+    assert_eq!(primera.nuevos, 3);
+    assert_eq!(primera.ya_existian, 0);
+    assert!(primera.rechazados.is_empty());
+
+    let eventos_despues_primera = destino.obtener_eventos().unwrap();
+
+    // Repite la importación del mismo respaldo cifrado para confirmar idempotencia (ESC-04).
+    let segunda = importar_bytes(&mut destino, &bytes_cifrados, Some(FRASE_PRUEBA)).unwrap();
+    assert_eq!(segunda.nuevos, 0);
+    assert_eq!(segunda.ya_existian, 3);
+    assert!(segunda.rechazados.is_empty());
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos_despues_primera);
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&destino, &cid)
+            .unwrap()
+            .saldo_actual,
+        "151.67"
+    );
+}
