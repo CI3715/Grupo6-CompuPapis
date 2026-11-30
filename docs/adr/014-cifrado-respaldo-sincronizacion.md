@@ -2,7 +2,7 @@
 
 - **Estado**: Aceptada
 - **Fecha**: 2026-11-26
-- **Requerimientos relacionados**: RF-INT-01 a RF-INT-07, RNF-01, RNF-04, RNF-05, RNF-10, RNF-14, RNF-15, RNF-18
+- **Requerimientos relacionados**: RF-INT-01 a RF-INT-07, RNF-01, RNF-04, RNF-05, RNF-10, RNF-14, RNF-15, RNF-18, RNF-21 (Especificación de Entrega 8, sección 2.3)
 
 ## Contexto
 
@@ -11,26 +11,61 @@ La Entrega 8 permite exportar copias de seguridad del libro de eventos local a u
 Dado que los archivos de copia de seguridad y los lotes publicados en un repositorio Git o carpeta en la nube pueden almacenarse fuera del dispositivo, es necesario garantizar:
 1. **Confidencialidad**: quien acceda al archivo o al repositorio no puede leer ningún dato del libro (ni siquiera cuántos eventos contiene).
 2. **Integridad y autenticidad**: cualquier frase de paso incorrecta o alteración de un solo bit (en los datos cifrados o en el encabezado) debe detectarse de inmediato antes de modificar el libro local.
-3. **Resistencia a fuerza bruta**: la derivación de clave a partir de una frase de paso elegida por el usuario (mínimo 12 caracteres) debe ser costosa en memoria y CPU.
+3. **Resistencia a fuerza bruta**: la derivación de clave a partir de una frase de paso elegida por el usuario (`LONGITUD_MINIMA_FRASE = 12` caracteres útiles) debe ser costosa en memoria y CPU.
 4. **Cero secretos en texto plano**: ni la frase de paso ni las credenciales de Git deben guardarse en SQLite, en las exportaciones ni en el destino.
 
 ## Decisión
 
 ### 1. Derivación de clave: Argon2id (v0x13)
-Se elige **Argon2id** (`argon2 = "0.5"`) con los siguientes parámetros por defecto en producción:
-- **Memoria (`m_cost`)**: `65536` KiB (64 MiB)
-- **Iteraciones (`t_cost`)**: `3`
-- **Paralelismo (`p_cost`)**: `1`
-- **Longitud de clave**: `32` bytes (256 bits)
-- **Sal aleatoria**: `16` bytes generados con `ring::rand::SystemRandom`, nueva en cada exportación y en cada lote de sincronización.
+Se elige **Argon2id** (`argon2 = "0.5"`, `Algorithm::Argon2id`, `Version::V0x13`, identificado por `ALGORITMO_KDF = "argon2id"`) implementado en `derivar_clave_argon2` (`app/src-tauri/src/respaldo.rs`), con los parámetros estándar de producción definidos en `ParametrosKdf::estandar()`:
+- **Memoria (`memoria_kib` / `m_cost`)**: `65_536` KiB (64 MiB)
+- **Iteraciones (`iteraciones` / `t_cost`)**: `3`
+- **Paralelismo (`paralelismo` / `p_cost`)**: `1`
+- **Longitud de clave (`TAMANO_CLAVE`)**: `32` bytes (256 bits), devuelta en `zeroize::Zeroizing<[u8; TAMANO_CLAVE]>` para borrarla de memoria al salir de ámbito.
+- **Sal aleatoria (`TAMANO_SAL`)**: `16` bytes generados con `ring::rand::SystemRandom`, nueva en cada exportación y en cada lote de sincronización.
 
-Los parámetros de KDF se guardan en el encabezado en claro del envoltorio para garantizar compatibilidad futura si se endurecen en nuevas versiones, y al descifrar se acotan dentro de rangos seguros (`1 MiB..512 MiB`, `1..20` iteraciones) para evitar agotamiento de memoria ante archivos manipulados.
+Los parámetros de KDF se guardan en el encabezado en claro del envoltorio para garantizar compatibilidad futura si se endurecen en nuevas versiones. Al descifrar, `ParametrosKdf::validar_rango` exige que los valores del encabezado estén dentro de rangos seguros para evitar ataques de denegación de servicio (DoS) por agotamiento de memoria o CPU con archivos manipulados:
+- **`memoria_kib`**: `1_024..=524_288` KiB (1 MiB a 512 MiB)
+- **`iteraciones`**: `1..=20`
+- **`paralelismo`**: `1..=16`
 
 ### 2. Cifrado autenticado: AES-256-GCM con AAD
-Se elige **AES-256-GCM** (`ring::aead::AES_256_GCM`) con:
-- **Nonce aleatorio**: `12` bytes (96 bits) generados con `ring::rand::SystemRandom`, único por cada archivo/lote (al derivar una clave distinta por cada sal aleatoria, no existe riesgo de reutilización de par clave-nonce).
-- **Datos Asociados Autenticados (AAD)**: se autentica la representación canónica de todos los campos en claro del envoltorio (`formato`, `version`, algoritmo y parámetros KDF, algoritmo de cifrado, `sal` y `nonce`). Así, cualquier modificación del encabezado invalida la etiqueta GCM.
+Se elige **AES-256-GCM** (`ring::aead::AES_256_GCM`, identificado por `ALGORITMO_CIFRADO = "aes-256-gcm"`) con:
+- **Nonce aleatorio (`TAMANO_NONCE`)**: `12` bytes (96 bits) generados con `ring::rand::SystemRandom`, único por cada archivo o lote (al derivar una clave distinta con cada sal aleatoria de 16 bytes, no existe riesgo de reutilización de par clave-nonce).
+- **Datos Asociados Autenticados (AAD)**: se autentican exactamente los **77 bytes crudos** del encabezado binario (`EncabezadoCifrado::a_bytes()` al cifrar y `&contenido[..TAMANO_ENCABEZADO]` al descifrar). Así, cualquier modificación de un solo bit en el encabezado invalida la etiqueta GCM antes de aceptar el texto plano.
 - **Limpieza en memoria**: las claves derivadas de 32 bytes se envuelven en `zeroize::Zeroizing` para borrarlas al salir de ámbito.
+
+#### 2.1. Estructura del envoltorio binario (`EncabezadoCifrado`)
+Cada archivo cifrado (`.ccbackup` y `.ccsync`) usa un formato binario directo en **orden big-endian** sin codificación textual intermedia. Consta de un encabezado fijo en claro de **`TAMANO_ENCABEZADO = 77` bytes** (`EncabezadoCifrado`) seguido inmediatamente por la carga cifrada y su etiqueta de autenticación GCM (`texto_cifrado || etiqueta_gcm` de 16 bytes):
+
+| Desplazamiento | Tamaño | Campo / Constante en `respaldo.rs` | Tipo y valor exacto |
+| --- | --- | --- | --- |
+| `0..31` | 31 bytes | `FORMATO_CIFRADO` | Cadena ASCII fija `"cuentas-claras-respaldo-cifrado"` |
+| `31..35` | 4 bytes | `version` (`VERSION_FORMATO_ACTUAL`) | `u32` big-endian (`1`) |
+| `35..36` | 1 byte | `algoritmo_kdf` | `u8`: `ID_KDF_ARGON2ID = 1` (`"argon2id"`); `ID_KDF_MEMORIA = 2` (solo pruebas) |
+| `36..37` | 1 byte | `algoritmo_cifrado` | `u8`: `ID_CIFRADO_AES_256_GCM = 1` (`"aes-256-gcm"`); `ID_CIFRADO_MEMORIA = 2` (solo pruebas) |
+| `37..41` | 4 bytes | `parametros_kdf.memoria_kib` | `u32` big-endian (ej. `65536`) |
+| `41..45` | 4 bytes | `parametros_kdf.iteraciones` | `u32` big-endian (ej. `3`) |
+| `45..49` | 4 bytes | `parametros_kdf.paralelismo` | `u32` big-endian (ej. `1`) |
+| `49..65` | 16 bytes | `sal` (`TAMANO_SAL`) | Bytes aleatorios crudos (16 bytes) |
+| `65..77` | 12 bytes | `nonce` (`TAMANO_NONCE`) | Bytes aleatorios crudos (12 bytes) |
+| `77..` | variable | Carga útil autenticada | `texto_cifrado` (NDJSON del libro) `\|\|` `etiqueta_gcm` (16 bytes) |
+
+Distribución de visibilidad (sección 2.3 y `RF-INT-06`):
+
+```text
++-----------------------------------------------------------------------+
+| EN CLARO (77 bytes fijos = TAMANO_ENCABEZADO, también usado como AAD) |
+|   FORMATO_CIFRADO (31 B) | version (4 B) | id_kdf (1 B) | id_cif (1 B)|
+|   memoria_kib (4 B) | iteraciones (4 B) | paralelismo (4 B)           |
+|   sal (16 B) | nonce (12 B)                                           |
++-----------------------------------------------------------------------+
+| CIFRADO Y AUTENTICADO CON AES-256-GCM                                 |
+|   NDJSON completo del libro de eventos || etiqueta_gcm (16 B)         |
++-----------------------------------------------------------------------+
+```
+
+Ningún dato del libro financiero (nombres de cuentas, saldos, notas, fechas ni cantidad de eventos) queda expuesto en los 77 bytes en claro. Además, este diseño permite validar formato y versión leyendo un prefijo de tamaño fijo antes de derivar claves y evita conversiones intermedias al calcular el AAD.
 
 ### 3. Almacén de secretos del sistema operativo
 El manejo de credenciales sensibles se encapsula detrás del puerto hexagonal `AlmacenSecretos` (`trait`) en `app/src-tauri/src/sincronizacion_personal.rs`, cuyo contrato define tres operaciones:
@@ -72,6 +107,7 @@ Antes de invocar `repo.fusionar_eventos`, `importar_bytes_con_cifrador` ejecuta 
 
 ## Alternativas Consideradas
 
+- **Envoltorio JSON con Base64**: se evaluó serializar el encabezado en claro y los datos cifrados como un objeto JSON codificando `sal`, `nonce` y `datos` en Base64 estándar. Se descartó frente al encabezado binario fijo (`EncabezadoCifrado` de 77 bytes en big-endian) porque Base64 aumenta ~33 % el tamaño del archivo cifrado, un formato textual exige definir una serialización canónica separada para el AAD (evitando ambigüedades de espacios o orden de campos) y el prefijo binario fijo permite validar formato y versión de forma directa antes de derivar la clave.
 - **PBKDF2-HMAC-SHA256 / scrypt**: PBKDF2 carece de dureza frente a memoria (vulnerable a GPU/ASIC); Argon2id es el ganador de PHC y la recomendación actual de OWASP (combina resistencia contra ataques de canal lateral de Argon2i y resistencia GPU de Argon2d).
 - **XChaCha20-Poly1305**: excelente alternativa, igualmente segura. Se eligió **AES-256-GCM** mediante `ring` porque `ring` ya forma parte de las dependencias verificadas del binario Tauri (`rustls-tls`), minimiza la superficie de dependencias criptográficas, cuenta con aceleración AES-NI en hardware moderno y no presenta problemas de nonce corto porque cada exportación/lote deriva una clave nueva con una sal fresca de 16 bytes.
 - **Guardar secretos cifrados en SQLite**: descartado por RF-INT-05; delegar al llavero del sistema operativo evita almacenar material sensible junto al libro.
