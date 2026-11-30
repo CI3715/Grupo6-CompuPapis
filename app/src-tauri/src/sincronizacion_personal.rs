@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex};
 const SERVICIO_KEYRING: &str = "cuentas-claras-sync-personal";
 const CLAVE_CONFIG_SYNC: &str = "sync_personal_config";
 const CLAVE_ULTIMA_SYNC: &str = "sync_personal_ultima";
-const CLAVE_SECRETO_FRASE: &str = "frase_paso_sync";
-const CLAVE_SECRETO_GIT_TOKEN: &str = "git_credencial_token";
+pub const CLAVE_SECRETO_FRASE: &str = "frase_paso_sync";
+pub const CLAVE_SECRETO_GIT_TOKEN: &str = "git_credencial_token";
 const EXTENSION_LOTE: &str = ".ccsync";
 const MAX_REINTENTOS_PUBLICACION: usize = 5;
 
@@ -28,9 +28,13 @@ const MAX_REINTENTOS_PUBLICACION: usize = 5;
 // PUERTO DE ALMACÉN DE SECRETOS DEL SISTEMA OPERATIVO
 // =========================================================
 
+/// Puerto hexagonal para guardar, leer y eliminar secretos del usuario.
 pub trait AlmacenSecretos {
+    /// Guarda o sobrescribe un secreto asociado a la clave indicada.
     fn guardar(&self, clave: &str, valor: &str) -> Result<(), ErrorDominio>;
+    /// Lee un secreto existente o devuelve None si la clave no existe.
     fn leer(&self, clave: &str) -> Result<Option<String>, ErrorDominio>;
+    /// Elimina un secreto y no falla si la clave ya está ausente.
     fn eliminar(&self, clave: &str) -> Result<(), ErrorDominio>;
 }
 
@@ -943,6 +947,7 @@ pub fn validar_url_sin_credenciales(url: &str) -> Result<(), ErrorDominio> {
     Ok(())
 }
 
+/// Valida y guarda la configuración local y los secretos de sincronización.
 pub fn guardar_configuracion_sync(
     repo: &RepositorioSqlite,
     secretos: &dyn AlmacenSecretos,
@@ -1002,17 +1007,26 @@ pub fn guardar_configuracion_sync(
     let json = serde_json::to_string(&limpia)
         .map_err(|_| ErrorDominio::nuevo("general", "No se pudo guardar la configuración."))?;
     repo.guardar_config_local(CLAVE_CONFIG_SYNC, &json)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "almacenamiento",
+                "No se pudo guardar la configuración local de sincronización.",
+            )
+        })?;
 
     obtener_estado_config_sync(repo, secretos)
 }
 
+/// Lee la configuración pública de sincronización almacenada en SQLite.
 pub fn obtener_configuracion_sync(
     repo: &RepositorioSqlite,
 ) -> Result<Option<ConfigSyncPersonal>, ErrorDominio> {
-    let raw = repo
-        .obtener_config_local(CLAVE_CONFIG_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+    let raw = repo.obtener_config_local(CLAVE_CONFIG_SYNC).map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo leer la configuración local de sincronización.",
+        )
+    })?;
     match raw {
         Some(texto) => {
             let cfg: ConfigSyncPersonal = serde_json::from_str(&texto).map_err(|_| {
@@ -1027,22 +1041,41 @@ pub fn obtener_configuracion_sync(
     }
 }
 
+/// Consulta el estado de configuración y la presencia de secretos guardados.
 pub fn obtener_estado_config_sync(
     repo: &RepositorioSqlite,
     secretos: &dyn AlmacenSecretos,
 ) -> Result<EstadoConfigSyncPersonal, ErrorDominio> {
-    let dispositivo_id = repo
-        .dispositivo_id()
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+    let dispositivo_id = repo.dispositivo_id().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo leer la configuración local de sincronización.",
+        )
+    })?;
     let cfg = obtener_configuracion_sync(repo)?;
-    let ultima = repo
-        .obtener_config_local(CLAVE_ULTIMA_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    let tiene_frase = secretos.leer(CLAVE_SECRETO_FRASE).ok().flatten().is_some();
+    let ultima = repo.obtener_config_local(CLAVE_ULTIMA_SYNC).map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo leer la configuración local de sincronización.",
+        )
+    })?;
+    let tiene_frase = secretos
+        .leer(CLAVE_SECRETO_FRASE)
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "secretos",
+                "No se pudo consultar el almacén de secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+            )
+        })?
+        .is_some();
     let tiene_credencial_git = secretos
         .leer(CLAVE_SECRETO_GIT_TOKEN)
-        .ok()
-        .flatten()
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "secretos",
+                "No se pudo consultar el almacén de secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+            )
+        })?
         .is_some();
 
     Ok(EstadoConfigSyncPersonal {
@@ -1058,14 +1091,29 @@ pub fn obtener_estado_config_sync(
     })
 }
 
+/// Elimina los secretos del llavero y la configuración local de sincronización.
 pub fn limpiar_configuracion_sync(
     repo: &RepositorioSqlite,
     secretos: &dyn AlmacenSecretos,
 ) -> Result<(), ErrorDominio> {
-    repo.eliminar_config_local(CLAVE_CONFIG_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    let _ = secretos.eliminar(CLAVE_SECRETO_FRASE);
-    let _ = secretos.eliminar(CLAVE_SECRETO_GIT_TOKEN);
+    secretos.eliminar(CLAVE_SECRETO_FRASE).map_err(|_| {
+        ErrorDominio::nuevo(
+            "secretos",
+            "No se pudieron eliminar los secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+        )
+    })?;
+    secretos.eliminar(CLAVE_SECRETO_GIT_TOKEN).map_err(|_| {
+        ErrorDominio::nuevo(
+            "secretos",
+            "No se pudieron eliminar los secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+        )
+    })?;
+    repo.eliminar_config_local(CLAVE_CONFIG_SYNC).map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo eliminar la configuración local de sincronización.",
+        )
+    })?;
     Ok(())
 }
 
