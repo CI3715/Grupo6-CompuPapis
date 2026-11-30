@@ -1,6 +1,10 @@
 [package]
 name = "cuentas-claras-dominio"
 version = "0.1.0"
+description = "Núcleo de dominio puro de Cuentas Claras (reglas de negocio, eventos y puertos)"
+authors = ["CompuPapis"]
+license = "MIT"
+repository = "https://github.com/CI3715/Grupo6-CompuPapis"
 edition = "2024"
 rust-version = "1.90"
 
