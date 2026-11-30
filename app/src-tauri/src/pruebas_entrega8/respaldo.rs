@@ -6,6 +6,56 @@ use crate::respaldo::{
     importar_bytes_con_cifrador, validar_frase_doble,
 };
 
+/// Verifica que un mensaje de error sea claro y no exponga trazas técnicas (RNF-18).
+fn asegurar_mensaje_sin_trazas(mensaje: &str) {
+    assert!(!mensaje.trim().is_empty());
+    let texto = mensaje.to_lowercase();
+    let marcas = [
+        "serde_json",
+        "base64",
+        "aes_gcm",
+        "argon2",
+        "rusqlite",
+        "sqlite",
+        "ring",
+        "panic",
+        "backtrace",
+        "stack",
+        "unwrap",
+        "::",
+        "errorcifrado",
+        "errordominio",
+        "fallo simulado",
+    ];
+    for marca in marcas {
+        assert!(
+            !texto.contains(marca),
+            "El mensaje expone detalles técnicos ({marca}): {mensaje}"
+        );
+    }
+}
+
+/// Crea un repositorio destino con un evento previo para comprobar su integridad ante fallos.
+fn preparar_destino_con_evento_previo(
+    dir: &Path,
+    nombre: &str,
+) -> (RepositorioSqlite, Vec<EventoLibro>) {
+    let mut destino = bd_en(dir, nombre);
+    let disp = destino.dispositivo_id().unwrap();
+    ejecutar_crear_cuenta(
+        &mut destino,
+        "Cuenta previa",
+        "efectivo",
+        "USD",
+        "25.00",
+        &disp,
+    )
+    .unwrap();
+    let eventos = destino.obtener_eventos().unwrap();
+    assert_eq!(eventos.len(), 1);
+    (destino, eventos)
+}
+
 #[test]
 fn importar_cantidad_declarada_excesiva_rechaza_sin_reservar_memoria() {
     let texto = "{\"formato\":\"cuentas-claras-libro\",\"version\":1,\"fecha_exportacion\":\"2026-11-26T00:00:00Z\",\"cantidad_eventos\":18446744073709551615}\n";
@@ -273,14 +323,14 @@ fn cifrado_frase_incorrecta_y_archivo_alterado_fallan_sin_modificar_libro() {
     assert!(!texto_cifrado.contains("151.67"));
     assert!(!texto_cifrado.contains(FRASE_PRUEBA));
 
-    let mut destino = bd_en(dir.path(), "destino");
-    assert_eq!(destino.obtener_eventos().unwrap().len(), 0);
+    let (mut destino, eventos_previos) = preparar_destino_con_evento_previo(dir.path(), "destino");
 
-    // 1) Frase incorrecta -> mensaje exacto, libro vacío/intacto
+    // 1) Frase incorrecta -> mensaje exacto, libro intacto
     let err_frase = importar_bytes(&mut destino, &bytes_cifrados, Some(FRASE_INCORRECTA))
         .expect_err("Debe fallar con frase incorrecta");
     assert_eq!(err_frase.mensaje, MENSAJE_FRASE_O_DANADO);
-    assert_eq!(destino.obtener_eventos().unwrap().len(), 0);
+    asegurar_mensaje_sin_trazas(&err_frase.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
 
     // 2) Alterar 1 byte del cuerpo cifrado binario -> falla verificación autenticada
     let mut bytes_alterados = bytes_cifrados.clone();
@@ -290,7 +340,8 @@ fn cifrado_frase_incorrecta_y_archivo_alterado_fallan_sin_modificar_libro() {
     let err_alt = importar_bytes(&mut destino, &bytes_alterados, Some(FRASE_PRUEBA))
         .expect_err("Debe fallar si el ciphertext fue alterado");
     assert_eq!(err_alt.mensaje, MENSAJE_FRASE_O_DANADO);
-    assert_eq!(destino.obtener_eventos().unwrap().len(), 0);
+    asegurar_mensaje_sin_trazas(&err_alt.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
 
     // 3) Alterar parámetro KDF en el encabezado binario (bytes 41..45) -> falla AAD
     let mut bytes_aad = bytes_cifrados.clone();
@@ -298,22 +349,165 @@ fn cifrado_frase_incorrecta_y_archivo_alterado_fallan_sin_modificar_libro() {
     let err_aad = importar_bytes(&mut destino, &bytes_aad, Some(FRASE_PRUEBA))
         .expect_err("Debe fallar si se alteró el encabezado");
     assert_eq!(err_aad.mensaje, MENSAJE_FRASE_O_DANADO);
+    asegurar_mensaje_sin_trazas(&err_aad.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
 
     // 4) Versión no soportada en el encabezado binario (bytes 31..35)
     let mut bytes_ver = bytes_cifrados.clone();
     bytes_ver[31..35].copy_from_slice(&99u32.to_be_bytes());
     let err_ver = importar_bytes(&mut destino, &bytes_ver, Some(FRASE_PRUEBA))
         .expect_err("Debe rechazar versión no soportada");
-    assert!(err_ver.mensaje.contains("99"));
-    assert!(err_ver.mensaje.contains('1'));
+    assert_eq!(
+        err_ver.mensaje,
+        "Versión de formato no soportada: el archivo tiene la versión 99 y esta aplicación soporta la versión 1."
+    );
+    asegurar_mensaje_sin_trazas(&err_ver.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
 
-    // 5) Con frase correcta restaura todo exactamente igual
+    // 5) Con frase correcta restaura todo conservando el evento previo
     let res = importar_bytes(&mut destino, &bytes_cifrados, Some(FRASE_PRUEBA)).unwrap();
     assert_eq!(res.nuevos, 3);
     assert_eq!(res.ya_existian, 0);
     assert!(res.rechazados.is_empty());
+    assert_eq!(destino.obtener_eventos().unwrap().len(), 4);
     let det = ejecutar_obtener_detalle_cuenta(&destino, &cid).unwrap();
     assert_eq!(det.saldo_actual, "151.67");
+}
+
+#[test]
+fn cifrado_truncado_falla_con_mensaje_esperado_sin_modificar_libro() {
+    let dir = DirTemp::nuevo("cifrado_truncado");
+    let mut origen = bd_en(dir.path(), "origen");
+    crear_cuenta_y_movimientos_base(&mut origen);
+
+    let (bytes_cifrados, _, _) = exportar_bytes(
+        &origen,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    let (mut destino, eventos_previos) = preparar_destino_con_evento_previo(dir.path(), "destino");
+
+    // Truncamiento en prefijo, encabezado binario y datos cifrados.
+    let cortes = [
+        20,
+        40,
+        TAMANO_ENCABEZADO,
+        TAMANO_ENCABEZADO + 8,
+        bytes_cifrados.len() - 10,
+    ];
+    for largo in cortes {
+        let err = importar_bytes(&mut destino, &bytes_cifrados[..largo], Some(FRASE_PRUEBA))
+            .expect_err("Debe rechazar el respaldo cifrado truncado");
+        assert_eq!(err.mensaje, MENSAJE_FRASE_O_DANADO);
+        asegurar_mensaje_sin_trazas(&err.mensaje);
+        assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
+    }
+}
+
+#[test]
+fn cifrado_etiqueta_gcm_alterada_falla_sin_modificar_libro() {
+    let dir = DirTemp::nuevo("cifrado_tag_gcm");
+    let mut origen = bd_en(dir.path(), "origen");
+    crear_cuenta_y_movimientos_base(&mut origen);
+
+    let (bytes_cifrados, _, _) = exportar_bytes(
+        &origen,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    assert!(bytes_cifrados.len() > TAMANO_ENCABEZADO + 16);
+
+    let (mut destino, eventos_previos) = preparar_destino_con_evento_previo(dir.path(), "destino");
+
+    // Altera bytes dentro de los últimos 16 bytes (etiqueta AES-GCM).
+    for offset in [16, 1] {
+        let mut alterado = bytes_cifrados.clone();
+        let pos = alterado.len() - offset;
+        alterado[pos] ^= 0x01;
+
+        let err = importar_bytes(&mut destino, &alterado, Some(FRASE_PRUEBA))
+            .expect_err("Debe rechazar etiqueta GCM alterada");
+        assert_eq!(err.mensaje, MENSAJE_FRASE_O_DANADO);
+        asegurar_mensaje_sin_trazas(&err.mensaje);
+        assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
+    }
+}
+
+#[test]
+fn cifrado_formato_invalido_falla_sin_trazas_ni_modificar_libro() {
+    let dir = DirTemp::nuevo("cifrado_formato_inv");
+    let mut origen = bd_en(dir.path(), "origen");
+    crear_cuenta_y_movimientos_base(&mut origen);
+
+    let (bytes_cifrados, _, _) = exportar_bytes(
+        &origen,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    let (mut destino, eventos_previos) = preparar_destino_con_evento_previo(dir.path(), "destino");
+
+    // Prepara alteraciones al inicio, al final y reemplazo completo del identificador de formato.
+    let mut alterado_inicio = bytes_cifrados.clone();
+    alterado_inicio[0] ^= 0x01;
+
+    let mut alterado_sufijo = bytes_cifrados.clone();
+    alterado_sufijo[25] ^= 0x01;
+
+    let mut formato_ajeno = bytes_cifrados.clone();
+    let reemplazo = b"formato-desconocido-respaldo-01";
+    assert_eq!(reemplazo.len(), FORMATO_CIFRADO.len());
+    formato_ajeno[..FORMATO_CIFRADO.len()].copy_from_slice(reemplazo);
+
+    for caso in [&alterado_inicio, &alterado_sufijo, &formato_ajeno] {
+        let err_imp = importar_bytes(&mut destino, caso, Some(FRASE_PRUEBA))
+            .expect_err("Debe rechazar identificador de formato alterado");
+        assert_eq!(err_imp.mensaje, MENSAJE_FRASE_O_DANADO);
+        asegurar_mensaje_sin_trazas(&err_imp.mensaje);
+        assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
+
+        let err_desc = descifrar(caso, FRASE_PRUEBA).expect_err("descifrar debe rechazar formato");
+        asegurar_mensaje_sin_trazas(&err_desc.mensaje);
+    }
+
+    // Sin frase previa, un archivo binario con formato desconocido sigue siendo rechazado claramente.
+    let err_sin_frase = importar_bytes(&mut destino, &formato_ajeno, None)
+        .expect_err("Debe rechazar formato ajeno sin frase");
+    asegurar_mensaje_sin_trazas(&err_sin_frase.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
+}
+
+#[test]
+fn importar_error_sqlite_oculta_trazas_y_conserva_libro() {
+    let dir = DirTemp::nuevo("importar_err_sqlite");
+    let mut origen = bd_en(dir.path(), "origen");
+    crear_cuenta_y_movimientos_base(&mut origen);
+
+    let (archivo, _, _) =
+        exportar_bytes(&origen, false, None, None, ParametrosKdf::para_pruebas()).unwrap();
+    let (mut destino, eventos_previos) = preparar_destino_con_evento_previo(dir.path(), "destino");
+
+    // Fuerza un error interno en SQLite durante la inserción de eventos.
+    let conn = rusqlite::Connection::open(dir.path().join("destino.sqlite")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fallo_importacion BEFORE INSERT ON eventos_libro
+         BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END;",
+    )
+    .unwrap();
+
+    let err = importar_bytes(&mut destino, &archivo, None)
+        .expect_err("Debe fallar cuando SQLite aborta la transacción");
+    assert_eq!(err.campo, "importacion");
+    asegurar_mensaje_sin_trazas(&err.mensaje);
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos_previos);
 }
 
 #[test]
