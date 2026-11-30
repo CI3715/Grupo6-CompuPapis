@@ -345,12 +345,72 @@ impl RepositorioSqlite {
         Ok(())
     }
 
-    /// Punto de implementación de fusión transaccional para la Entrega 8.
     pub fn fusionar_eventos(
         &mut self,
-        _entrantes: &[EventoLibro],
+        entrantes: &[EventoLibro],
     ) -> Result<ResultadoFusion, String> {
-        Err("La fusión de eventos aún no está implementada.".into())
+        let mut conn = self.abrir()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| "No se pudo iniciar la importación.".to_string())?;
+
+        let mut libro = leer_eventos(&tx)?;
+        let cant = libro.len();
+        let mut pos = std::collections::HashMap::new();
+        let mut res = ResultadoFusion::default();
+
+        // Guardamos la posición de cada evento
+        for (i, ev) in libro.iter().enumerate() {
+            pos.insert(ev.id.clone(), i);
+        }
+
+        // Revisamos los eventos que llegaron
+        for ev in entrantes {
+            if let Some(&i) = pos.get(&ev.id) {
+                if crate::domain::eventos_equivalentes(&libro[i], ev) {
+                    res.ya_existian += 1;
+                } else {
+                    res.rechazados.push(crate::domain::EventoRechazado {
+                        evento_id: ev.id.clone(),
+                        motivo: "Ya existe un evento con ese id y otros datos.".to_string(),
+                    });
+                }
+
+                continue;
+            }
+
+            pos.insert(ev.id.clone(), libro.len());
+            libro.push(ev.clone());
+        }
+
+        // Revisamos el libro antes de guardar los eventos nuevos
+        if libro.len() > cant {
+            crate::domain::validar_proyeccion_eventos(&libro)
+                .map_err(|e| e.mensaje)?;
+        }
+
+        for ev in &libro[cant..] {
+            tx.execute(
+                "INSERT INTO eventos_libro
+                (id, tipo, momento_registro, dispositivo_origen, datos_json)
+                VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    ev.id,
+                    ev.tipo,
+                    ev.momento_registro.to_rfc3339(),
+                    ev.dispositivo_origen,
+                    ev.datos_json
+                ],
+            )
+            .map_err(|_| "No se pudo guardar el evento.".to_string())?;
+
+            res.nuevos += 1;
+        }
+
+        tx.commit()
+            .map_err(|_| "No se pudo terminar la importación.".to_string())?;
+
+        Ok(res)
     }
 
     fn sql(&self, texto: &str) -> String {
