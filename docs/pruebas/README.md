@@ -500,8 +500,20 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | `dos_exportaciones_del_mismo_libro_generan_sal_y_nonce_unicos` | Exporta el mismo libro dos veces con `exportar_bytes`, deserializa ambos encabezados en claro para verificar salidas, sales y nonces únicos, comprueba ausencia de secretos y valida la importación de ambas copias (incluyendo el adaptador real vía `CifradorRespaldo`). |
 | `cifrado_frase_incorrecta_y_archivo_alterado_fallan_sin_modificar_libro` | Verifica privacidad en claro y exige que frase incorrecta, alteración del ciphertext, alteración de parámetros KDF en el encabezado (AAD) y versión no soportada fallen sin modificar el libro destino. |
 
+### Casos automatizados de validación de frase de paso (`respaldo.rs`)
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `validar_frase_minima_rechaza_vacia` | Rechaza la frase vacía indicando el campo `"frase"` con mensaje legible y sin trazas técnicas. |
+| `validar_frase_minima_rechaza_solo_espacios_y_blancos` | Rechaza frases de 12 o más espacios y otros caracteres en blanco (`\t`, `\n`, `\r`) sobre el campo `"frase"`. |
+| `validar_frase_minima_rechaza_relleno_con_espacios` | Rechaza frases con menos de 12 caracteres útiles rellenas con espacios en los extremos (`"   abc123   "`, `"  12345678901  "`). |
+| `validar_frase_minima_rechaza_once_caracteres_ascii_y_unicode` | Rechaza frases de exactamente 11 caracteres tanto en ASCII como en Unicode multibyte (aunque superen 12 bytes UTF-8). |
+| `validar_frase_minima_acepta_doce_caracteres_ascii_y_unicode` | Acepta frases válidas de exactamente 12 caracteres útiles en ASCII y en Unicode multibyte. |
+| `validar_frase_doble_rechaza_frase_invalida_y_confirmacion_distinta` | Verifica que frases inválidas fallen en `"frase"`, que confirmaciones distintas o con un espacio extra fallen en `"confirmacion"`, y que la comparación exacta acepte coincidencias válidas en ASCII y Unicode. |
+
 Ejecutar las pruebas de cifrado y respaldos desde la raíz del repositorio:
 
 ```bash
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::respaldo
+cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
 ```

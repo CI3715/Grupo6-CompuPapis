@@ -225,14 +225,11 @@ pub struct ResumenExportacion {
     pub fecha_exportacion: String,
 }
 
-/// Valida que la frase cumpla la longitud mínima (12 caracteres) y coincida con su confirmación.
+/// Valida que la frase tenga al menos 12 caracteres útiles y coincida exactamente con su
+/// confirmación, devolviendo un error de dominio sobre el campo correspondiente si falla.
 pub fn validar_frase_doble(frase: &str, confirmacion: &str) -> Result<(), ErrorDominio> {
-    if frase.chars().count() < LONGITUD_MINIMA_FRASE {
-        return Err(ErrorDominio::nuevo(
-            "frase",
-            "La frase de paso debe tener al menos 12 caracteres.",
-        ));
-    }
+    validar_frase_minima(frase)?;
+    // Compara sin recortar espacios para respetar la frase exacta elegida por el usuario.
     if frase != confirmacion {
         return Err(ErrorDominio::nuevo(
             "confirmacion",
@@ -242,12 +239,14 @@ pub fn validar_frase_doble(frase: &str, confirmacion: &str) -> Result<(), ErrorD
     Ok(())
 }
 
-/// Valida una frase de paso individual (para configurar sincronización).
+/// Valida que la frase de paso contenga al menos 12 caracteres útiles tras descartar espacios
+/// en los extremos y devuelve un error de dominio sobre el campo `"frase"` si no cumple.
 pub fn validar_frase_minima(frase: &str) -> Result<(), ErrorDominio> {
-    if frase.chars().count() < LONGITUD_MINIMA_FRASE {
+    let frase_util = frase.trim();
+    if frase_util.is_empty() || frase_util.chars().count() < LONGITUD_MINIMA_FRASE {
         return Err(ErrorDominio::nuevo(
             "frase",
-            "La frase de paso debe tener al menos 12 caracteres.",
+            "La frase de paso debe tener al menos 12 caracteres útiles.",
         ));
     }
     Ok(())
@@ -563,9 +562,10 @@ impl CifradorRespaldo for CifradorMemoria {
     }
 }
 
-/// Verifica que la frase tenga al menos doce caracteres.
+/// Verifica que la frase cumpla la longitud mínima útil antes de cifrar y devuelve
+/// `ErrorCifrado::FraseCorta` si no la alcanza.
 fn validar_longitud_frase(frase: &str) -> Result<(), ErrorCifrado> {
-    if frase.chars().count() < LONGITUD_MINIMA_FRASE {
+    if validar_frase_minima(frase).is_err() {
         return Err(ErrorCifrado::FraseCorta);
     }
     Ok(())
@@ -824,4 +824,223 @@ pub fn importar_desde_archivo(
         )
     })?;
     importar_bytes(repo, &bytes, frase)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Comprueba que el error de dominio señale el campo esperado con un mensaje claro y sin trazas técnicas.
+    fn verificar_error_legible(error: &ErrorDominio, campo_esperado: &str) {
+        assert_eq!(error.campo, campo_esperado);
+        assert!(!error.mensaje.trim().is_empty());
+
+        let mensaje_bajo = error.mensaje.to_lowercase();
+        let marcas_tecnicas = [
+            "panic",
+            "backtrace",
+            "stack",
+            "unwrap",
+            "::",
+            "errorcifrado",
+            "errordominio",
+        ];
+        for marca in marcas_tecnicas {
+            assert!(
+                !mensaje_bajo.contains(marca),
+                "El mensaje no debe exponer detalles técnicos ({marca}): {}",
+                error.mensaje
+            );
+        }
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_vacia() {
+        let error = validar_frase_minima("").unwrap_err();
+        verificar_error_legible(&error, "frase");
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_solo_espacios_y_blancos() {
+        let casos = ["            ", "                ", "\t\n   \r\n     "];
+        for frase in casos {
+            let error = validar_frase_minima(frase).unwrap_err();
+            verificar_error_legible(&error, "frase");
+        }
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_relleno_con_espacios() {
+        let casos = ["   abc123   ", "  12345678901  "];
+        for frase in casos {
+            let error = validar_frase_minima(frase).unwrap_err();
+            verificar_error_legible(&error, "frase");
+        }
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_once_caracteres_ascii_y_unicode() {
+        let frase_ascii = "12345678901";
+        assert_eq!(frase_ascii.chars().count(), 11);
+        let error_ascii = validar_frase_minima(frase_ascii).unwrap_err();
+        verificar_error_legible(&error_ascii, "frase");
+
+        let frase_unicode = "áéíóúñ😀😀😀😀😀";
+        assert_eq!(frase_unicode.chars().count(), 11);
+        assert!(frase_unicode.len() > LONGITUD_MINIMA_FRASE);
+        let error_unicode = validar_frase_minima(frase_unicode).unwrap_err();
+        verificar_error_legible(&error_unicode, "frase");
+    }
+
+    #[test]
+    fn validar_frase_minima_acepta_doce_caracteres_ascii_y_unicode() {
+        let frase_ascii = "abcdefghijkl";
+        assert_eq!(frase_ascii.chars().count(), 12);
+        assert!(validar_frase_minima(frase_ascii).is_ok());
+
+        let frase_unicode = "áéíóúñ😀12345";
+        assert_eq!(frase_unicode.chars().count(), 12);
+        assert!(validar_frase_minima(frase_unicode).is_ok());
+    }
+
+    #[test]
+    fn validar_frase_doble_rechaza_frase_invalida_y_confirmacion_distinta() {
+        // Frases inválidas incluso cuando la confirmación es idéntica deben fallar en "frase".
+        for frase_invalida in ["", "            ", "   abc123   "] {
+            let error = validar_frase_doble(frase_invalida, frase_invalida).unwrap_err();
+            verificar_error_legible(&error, "frase");
+        }
+
+        // Confirmación distinta falla en "confirmacion".
+        let err_distinta = validar_frase_doble("mi-frase-123", "mi-frase-124").unwrap_err();
+        verificar_error_legible(&err_distinta, "confirmacion");
+
+        // Diferencia sutil de espacio extra al inicio o al final falla en "confirmacion".
+        let err_espacio_final = validar_frase_doble("mi-frase-123", "mi-frase-123 ").unwrap_err();
+        verificar_error_legible(&err_espacio_final, "confirmacion");
+
+        let err_espacio_inicio = validar_frase_doble("mi-frase-123", " mi-frase-123").unwrap_err();
+        verificar_error_legible(&err_espacio_inicio, "confirmacion");
+
+        // La comparación exacta respeta los espacios externos si ambos campos son idénticos.
+        assert!(validar_frase_doble("  abcdefghijkl  ", "  abcdefghijkl  ").is_ok());
+        let err_sin_espacios = validar_frase_doble("  abcdefghijkl  ", "abcdefghijkl").unwrap_err();
+        verificar_error_legible(&err_sin_espacios, "confirmacion");
+
+        // Coincidencia exacta válida en ASCII y Unicode.
+        assert!(validar_frase_doble("abcdefghijkl", "abcdefghijkl").is_ok());
+        assert!(validar_frase_doble("áéíóúñ😀12345", "áéíóúñ😀12345").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Comprueba que el error de dominio señale el campo esperado con un mensaje claro y sin trazas técnicas.
+    fn verificar_error_legible(error: &ErrorDominio, campo_esperado: &str) {
+        assert_eq!(error.campo, campo_esperado);
+        assert!(!error.mensaje.trim().is_empty());
+
+        let mensaje_bajo = error.mensaje.to_lowercase();
+        let marcas_tecnicas = [
+            "panic",
+            "backtrace",
+            "stack",
+            "unwrap",
+            "::",
+            "errorcifrado",
+            "errordominio",
+        ];
+        for marca in marcas_tecnicas {
+            assert!(
+                !mensaje_bajo.contains(marca),
+                "El mensaje no debe exponer detalles técnicos ({marca}): {}",
+                error.mensaje
+            );
+        }
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_vacia() {
+        let error = validar_frase_minima("").unwrap_err();
+        verificar_error_legible(&error, "frase");
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_solo_espacios_y_blancos() {
+        let casos = [
+            "            ",
+            "                ",
+            "\t\n   \r\n     ",
+        ];
+        for frase in casos {
+            let error = validar_frase_minima(frase).unwrap_err();
+            verificar_error_legible(&error, "frase");
+        }
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_relleno_con_espacios() {
+        let casos = ["   abc123   ", "  12345678901  "];
+        for frase in casos {
+            let error = validar_frase_minima(frase).unwrap_err();
+            verificar_error_legible(&error, "frase");
+        }
+    }
+
+    #[test]
+    fn validar_frase_minima_rechaza_once_caracteres_ascii_y_unicode() {
+        let frase_ascii = "12345678901";
+        assert_eq!(frase_ascii.chars().count(), 11);
+        let error_ascii = validar_frase_minima(frase_ascii).unwrap_err();
+        verificar_error_legible(&error_ascii, "frase");
+
+        let frase_unicode = "áéíóúñ😀😀😀😀😀";
+        assert_eq!(frase_unicode.chars().count(), 11);
+        assert!(frase_unicode.len() > LONGITUD_MINIMA_FRASE);
+        let error_unicode = validar_frase_minima(frase_unicode).unwrap_err();
+        verificar_error_legible(&error_unicode, "frase");
+    }
+
+    #[test]
+    fn validar_frase_minima_acepta_doce_caracteres_ascii_y_unicode() {
+        let frase_ascii = "abcdefghijkl";
+        assert_eq!(frase_ascii.chars().count(), 12);
+        assert!(validar_frase_minima(frase_ascii).is_ok());
+
+        let frase_unicode = "áéíóúñ😀12345";
+        assert_eq!(frase_unicode.chars().count(), 12);
+        assert!(validar_frase_minima(frase_unicode).is_ok());
+    }
+
+    #[test]
+    fn validar_frase_doble_rechaza_frase_invalida_y_confirmacion_distinta() {
+        // Frases inválidas incluso cuando la confirmación es idéntica deben fallar en "frase".
+        for frase_invalida in ["", "            ", "   abc123   "] {
+            let error = validar_frase_doble(frase_invalida, frase_invalida).unwrap_err();
+            verificar_error_legible(&error, "frase");
+        }
+
+        // Confirmación distinta falla en "confirmacion".
+        let err_distinta = validar_frase_doble("mi-frase-123", "mi-frase-124").unwrap_err();
+        verificar_error_legible(&err_distinta, "confirmacion");
+
+        // Diferencia sutil de espacio extra al inicio o al final falla en "confirmacion".
+        let err_espacio_final = validar_frase_doble("mi-frase-123", "mi-frase-123 ").unwrap_err();
+        verificar_error_legible(&err_espacio_final, "confirmacion");
+
+        let err_espacio_inicio = validar_frase_doble("mi-frase-123", " mi-frase-123").unwrap_err();
+        verificar_error_legible(&err_espacio_inicio, "confirmacion");
+
+        // La comparación exacta respeta los espacios externos si ambos campos son idénticos.
+        assert!(validar_frase_doble("  abcdefghijkl  ", "  abcdefghijkl  ").is_ok());
+        let err_sin_espacios =
+            validar_frase_doble("  abcdefghijkl  ", "abcdefghijkl").unwrap_err();
+        verificar_error_legible(&err_sin_espacios, "confirmacion");
+
+        // Coincidencia exacta válida en ASCII y Unicode.
+        assert!(validar_frase_doble("abcdefghijkl", "abcdefghijkl").is_ok());
+        assert!(validar_frase_doble("áéíóúñ😀12345", "áéíóúñ😀12345").is_ok());
+    }
 }
