@@ -1,3 +1,6 @@
+mod aplicacion;
+mod postgres;
+mod repositorio;
 use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
     password_hash::{SaltString, rand_core::OsRng},
@@ -10,8 +13,9 @@ use axum::{
 };
 use chrono::{DateTime, Duration, Utc};
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use repositorio::ErrorRepositorio;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -50,7 +54,7 @@ struct Credenciales {
     correo: String,
     password: String,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Usuario {
     id: Uuid,
     nombre_usuario: String,
@@ -151,15 +155,6 @@ fn correo_valido(correo: &str) -> bool {
                 && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
         })
 }
-fn usuario(row: &sqlx::postgres::PgRow) -> Usuario {
-    Usuario {
-        id: row.get("id"),
-        nombre_usuario: row.get("nombre_usuario"),
-        nombre_visible: row.get("nombre_visible"),
-        correo: row.get("correo"),
-        fecha_alta: row.get("fecha_alta"),
-    }
-}
 async fn registrar(
     AxumState(s): AxumState<State>,
     body: Result<Json<Registro>, JsonRejection>,
@@ -182,23 +177,21 @@ async fn registrar(
     .await
     .map_err(|_| interno())?
     .map_err(|_| interno())?;
-    let result = sqlx::query("INSERT INTO usuarios (id,nombre_usuario,nombre_visible,correo,password_hash) VALUES ($1,$2,$3,$4,$5) RETURNING id,nombre_usuario,nombre_visible,correo,fecha_alta")
-        .bind(Uuid::new_v4()).bind(&hash.0).bind(hash.1.trim()).bind(hash.2.to_lowercase()).bind(&hash.3).fetch_one(&s.pool).await;
+    let result =
+        aplicacion::registrar(&s.pool, Uuid::new_v4(), &hash.0, &hash.1, &hash.2, &hash.3).await;
     match result {
-        Ok(row) => Ok((StatusCode::CREATED, Json(usuario(&row)))),
-        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
-            let campo = if e.constraint() == Some("usuarios_correo_normalizado") {
-                "correo"
-            } else {
-                "nombre_usuario"
-            };
-            Err(error(
-                StatusCode::CONFLICT,
-                campo,
-                "Este campo ya está registrado.",
-            ))
-        }
-        Err(_) => Err(interno()),
+        Ok(usuario) => Ok((StatusCode::CREATED, Json(usuario))),
+        Err(ErrorRepositorio::CorreoDuplicado) => Err(error(
+            StatusCode::CONFLICT,
+            "correo",
+            "Este campo ya está registrado.",
+        )),
+        Err(ErrorRepositorio::NombreDuplicado) => Err(error(
+            StatusCode::CONFLICT,
+            "nombre_usuario",
+            "Este campo ya está registrado.",
+        )),
+        Err(ErrorRepositorio::Almacenamiento) => Err(interno()),
     }
 }
 #[derive(Serialize, Deserialize)]
@@ -217,9 +210,11 @@ async fn iniciar(
             "Datos de inicio de sesión inválidos.",
         )
     })?;
-    let row = sqlx::query("SELECT id,nombre_usuario,nombre_visible,correo,fecha_alta,password_hash FROM usuarios WHERE lower(correo) = lower($1)").bind(&c.correo).fetch_optional(&s.pool).await.map_err(|_| interno())?;
-    // A dummy Argon2 hash keeps the missing-user path on the same expensive verification path.
-    let hash: String = row.as_ref().map(|r| r.get("password_hash")).unwrap_or_else(|| "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$u6B8ACMG5q7AnDYaOAYTL3R4cO3l5EfE0rZp8Qm8STI".into());
+    let row = aplicacion::buscar_por_correo(&s.pool, &c.correo)
+        .await
+        .map_err(|_| interno())?;
+    // Mantiene el mismo trabajo de verificación cuando el usuario no existe.
+    let hash = row.as_ref().map(|r| r.hash.clone()).unwrap_or_else(|| "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$u6B8ACMG5q7AnDYaOAYTL3R4cO3l5EfE0rZp8Qm8STI".into());
     let valid = tokio::task::spawn_blocking(move || {
         PasswordHash::new(&hash).ok().is_some_and(|h| {
             Argon2::default()
@@ -230,7 +225,7 @@ async fn iniciar(
     .await
     .map_err(|_| interno())?;
     let row = row.filter(|_| valid).ok_or_else(credenciales_invalidas)?;
-    let user = usuario(&row);
+    let user = row.usuario;
     let vencimiento = Utc::now() + s.duracion_sesion;
     let token = encode(
         &Header::default(),
@@ -299,16 +294,11 @@ async fn perfil(
         return Err(token_invalido()); // Retorna 401 Unauthorized si ya pasó el tiempo
     }
 
-    let row = sqlx::query(
-        "SELECT id,nombre_usuario,nombre_visible,correo,fecha_alta FROM usuarios WHERE id=$1",
-    )
-    .bind(claims.sub)
-    .fetch_optional(&s.pool)
-    .await
-    .map_err(|_| interno())?
-    .ok_or_else(token_invalido)?;
-
-    Ok(Json(usuario(&row)))
+    let user = aplicacion::buscar_por_id(&s.pool, claims.sub)
+        .await
+        .map_err(|_| interno())?
+        .ok_or_else(token_invalido)?;
+    Ok(Json(user))
 }
 pub fn routes(state: State) -> Router {
     Router::new()
@@ -321,6 +311,7 @@ pub fn routes(state: State) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::Row;
     fn registro() -> Registro {
         Registro {
             nombre_usuario: "ana_1".into(),
