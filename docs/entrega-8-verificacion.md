@@ -9,10 +9,11 @@ Las pruebas de respaldo y sincronización están organizadas por funcionalidad e
 | `cargo test --manifest-path app/src-tauri/Cargo.toml -- --test-threads=1` | 157 pasaron, 0 fallaron, 1 ignorada |
 | Módulo de fusión (`pruebas_respaldo_y_sincronizacion::fusion`) | 33 pasaron, 0 fallaron |
 | `npx tsc --noEmit` en `app/` | sin errores |
+| `cargo fmt --manifest-path app/src-tauri/Cargo.toml --all -- --check` | sin diferencias |
+| `cargo clippy --all-targets -- -D warnings` (app, dominio y aplicación) | sin advertencias |
 
-No se volvieron a ejecutar tras este cambio: las pruebas del servidor, las pruebas del frontend ni Clippy.
+No se ejecutaron en esta rama: las pruebas del servidor ni las del frontend.
 
-Verificación previa, antes de este cambio (integración de las ramas de respaldo, base de datos y arquitectura): se ejecutaron 135 pruebas del cliente sin fallos; la prueba del llavero real se ejecutó por separado y pasó usando una sesión privada de D-Bus y un llavero temporal. Las 52 pruebas del servidor, incluidas las de PostgreSQL, pasaron en una base temporal. También pasaron las pruebas y la compilación del frontend, y Clippy sin advertencias para cliente y servidor.
 
 ## 2. Escenarios comprobados
 

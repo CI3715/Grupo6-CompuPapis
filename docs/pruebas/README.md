@@ -530,7 +530,6 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/re
 
 | Prueba | Qué comprueba |
 | --- | --- |
-| `gastos_grupo_en_distintas_cuentas` | Comprueba la convergencia de gastos de grupo aplicados en cuentas distintas entre dispositivos y el rechazo ante conflicto de cuenta destino. |
 | `importacion_revierte_todo_si_sqlite_falla_a_mitad_del_lote` | Verifica la atomicidad transaccional de `importar_bytes` haciendo rollback completo si SQLite falla a mitad del lote. |
 | `importar_restaura_tasas_y_saldos_en_instalacion_nueva` | Restaura cuentas, movimientos y tasas de cambio en una instalación nueva y confirma idempotencia al reimportar. |
 | `importaciones_concurrentes_del_mismo_archivo_no_duplican` | Lanza dos importaciones simultáneas del mismo respaldo sobre la misma base y verifica ausencia de duplicados y saldo exacto. |

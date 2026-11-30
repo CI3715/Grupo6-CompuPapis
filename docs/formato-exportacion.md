@@ -221,8 +221,8 @@ Un encabezado fijo de **77 bytes** en claro (enteros en big-endian), seguido de 
 | --- | --- | --- | --- |
 | `0..31` | 31 bytes | formato | ASCII `cuentas-claras-respaldo-cifrado` |
 | `31..35` | 4 bytes | versión | `u32` = `1` |
-| `35..36` | 1 byte | algoritmo KDF | `u8`: `1` = Argon2id; `2` está definido como `ID_KDF_MEMORIA` en `respaldo.rs` |
-| `36..37` | 1 byte | algoritmo de cifrado | `u8`: `1` = AES-256-GCM; `2` está definido como `ID_CIFRADO_MEMORIA` en `respaldo.rs` |
+| `35..36` | 1 byte | algoritmo KDF | `u8`: `1` = Argon2id; `2` = `ID_KDF_MEMORIA` (adaptador en memoria; ver ADR 014) |
+| `36..37` | 1 byte | algoritmo de cifrado | `u8`: `1` = AES-256-GCM; `2` = `ID_CIFRADO_MEMORIA` (adaptador en memoria; ver ADR 014) |
 | `37..41` | 4 bytes | memoria KDF (KiB) | `u32` (producción: `65536`) |
 | `41..45` | 4 bytes | iteraciones KDF | `u32` (producción: `3`) |
 | `45..49` | 4 bytes | paralelismo KDF | `u32` (producción: `1`) |
