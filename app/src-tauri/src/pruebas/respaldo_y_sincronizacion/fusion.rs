@@ -1346,3 +1346,30 @@ fn interrupcion_al_recibir_la_resolucion_no_deja_cambios_parciales() {
     a.fusionar_eventos(&b.obtener_eventos().unwrap()).unwrap();
     assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_y_conteos(&b, &c1, &c2));
 }
+
+#[test]
+fn conflicto_heredado_se_marca_como_resuelto_solo_despues_de_la_resolucion() {
+    let dir = DirTemp::nuevo("heredado_marca_resuelto");
+    let (mut a, mut b, _c1, c2, servidor_id) = escenario_conflicto_heredado(dir.path());
+
+    // Antes de resolver: se informa como conflicto pendiente.
+    let r = a.fusionar_eventos(&b.obtener_eventos().unwrap()).unwrap();
+    assert_eq!(r.rechazados.len(), 1);
+    assert!(!r.rechazados[0].resuelto);
+
+    // A resuelve. Al volver a ver el evento en conflicto de B, se informa como resuelto.
+    a.resolver_cuenta_gasto_grupo(&servidor_id, &c2).unwrap();
+    let r = a.fusionar_eventos(&b.obtener_eventos().unwrap()).unwrap();
+    assert_eq!((r.nuevos, r.rechazados.len()), (0, 1));
+    assert!(r.rechazados[0].resuelto);
+
+    // B recibe la resolución y el evento en conflicto en el mismo lote: también resuelto.
+    let r = b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
+    assert_eq!((r.nuevos, r.rechazados.len()), (1, 1));
+    assert!(r.rechazados[0].resuelto);
+
+    // Y sigue así en sincronizaciones posteriores.
+    let r = b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
+    assert_eq!((r.nuevos, r.rechazados.len()), (0, 1));
+    assert!(r.rechazados[0].resuelto);
+}
