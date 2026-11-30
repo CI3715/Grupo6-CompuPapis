@@ -473,6 +473,7 @@ fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
         .to_string()
 }
 
+/// Exporta el libro local a disco devolviendo el resumen con su advertencia.
 #[tauri::command]
 async fn exportar_copia_seguridad(
     state: State<'_, AppState>,
