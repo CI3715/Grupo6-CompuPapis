@@ -1,6 +1,6 @@
 # Verificación automatizada de la Entrega 8
 
-La ejecución de `cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8 -- --test-threads=1` completó 24 pruebas con éxito, sin fallos ni pruebas ignoradas. Usa bases SQLite y destinos temporales, sin modificar el libro personal.
+Las pruebas están organizadas por funcionalidad en `app/src-tauri/src/pruebas/respaldo_y_sincronizacion`. La ejecución de `cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_respaldo_y_sincronizacion -- --test-threads=1` completó 24 pruebas con éxito, sin fallos ni pruebas ignoradas. Usa bases SQLite y destinos temporales, sin modificar el libro personal.
 
 Los escenarios comprobados incluyen:
 

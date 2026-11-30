@@ -16,8 +16,8 @@ pub mod tasas_monedas;
 #[path = "pruebas/memoria_pruebas.rs"]
 mod memoria_pruebas;
 #[cfg(test)]
-#[path = "pruebas/pruebas_entrega8.rs"]
-mod pruebas_entrega8;
+#[path = "pruebas/respaldo_y_sincronizacion.rs"]
+mod pruebas_respaldo_y_sincronizacion;
 
 #[cfg(test)]
 #[path = "pruebas/pruebas_movimientos.rs"]
