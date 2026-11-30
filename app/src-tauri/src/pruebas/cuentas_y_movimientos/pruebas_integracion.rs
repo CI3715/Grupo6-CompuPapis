@@ -6,7 +6,12 @@ use rust_decimal::Decimal;
 use serde_json::json;
 use std::str::FromStr;
 
-fn registrar<R: RepositorioEventos>(r: &mut R, id: &str, tipo: &str, monto: &str) -> DetalleCuenta {
+fn registrar<R: RepositorioEventos + Reloj + GeneradorId>(
+    r: &mut R,
+    id: &str,
+    tipo: &str,
+    monto: &str,
+) -> DetalleCuenta {
     ejecutar_registrar_movimiento(
         r,
         RegistrarMovimiento {
@@ -462,7 +467,7 @@ fn desbordamiento_no_agrega_eventos_ni_deja_saldos_parciales() {
 
 #[test]
 fn id_reutilizado_con_otro_contenido_es_error_en_memoria_y_sqlite() {
-    fn verificar<R: RepositorioEventos>(r: &mut R) {
+    fn verificar<R: RepositorioEventos + Reloj + GeneradorId>(r: &mut R) {
         ejecutar_crear_cuenta(r, "Cuenta", "banco", "USD", "100.00", "prueba").unwrap();
         let evento = r.obtener_eventos().unwrap()[0].clone();
         r.guardar_evento(&evento).unwrap();

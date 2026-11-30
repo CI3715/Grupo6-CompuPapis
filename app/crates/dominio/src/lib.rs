@@ -252,15 +252,18 @@ pub fn validar_proyeccion_eventos(eventos: &[EventoLibro]) -> Result<(), ErrorDo
     proyectar_libro(eventos).map(|_| ())
 }
 
-pub trait RelojDominio {
+pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }
 
-pub trait GeneradorIdDominio {
+pub trait GeneradorId {
     fn nuevo_id(&self) -> String;
 }
 
-pub trait RepositorioEventos: RelojDominio + GeneradorIdDominio {
+pub use GeneradorId as GeneradorIdDominio;
+pub use Reloj as RelojDominio;
+
+pub trait RepositorioEventos {
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String>;
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String>;
 
@@ -269,6 +272,28 @@ pub trait RepositorioEventos: RelojDominio + GeneradorIdDominio {
         let mut nuevo = evento.clone();
         nuevo.momento_registro = momento_causal(evento.momento_registro, &self.obtener_eventos()?)?;
         self.guardar_evento(&nuevo)
+    }
+}
+
+struct RelojFijo(DateTime<Utc>);
+impl Reloj for RelojFijo {
+    fn ahora(&self) -> DateTime<Utc> {
+        self.0
+    }
+}
+
+struct IdsFijos(std::cell::RefCell<std::collections::VecDeque<String>>);
+impl IdsFijos {
+    fn desde_iter(ids: impl IntoIterator<Item = String>) -> Self {
+        Self(std::cell::RefCell::new(ids.into_iter().collect()))
+    }
+}
+impl GeneradorId for IdsFijos {
+    fn nuevo_id(&self) -> String {
+        self.0
+            .borrow_mut()
+            .pop_front()
+            .expect("generador de compatibilidad sin ids suficientes")
     }
 }
 
@@ -867,13 +892,16 @@ fn validar_efecto_subtotal(
 // ==========================================
 // CASOS DE USO
 // ==========================================
-pub fn ejecutar_crear_cuenta<R: RepositorioEventos>(
+#[allow(clippy::too_many_arguments)]
+pub fn ejecutar_crear_cuenta_con_puertos<R: RepositorioEventos>(
     repo: &mut R,
     nombre: &str,
     tipo_str: &str,
     moneda_str: &str,
     saldo_inicial_str: &str,
     dispositivo_id: &str,
+    reloj: &impl Reloj,
+    ids: &impl GeneradorId,
 ) -> Result<Cuenta, ErrorDominio> {
     let nombre_limpio = nombre.trim();
     if nombre_limpio.is_empty() {
@@ -913,7 +941,7 @@ pub fn ejecutar_crear_cuenta<R: RepositorioEventos>(
         monto_inicial.moneda(),
         monto_inicial.cantidad(),
     )?;
-    let cuenta_id = repo.nuevo_id();
+    let cuenta_id = ids.nuevo_id();
     let datos = DatosCuentaCreada {
         cuenta_id: cuenta_id.clone(),
         nombre: nombre_limpio.to_string(),
@@ -922,9 +950,9 @@ pub fn ejecutar_crear_cuenta<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: repo.nuevo_id(),
+        id: ids.nuevo_id(),
         tipo: "CuentaCreada".to_string(),
-        momento_registro: repo.ahora(),
+        momento_registro: reloj.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -942,6 +970,27 @@ pub fn ejecutar_crear_cuenta<R: RepositorioEventos>(
     })
 }
 
+pub fn ejecutar_crear_cuenta<R: RepositorioEventos + Reloj + GeneradorId>(
+    repo: &mut R,
+    nombre: &str,
+    tipo_str: &str,
+    moneda_str: &str,
+    saldo_inicial_str: &str,
+    dispositivo_id: &str,
+) -> Result<Cuenta, ErrorDominio> {
+    let reloj = RelojFijo(repo.ahora());
+    let ids = IdsFijos::desde_iter([repo.nuevo_id(), repo.nuevo_id()]);
+    ejecutar_crear_cuenta_con_puertos(
+        repo,
+        nombre,
+        tipo_str,
+        moneda_str,
+        saldo_inicial_str,
+        dispositivo_id,
+        &reloj,
+        &ids,
+    )
+}
 // Devuelve el catálogo completo de monedas de fábrica y propias
 pub fn ejecutar_listar_monedas<R: RepositorioEventos>(
     repo: &R,
@@ -1007,11 +1056,13 @@ pub fn ejecutar_listar_categorias<R: RepositorioEventos>(
     Ok(proyectar_libro(&eventos)?.categorias)
 }
 
-pub fn ejecutar_crear_categoria<R: RepositorioEventos>(
+pub fn ejecutar_crear_categoria_con_puertos<R: RepositorioEventos>(
     repo: &mut R,
     nombre: &str,
     tipo_str: &str,
     dispositivo_id: &str,
+    reloj: &impl Reloj,
+    ids: &impl GeneradorId,
 ) -> Result<Categoria, ErrorDominio> {
     let nombre_limpio = nombre.trim();
     if nombre_limpio.is_empty() {
@@ -1044,9 +1095,9 @@ pub fn ejecutar_crear_categoria<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: repo.nuevo_id(),
+        id: ids.nuevo_id(),
         tipo: "CategoriaCreada".to_string(),
-        momento_registro: repo.ahora(),
+        momento_registro: reloj.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -1060,6 +1111,17 @@ pub fn ejecutar_crear_categoria<R: RepositorioEventos>(
     })
 }
 
+pub fn ejecutar_crear_categoria<R: RepositorioEventos + Reloj + GeneradorId>(
+    repo: &mut R,
+    nombre: &str,
+    tipo_str: &str,
+    dispositivo_id: &str,
+) -> Result<Categoria, ErrorDominio> {
+    let reloj = RelojFijo(repo.ahora());
+    let ids = IdsFijos::desde_iter([repo.nuevo_id()]);
+    ejecutar_crear_categoria_con_puertos(repo, nombre, tipo_str, dispositivo_id, &reloj, &ids)
+}
+
 pub struct RegistrarMovimiento<'a> {
     pub cuenta_id: &'a str,
     pub tipo_str: &'a str,
@@ -1070,9 +1132,11 @@ pub struct RegistrarMovimiento<'a> {
     pub dispositivo_id: &'a str,
 }
 
-pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
+pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
     repo: &mut R,
     entrada: RegistrarMovimiento<'_>,
+    reloj: &impl Reloj,
+    ids: &impl GeneradorId,
 ) -> Result<DetalleCuenta, ErrorDominio> {
     let RegistrarMovimiento {
         cuenta_id,
@@ -1102,7 +1166,7 @@ pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
 
     // Valida la fecha (formato YYYY-MM-DD y no futura)
     let fecha_limpia =
-        validar_fecha_movimiento(fecha_str, repo.ahora().with_timezone(&Local).date_naive())?
+        validar_fecha_movimiento(fecha_str, reloj.ahora().with_timezone(&Local).date_naive())?
             .to_string();
 
     // Valida la categoría (no vacía, existente y del mismo tipo)
@@ -1154,7 +1218,7 @@ pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
         .filter(|n| !n.is_empty());
 
     let datos = DatosMovimientoRegistrado {
-        movimiento_id: repo.nuevo_id(),
+        movimiento_id: ids.nuevo_id(),
         cuenta_id: cuenta_id.to_string(),
         tipo,
         monto,
@@ -1164,9 +1228,9 @@ pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: repo.nuevo_id(),
+        id: ids.nuevo_id(),
         tipo: "MovimientoRegistrado".to_string(),
-        momento_registro: repo.ahora(),
+        momento_registro: reloj.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -1177,12 +1241,24 @@ pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
     ejecutar_obtener_detalle_cuenta(repo, cuenta_id)
 }
 
-pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
+pub fn ejecutar_registrar_movimiento<R: RepositorioEventos + Reloj + GeneradorId>(
+    repo: &mut R,
+    entrada: RegistrarMovimiento<'_>,
+) -> Result<DetalleCuenta, ErrorDominio> {
+    let reloj = RelojFijo(repo.ahora());
+    let ids = IdsFijos::desde_iter([repo.nuevo_id(), repo.nuevo_id()]);
+    ejecutar_registrar_movimiento_con_puertos(repo, entrada, &reloj, &ids)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn ejecutar_corregir_movimiento_con_puertos<R: RepositorioEventos>(
     repo: &mut R,
     cuenta_id: &str,
     movimiento_id: &str,
     monto_correcto_str: &str,
     dispositivo_id: &str,
+    reloj: &impl Reloj,
+    ids: &impl GeneradorId,
 ) -> Result<DetalleCuenta, ErrorDominio> {
     let eventos = repo
         .obtener_eventos()
@@ -1243,7 +1319,7 @@ pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
     sumar_exacto(cta.ajustes, diferencia)?;
     sumar_exacto(cta.saldo_actual()?, diferencia)?;
     validar_efecto_subtotal(&proyeccion, &cta.moneda, diferencia)?;
-    let hoy_str = repo
+    let hoy_str = reloj
         .ahora()
         .with_timezone(&Local)
         .date_naive()
@@ -1258,7 +1334,7 @@ pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
     );
 
     let datos = DatosMovimientoCorregido {
-        ajuste_id: repo.nuevo_id(),
+        ajuste_id: ids.nuevo_id(),
         movimiento_original_id: movimiento_id.to_string(),
         cuenta_id: cuenta_id.to_string(),
         monto_correcto,
@@ -1268,9 +1344,9 @@ pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: repo.nuevo_id(),
+        id: ids.nuevo_id(),
         tipo: "MovimientoCorregido".to_string(),
-        momento_registro: repo.ahora(),
+        momento_registro: reloj.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -1279,6 +1355,26 @@ pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
         .map_err(|_| ErrorDominio::nuevo("general", "No se pudo registrar la corrección."))?;
 
     ejecutar_obtener_detalle_cuenta(repo, cuenta_id)
+}
+
+pub fn ejecutar_corregir_movimiento<R: RepositorioEventos + Reloj + GeneradorId>(
+    repo: &mut R,
+    cuenta_id: &str,
+    movimiento_id: &str,
+    monto_correcto_str: &str,
+    dispositivo_id: &str,
+) -> Result<DetalleCuenta, ErrorDominio> {
+    let reloj = RelojFijo(repo.ahora());
+    let ids = IdsFijos::desde_iter([repo.nuevo_id(), repo.nuevo_id()]);
+    ejecutar_corregir_movimiento_con_puertos(
+        repo,
+        cuenta_id,
+        movimiento_id,
+        monto_correcto_str,
+        dispositivo_id,
+        &reloj,
+        &ids,
+    )
 }
 
 pub fn consultar_eventos_servidor_aplicados<R: RepositorioEventos>(
@@ -1454,13 +1550,15 @@ fn calcular_saldos_en_fecha(
 }
 
 // Obtiene las cuentas y subtotales proyectados hasta una fecha de consulta
-pub fn ejecutar_listar_cuentas_en_fecha<R: RepositorioEventos>(
+// Obtiene las cuentas y subtotales proyectados hasta una fecha de consulta
+pub fn ejecutar_listar_cuentas_en_fecha_con_puertos<R: RepositorioEventos>(
     repo: &R,
     fecha_consulta: NaiveDate,
+    reloj: &impl Reloj,
 ) -> Result<ResumenCuentas, ErrorDominio> {
     let fecha_consulta = validar_fecha_movimiento(
         &fecha_consulta.to_string(),
-        repo.ahora().with_timezone(&Local).date_naive(),
+        reloj.ahora().with_timezone(&Local).date_naive(),
     )?;
     // Lee los eventos del repositorio local para reconstruir el libro
     let eventos = match repo.obtener_eventos() {
@@ -1475,6 +1573,13 @@ pub fn ejecutar_listar_cuentas_en_fecha<R: RepositorioEventos>(
 
     let libro = proyectar_libro(&eventos)?;
     calcular_saldos_en_fecha(&libro, fecha_consulta)
+}
+
+pub fn ejecutar_listar_cuentas_en_fecha<R: RepositorioEventos + Reloj>(
+    repo: &R,
+    fecha_consulta: NaiveDate,
+) -> Result<ResumenCuentas, ErrorDominio> {
+    ejecutar_listar_cuentas_en_fecha_con_puertos(repo, fecha_consulta, repo)
 }
 
 /// Tasa original seleccionada y sentido de aplicación. Las tasas se reciben
@@ -1607,5 +1712,35 @@ mod pruebas_puertos {
         assert_eq!(cuenta.id(), "id-0");
         assert_eq!(repo.eventos[0].id, "id-1");
         assert_eq!(repo.eventos[0].momento_registro, repo.ahora());
+    }
+
+    #[derive(Default)]
+    struct RepoSoloEventos(Vec<EventoLibro>);
+    impl RepositorioEventos for RepoSoloEventos {
+        fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
+            self.0.push(evento.clone());
+            Ok(())
+        }
+        fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn crear_cuenta_acepta_repositorio_sin_reloj_ni_generador() {
+        let mut repo = RepoSoloEventos::default();
+        let reloj = RelojFijo(
+            DateTime::parse_from_rfc3339("2026-02-01T08:30:00Z")
+                .unwrap()
+                .with_timezone(&Utc),
+        );
+        let ids = IdsFijos::desde_iter(["cta-1".to_string(), "ev-1".to_string()]);
+        let cuenta = ejecutar_crear_cuenta_con_puertos(
+            &mut repo, "Efectivo", "efectivo", "USD", "25", "pc", &reloj, &ids,
+        )
+        .unwrap();
+        assert_eq!(cuenta.id(), "cta-1");
+        assert_eq!(repo.0[0].id, "ev-1");
+        assert_eq!(repo.0[0].momento_registro, reloj.ahora());
     }
 }

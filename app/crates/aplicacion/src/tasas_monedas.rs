@@ -7,17 +7,10 @@ use cuentas_claras_dominio::{
 // Reexporta la validación de monedas para exponer una API accesible
 pub use cuentas_claras_dominio::validar_moneda;
 
-use chrono::{Local, Utc};
+use chrono::Local;
 
-// Puerto que abstrae la obtención de la fecha y hora actual
-pub trait Reloj {
-    fn ahora(&self) -> chrono::DateTime<Utc>;
-}
-
-// Puerto que abstrae la generación de identificadores únicos de eventos
-pub trait GeneradorId {
-    fn nuevo_id(&self) -> String;
-}
+// Reexporta los puertos unificados del dominio (sin duplicar contratos)
+pub use cuentas_claras_dominio::{GeneradorId, Reloj};
 
 // Valida una moneda propia
 #[allow(clippy::too_many_arguments)] // Preserva el contrato e inyección de reloj e identificadores.
