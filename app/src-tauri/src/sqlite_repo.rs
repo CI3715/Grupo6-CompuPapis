@@ -385,8 +385,7 @@ impl RepositorioSqlite {
 
         // Revisamos el libro antes de guardar los eventos nuevos
         if libro.len() > cant {
-            crate::domain::validar_proyeccion_eventos(&libro)
-                .map_err(|e| e.mensaje)?;
+            crate::domain::validar_proyeccion_eventos(&libro).map_err(|e| e.mensaje)?;
         }
 
         for ev in &libro[cant..] {

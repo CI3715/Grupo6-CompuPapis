@@ -218,11 +218,7 @@ fn importar_eventos_repetidos_en_un_archivo() {
     eventos.push(ev.clone());
     eventos.push(distinto);
 
-    let texto = crate::respaldo::serializar_eventos_ndjson(
-        &eventos,
-        ev.momento_registro,
-    )
-    .unwrap();
+    let texto = crate::respaldo::serializar_eventos_ndjson(&eventos, ev.momento_registro).unwrap();
 
     let res = importar_bytes(&mut destino, texto.as_bytes(), None).unwrap();
 
@@ -261,21 +257,17 @@ fn importar_evento_invalido_al_final() {
     crear_cuenta_y_movimientos_base(&mut origen);
 
     let disp = destino.dispositivo_id().unwrap();
-    let cuenta = ejecutar_crear_cuenta(
-        &mut destino, "Local", "efectivo", "USD", "50.00", &disp,
-    )
-    .unwrap();
+    let cuenta =
+        ejecutar_crear_cuenta(&mut destino, "Local", "efectivo", "USD", "50.00", &disp).unwrap();
 
     let antes = destino.obtener_eventos().unwrap();
 
     let (archivo, _, _) =
-        exportar_bytes(&origen, false, None, None, ParametrosKdf::para_pruebas())
-            .unwrap();
+        exportar_bytes(&origen, false, None, None, ParametrosKdf::para_pruebas()).unwrap();
 
     let texto = String::from_utf8(archivo.clone()).unwrap();
     let mut lineas: Vec<&str> = texto.lines().collect();
-    let ultimo: serde_json::Value =
-        serde_json::from_str(lineas.pop().unwrap()).unwrap();
+    let ultimo: serde_json::Value = serde_json::from_str(lineas.pop().unwrap()).unwrap();
 
     let cambios = [
         ("id", "id-invalido"),
@@ -296,8 +288,7 @@ fn importar_evento_invalido_al_final() {
 
     // Hacemos que el movimiento pertenezca a una cuenta que no existe
     let mut dato = ultimo;
-    dato["datos"]["cuenta_id"] =
-        serde_json::json!("00000000-0000-4000-8000-000000000001");
+    dato["datos"]["cuenta_id"] = serde_json::json!("00000000-0000-4000-8000-000000000001");
 
     let texto = format!("{}\n{}\n", lineas.join("\n"), dato);
 

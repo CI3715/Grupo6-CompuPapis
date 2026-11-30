@@ -1,6 +1,6 @@
 # Verificación automatizada de la Entrega 8
 
-La ejecución de `cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8 -- --test-threads=1` completó 24 pruebas con éxito, sin fallos ni pruebas ignoradas. Usa bases SQLite y destinos temporales, sin modificar el libro personal.
+Corrimos las 107 pruebas de Rust del cliente, incluyendo las 28 de la Entrega 8 y todas pasaron sin errores.
 
 Los escenarios comprobados incluyen:
 

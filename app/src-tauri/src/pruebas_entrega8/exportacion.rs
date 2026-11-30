@@ -78,8 +78,14 @@ fn exportar_archivo_claro() {
 
     assert_eq!(encabezado["formato"], "cuentas-claras-libro");
     assert_eq!(encabezado["version"], 1);
-    assert_eq!(encabezado["cantidad_eventos"].as_u64().unwrap(), antes.len() as u64);
-    assert_eq!(encabezado["fecha_exportacion"].as_str().unwrap(), res.fecha_exportacion.as_str());
+    assert_eq!(
+        encabezado["cantidad_eventos"].as_u64().unwrap(),
+        antes.len() as u64
+    );
+    assert_eq!(
+        encabezado["fecha_exportacion"].as_str().unwrap(),
+        res.fecha_exportacion.as_str()
+    );
     assert!(chrono::DateTime::parse_from_rfc3339(&res.fecha_exportacion).is_ok());
     assert_eq!(lineas.len(), antes.len() + 1);
 
@@ -92,11 +98,20 @@ fn exportar_archivo_claro() {
 
     // Vemos si se guardaron todos los datos
     for ev in &antes {
-        let dato = eventos.iter().find(|e| e["id"].as_str() == Some(ev.id.as_str())).unwrap();
+        let dato = eventos
+            .iter()
+            .find(|e| e["id"].as_str() == Some(ev.id.as_str()))
+            .unwrap();
 
         assert_eq!(dato["tipo"].as_str().unwrap(), ev.tipo.as_str());
-        assert_eq!(dato["dispositivo_origen"].as_str().unwrap(), ev.dispositivo_origen.as_str());
-        assert_eq!(dato["momento_registro"].as_str().unwrap(), ev.momento_registro.to_rfc3339());
+        assert_eq!(
+            dato["dispositivo_origen"].as_str().unwrap(),
+            ev.dispositivo_origen.as_str()
+        );
+        assert_eq!(
+            dato["momento_registro"].as_str().unwrap(),
+            ev.momento_registro.to_rfc3339()
+        );
 
         let datos: serde_json::Value = serde_json::from_str(&ev.datos_json).unwrap();
         assert_eq!(dato["datos"], datos);
@@ -361,8 +376,7 @@ fn exportar_importar_moneda_propia() {
     let detalle = ejecutar_obtener_detalle_cuenta(&destino, cid).unwrap();
     assert_eq!(detalle.saldo_actual, "1.11111110");
 
-    // Cerramos y volvemos a abrir el libro
-    drop(destino);
+    // Volvemos a abrir el libro
     let destino = bd_en(dir.path(), "destino");
 
     let original = ejecutar_obtener_detalle_cuenta(&repo, cid).unwrap();
@@ -385,8 +399,7 @@ fn exportar_importar_moneda_propia() {
     assert_eq!(ejecutar_obtener_moneda_base(&destino).unwrap(), "BTC");
 
     // Revisamos el saldo con la herramienta externa
-    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tools/reconstruir_saldos.mjs");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/reconstruir_saldos.mjs");
 
     let salida = Command::new("node")
         .arg(script)
@@ -398,10 +411,12 @@ fn exportar_importar_moneda_propia() {
 
     let datos: serde_json::Value = serde_json::from_slice(&salida.stdout).unwrap();
 
-    assert_eq!(datos["cantidadEventos"].as_u64().unwrap(), antes.len() as u64);
+    assert_eq!(
+        datos["cantidadEventos"].as_u64().unwrap(),
+        antes.len() as u64
+    );
     assert_eq!(datos["monedaBase"], "BTC");
     assert_eq!(datos["tasasVigentes"], 1);
     assert_eq!(datos["cuentas"][0]["moneda"], "BTC");
     assert_eq!(datos["cuentas"][0]["saldo"], "1.11111110");
-
 }

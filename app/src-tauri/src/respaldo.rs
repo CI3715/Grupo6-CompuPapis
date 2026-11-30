@@ -129,7 +129,6 @@ pub fn validar_frase_minima(frase: &str) -> Result<(), ErrorDominio> {
     Ok(())
 }
 
-
 pub fn serializar_eventos_ndjson(
     eventos: &[EventoLibro],
     fecha_exportacion: DateTime<Utc>,
@@ -155,7 +154,10 @@ pub fn serializar_eventos_ndjson(
             .map_err(|_| ErrorDominio::nuevo("exportacion", "Datos del evento inválidos."))?;
 
         if !datos.is_object() {
-            return Err(ErrorDominio::nuevo("exportacion", "Datos del evento inválidos."));
+            return Err(ErrorDominio::nuevo(
+                "exportacion",
+                "Datos del evento inválidos.",
+            ));
         }
 
         let dato = serde_json::json!({
@@ -212,7 +214,10 @@ pub fn parsear_eventos_ndjson(
         .map_err(|_| ErrorDominio::nuevo("archivo", "Fecha de exportación inválida."))?;
 
     if fecha.offset().local_minus_utc() != 0 {
-        return Err(ErrorDominio::nuevo("archivo", "La fecha debe estar en UTC."));
+        return Err(ErrorDominio::nuevo(
+            "archivo",
+            "La fecha debe estar en UTC.",
+        ));
     }
 
     // No usamos la cantidad del encabezado para reservar memoria
@@ -220,16 +225,15 @@ pub fn parsear_eventos_ndjson(
 
     // Revisamos cada evento
     for (i, linea) in lineas.enumerate() {
-        let error = |msg: &str| {
-            ErrorDominio::nuevo("archivo", &format!("Línea {}: {}", i + 2, msg))
-        };
+        let error =
+            |msg: &str| ErrorDominio::nuevo("archivo", &format!("Línea {}: {}", i + 2, msg));
 
         if eventos.len() == encabezado.cantidad_eventos {
             return Err(error("Sobran eventos."));
         }
 
-        let dato: EventoArchivo = serde_json::from_str(linea)
-            .map_err(|_| error("No se pudo leer el evento."))?;
+        let dato: EventoArchivo =
+            serde_json::from_str(linea).map_err(|_| error("No se pudo leer el evento."))?;
 
         if uuid::Uuid::parse_str(&dato.id).is_err() {
             return Err(error("Id inválido."));
@@ -265,7 +269,8 @@ pub fn parsear_eventos_ndjson(
     if eventos.len() != encabezado.cantidad_eventos {
         let msg = format!(
             "Se esperaban {} eventos y hay {}.",
-            encabezado.cantidad_eventos, eventos.len()
+            encabezado.cantidad_eventos,
+            eventos.len()
         );
         return Err(ErrorDominio::nuevo("archivo", &msg));
     }
