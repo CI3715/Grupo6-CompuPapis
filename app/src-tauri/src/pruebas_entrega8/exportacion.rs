@@ -1,5 +1,8 @@
 use super::*;
-use crate::respaldo::exportar_a_archivo;
+use crate::respaldo::{
+    ADVERTENCIA_EXPORTACION_CIFRADA, ADVERTENCIA_EXPORTACION_SIN_CIFRAR, exportar_a_archivo,
+    exportar_bytes_con_advertencia,
+};
 
 #[test]
 fn exportar_libro_vacio() {
@@ -276,4 +279,95 @@ fn exportar_importar_moneda_propia() {
     // Chequeamos que el saldo siga siendo el correcto
     let detalle = ejecutar_obtener_detalle_cuenta(&destino, cid).unwrap();
     assert_eq!(detalle.saldo_actual, "1.11111110");
+}
+
+#[test]
+fn exportar_devuelve_advertencia_en_modo_sin_cifrar_y_cifrado() {
+    let dir = DirTemp::nuevo("advertencias_exportacion");
+    let mut repo = bd_en(dir.path(), "libro");
+    crear_cuenta_y_movimientos_base(&mut repo);
+
+    // Verifica advertencia en exportación sin cifrar hacia archivo y en el JSON devuelto.
+    let ruta_clara = dir.path().join("respaldo.ndjson");
+    let resumen_claro = exportar_a_archivo(&repo, &ruta_clara, false, None, None).unwrap();
+    assert!(!resumen_claro.cifrado);
+    assert_eq!(
+        resumen_claro.advertencia,
+        ADVERTENCIA_EXPORTACION_SIN_CIFRAR
+    );
+    let json_claro = serde_json::to_value(&resumen_claro).unwrap();
+    assert_eq!(
+        json_claro["advertencia"],
+        ADVERTENCIA_EXPORTACION_SIN_CIFRAR
+    );
+
+    // Verifica advertencia en exportación cifrada hacia archivo y en el JSON devuelto.
+    let ruta_cifrada = dir.path().join("respaldo.ccbackup");
+    let resumen_cifrado = exportar_a_archivo(
+        &repo,
+        &ruta_cifrada,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+    )
+    .unwrap();
+    assert!(resumen_cifrado.cifrado);
+    assert_eq!(resumen_cifrado.advertencia, ADVERTENCIA_EXPORTACION_CIFRADA);
+    let json_cifrado = serde_json::to_value(&resumen_cifrado).unwrap();
+    assert_eq!(json_cifrado["advertencia"], ADVERTENCIA_EXPORTACION_CIFRADA);
+
+    // Verifica la función auxiliar en memoria en ambos modos.
+    let bytes_claros =
+        exportar_bytes_con_advertencia(&repo, false, None, None, ParametrosKdf::para_pruebas())
+            .unwrap();
+    assert_eq!(bytes_claros.advertencia, ADVERTENCIA_EXPORTACION_SIN_CIFRAR);
+
+    let bytes_cifrados = exportar_bytes_con_advertencia(
+        &repo,
+        true,
+        Some(FRASE_PRUEBA),
+        Some(FRASE_PRUEBA),
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    assert_eq!(bytes_cifrados.advertencia, ADVERTENCIA_EXPORTACION_CIFRADA);
+}
+
+#[test]
+fn exportacion_sin_cifrar_no_incluye_secretos_ni_tokens() {
+    let dir = DirTemp::nuevo("sin_secretos_claro");
+    let mut repo = bd_en(dir.path(), "libro");
+    crear_cuenta_y_movimientos_base(&mut repo);
+
+    // Simula credenciales en el almacén de secretos y archivo de sesión.
+    let token_git = "ghp_token_git_simulado_987654321";
+    let token_sesion = "jwt_sesion_simulado_abcdef123456";
+    let almacen = AlmacenSecretosMemoria::default();
+    let config = ConfigSyncPersonal {
+        tipo: TipoDestinoSync::Git,
+        destino: "https://github.com/ejemplo/respaldo.git".to_string(),
+        rama: Some("main".to_string()),
+        usuario_git: Some("usuario-prueba".to_string()),
+    };
+    guardar_configuracion_sync(
+        &repo,
+        &almacen,
+        &config,
+        Some(FRASE_PRUEBA),
+        Some(token_git),
+    )
+    .unwrap();
+    std::fs::write(dir.path().join(".sesion_token"), token_sesion).unwrap();
+
+    // Exporta sin cifrar y confirma que ningún secreto aparece en el NDJSON.
+    let ruta = dir.path().join("respaldo.ndjson");
+    exportar_a_archivo(&repo, &ruta, false, None, None).unwrap();
+
+    let texto = std::fs::read_to_string(&ruta).unwrap();
+    assert!(!texto.contains(token_git));
+    assert!(!texto.contains(token_sesion));
+    assert!(!texto.contains(FRASE_PRUEBA));
+
+    let (_encabezado, eventos) = parsear_eventos_ndjson(&texto).unwrap();
+    assert_eq!(eventos.len(), 3);
 }
