@@ -979,6 +979,12 @@ impl crate::domain::GeneradorIdDominio for RepositorioSqlite {
     }
 }
 
+impl cuentas_claras_aplicacion::respaldo::RepositorioFusion for RepositorioSqlite {
+    fn fusionar_eventos(&mut self, entrantes: &[EventoLibro]) -> Result<ResultadoFusion, String> {
+        RepositorioSqlite::fusionar_eventos(self, entrantes)
+    }
+}
+
 impl RepositorioEventos for RepositorioSqlite {
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
         let mut conn = self.abrir()?;
