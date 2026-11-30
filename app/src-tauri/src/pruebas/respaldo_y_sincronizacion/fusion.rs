@@ -663,3 +663,302 @@ fn fusionar_eventos_oculta_errores_internos_de_sqlite() {
     assert!(!en_minusculas.contains("abort"));
     assert!(destino.obtener_eventos().unwrap().is_empty());
 }
+
+// ---------------------------------------------------------
+// Gastos de grupo elegidos en cuentas distintas (conflicto Entrega 8)
+// ---------------------------------------------------------
+
+/// Huella ordenada de todos los eventos: id, tipo, momento, origen y datos.
+fn huella_eventos(repo: &RepositorioSqlite) -> Vec<String> {
+    let mut huella: Vec<String> = repo
+        .obtener_eventos()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            format!(
+                "{}|{}|{}|{}|{}",
+                e.id,
+                e.tipo,
+                e.momento_registro.to_rfc3339(),
+                e.dispositivo_origen,
+                e.datos_json
+            )
+        })
+        .collect();
+    huella.sort();
+    huella
+}
+
+/// Saldo y cantidad de movimientos de las dos cuentas.
+fn saldos_y_conteos(
+    repo: &RepositorioSqlite,
+    c1: &str,
+    c2: &str,
+) -> (String, usize, String, usize) {
+    let d1 = ejecutar_obtener_detalle_cuenta(repo, c1).unwrap();
+    let d2 = ejecutar_obtener_detalle_cuenta(repo, c2).unwrap();
+    (
+        d1.saldo_actual,
+        d1.movimientos.len(),
+        d2.saldo_actual,
+        d2.movimientos.len(),
+    )
+}
+
+/// Dos dispositivos con las mismas cuentas (Efectivo y Banco). Cada uno elige una
+/// cuenta distinta para el grupo y ambos descargan la misma parte del servidor
+/// antes de sincronizar entre ellos.
+fn escenario_cuentas_distintas(
+    dir: &Path,
+) -> (RepositorioSqlite, RepositorioSqlite, String, String, EventoCambioRecibido) {
+    let mut a = bd_en(dir, "a");
+    let mut b = bd_en(dir, "b");
+    let disp = a.dispositivo_id().unwrap();
+    let c1 = ejecutar_crear_cuenta(&mut a, "Efectivo", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    let c2 = ejecutar_crear_cuenta(&mut a, "Banco", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    let inicial = a.obtener_eventos().unwrap();
+    b.fusionar_eventos(&inicial).unwrap();
+
+    let grupo = Uuid::new_v4().to_string();
+    a.elegir_cuenta_grupo(&grupo, &c1).unwrap();
+    b.elegir_cuenta_grupo(&grupo, &c2).unwrap();
+
+    let cambio = EventoCambioRecibido {
+        id: Uuid::new_v4().to_string(),
+        cursor: 1,
+        tipo: "gasto_grupo".into(),
+        grupo_id: grupo,
+        grupo_nombre: "Viaje".into(),
+        gasto_id: Uuid::new_v4().to_string(),
+        concepto: "Hotel".into(),
+        fecha: "2026-11-20".into(),
+        moneda: "USD".into(),
+        monto_parte: "33.33".into(),
+        incluye_centimos_redondeo: false,
+    };
+    assert_eq!(a.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap(), 1);
+    assert_eq!(b.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap(), 1);
+    (a, b, c1, c2, cambio)
+}
+
+/// Sincroniza primero -> segundo y luego segundo -> primero.
+/// Devuelve (nuevos, rechazados) de cada paso.
+fn intercambiar(
+    primero: &mut RepositorioSqlite,
+    segundo: &mut RepositorioSqlite,
+) -> [(usize, usize); 2] {
+    let r1 = segundo
+        .fusionar_eventos(&primero.obtener_eventos().unwrap())
+        .unwrap();
+    let r2 = primero
+        .fusionar_eventos(&segundo.obtener_eventos().unwrap())
+        .unwrap();
+    [
+        (r1.nuevos, r1.rechazados.len()),
+        (r2.nuevos, r2.rechazados.len()),
+    ]
+}
+
+fn comprobar_convergencia(a: &RepositorioSqlite, b: &RepositorioSqlite, c1: &str, c2: &str) {
+    assert_eq!(
+        huella_eventos(a),
+        huella_eventos(b),
+        "ambos libros deben tener exactamente los mismos eventos"
+    );
+    let (a1, am1, a2, am2) = saldos_y_conteos(a, c1, c2);
+    let (b1, bm1, b2, bm2) = saldos_y_conteos(b, c1, c2);
+    assert_eq!(a1, b1, "saldo de la primera cuenta distinto entre dispositivos");
+    assert_eq!(a2, b2, "saldo de la segunda cuenta distinto entre dispositivos");
+    assert_eq!((am1, am2), (bm1, bm2));
+    assert_eq!(am1 + am2, 1, "el gasto debe aplicarse una sola vez");
+    let mut saldos = vec![a1, a2];
+    saldos.sort();
+    assert_eq!(saldos, vec!["166.67".to_string(), "200.00".to_string()]);
+}
+
+fn ejecutar_convergencia_cuentas_distintas(a_primero: bool) {
+    let dir = DirTemp::nuevo("grupo_convergencia");
+    let (mut a, mut b, c1, c2, cambio) = escenario_cuentas_distintas(dir.path());
+
+    let pasos = if a_primero {
+        intercambiar(&mut a, &mut b)
+    } else {
+        intercambiar(&mut b, &mut a)
+    };
+    assert_eq!(pasos[0].1, 0, "el primer paso no debe rechazar eventos");
+    assert_eq!(pasos[1].1, 0, "el segundo paso no debe rechazar eventos");
+    comprobar_convergencia(&a, &b, &c1, &c2);
+
+    // Repetir la sincronización y volver a descargar la parte: no cambia nada.
+    let antes = huella_eventos(&a);
+    let repeticion = if a_primero {
+        intercambiar(&mut a, &mut b)
+    } else {
+        intercambiar(&mut b, &mut a)
+    };
+    assert_eq!(repeticion, [(0, 0), (0, 0)]);
+    assert_eq!(a.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap(), 0);
+    assert_eq!(b.aplicar_lote_cambios(1, vec![cambio]).unwrap(), 0);
+    assert_eq!(huella_eventos(&a), antes);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+}
+
+#[test]
+fn gasto_de_grupo_en_cuentas_distintas_converge_sincronizando_a_luego_b() {
+    ejecutar_convergencia_cuentas_distintas(true);
+}
+
+#[test]
+fn gasto_de_grupo_en_cuentas_distintas_converge_sincronizando_b_luego_a() {
+    ejecutar_convergencia_cuentas_distintas(false);
+}
+
+// ---------------------------------------------------------
+// Conflicto heredado: mismo id, cuentas distintas (formato anterior)
+// ---------------------------------------------------------
+
+/// Construye el evento tal como lo generaba la versión anterior: el id del evento y
+/// el movimiento se derivan solo del id del servidor, sin la cuenta.
+fn evento_gasto_grupo_formato_anterior(
+    repo: &RepositorioSqlite,
+    cuenta_id: &str,
+    evento_servidor_id: &str,
+    grupo_id: &str,
+) -> crate::domain::EventoLibro {
+    let momento_cuenta = repo
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.tipo == "CuentaCreada" && e.datos_json.contains(cuenta_id))
+        .unwrap()
+        .momento_registro;
+    let datos = crate::domain::DatosGastoDeGrupoAplicado {
+        movimiento_id: crate::domain::id_derivado_evento_servidor(
+            "cuentas-claras:gasto-grupo-mov",
+            evento_servidor_id,
+        ),
+        cuenta_id: cuenta_id.to_string(),
+        evento_servidor_id: evento_servidor_id.to_string(),
+        grupo_id: grupo_id.to_string(),
+        gasto_id: "gasto-heredado".to_string(),
+        concepto: "Viaje · Hotel".to_string(),
+        fecha: "2026-11-20".to_string(),
+        monto: crate::domain::Monto::nuevo("33.33".parse::<rust_decimal::Decimal>().unwrap(), "USD")
+            .unwrap(),
+        incluye_centimos_redondeo: false,
+    };
+    crate::domain::EventoLibro {
+        id: crate::domain::id_derivado_evento_servidor(
+            "cuentas-claras:gasto-grupo-ev",
+            evento_servidor_id,
+        ),
+        tipo: "GastoDeGrupoAplicado".into(),
+        momento_registro: momento_cuenta + chrono::Duration::milliseconds(1),
+        dispositivo_origen: "servidor".into(),
+        datos_json: serde_json::to_string(&datos).unwrap(),
+    }
+}
+
+/// Dos libros que ya tienen el conflicto: mismo id de evento, una variante apunta a
+/// Efectivo (libro A) y la otra a Banco (libro B).
+fn escenario_conflicto_heredado(
+    dir: &Path,
+) -> (RepositorioSqlite, RepositorioSqlite, String, String, String) {
+    let mut a = bd_en(dir, "a");
+    let mut b = bd_en(dir, "b");
+    let disp = a.dispositivo_id().unwrap();
+    let c1 = ejecutar_crear_cuenta(&mut a, "Efectivo", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    let c2 = ejecutar_crear_cuenta(&mut a, "Banco", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
+
+    let servidor_id = Uuid::new_v4().to_string();
+    let grupo = Uuid::new_v4().to_string();
+    let ev_a = evento_gasto_grupo_formato_anterior(&a, &c1, &servidor_id, &grupo);
+    let ev_b = evento_gasto_grupo_formato_anterior(&b, &c2, &servidor_id, &grupo);
+    assert_eq!(ev_a.id, ev_b.id, "el conflicto heredado comparte id de evento");
+    assert_ne!(ev_a.datos_json, ev_b.datos_json);
+    assert_eq!(a.fusionar_eventos(&[ev_a]).unwrap().nuevos, 1);
+    assert_eq!(b.fusionar_eventos(&[ev_b]).unwrap().nuevos, 1);
+    (a, b, c1, c2, servidor_id)
+}
+
+#[test]
+fn conflicto_heredado_se_informa_en_ambos_sentidos_y_no_modifica_los_libros() {
+    let dir = DirTemp::nuevo("conflicto_heredado");
+    let (mut a, mut b, c1, c2, _) = escenario_conflicto_heredado(dir.path());
+    let eventos_a = a.obtener_eventos().unwrap();
+    let eventos_b = b.obtener_eventos().unwrap();
+    let saldos_a = saldos_y_conteos(&a, &c1, &c2);
+    let saldos_b = saldos_y_conteos(&b, &c1, &c2);
+
+    // Se informa en cada sentido y se repite igual al volver a sincronizar.
+    for _ in 0..2 {
+        let r_a = a.fusionar_eventos(&eventos_b).unwrap();
+        let r_b = b.fusionar_eventos(&eventos_a).unwrap();
+        assert_eq!((r_a.nuevos, r_a.rechazados.len()), (0, 1));
+        assert_eq!((r_b.nuevos, r_b.rechazados.len()), (0, 1));
+    }
+
+    // Ningún evento existente se reemplaza, se borra ni se modifica.
+    assert_eq!(a.obtener_eventos().unwrap(), eventos_a);
+    assert_eq!(b.obtener_eventos().unwrap(), eventos_b);
+    assert_eq!(saldos_y_conteos(&a, &c1, &c2), saldos_a);
+    assert_eq!(saldos_y_conteos(&b, &c1, &c2), saldos_b);
+}
+
+#[test]
+fn fusion_interrumpida_con_conflicto_heredado_no_deja_cambios_parciales() {
+    let dir = DirTemp::nuevo("conflicto_interrumpido");
+    let (mut a, mut b, _c1, _c2, _) = escenario_conflicto_heredado(dir.path());
+    let disp = a.dispositivo_id().unwrap();
+    ejecutar_crear_cuenta(&mut a, "Extra 1", "efectivo", "USD", "10.00", &disp).unwrap();
+    ejecutar_crear_cuenta(&mut a, "Extra 2", "efectivo", "USD", "20.00", &disp).unwrap();
+    let eventos_a = a.obtener_eventos().unwrap();
+    let antes_b = b.obtener_eventos().unwrap();
+
+    // Falla al insertar el segundo evento nuevo (B ya tiene 2 cuentas y recibe 2 más).
+    let conn = rusqlite::Connection::open(dir.path().join("b.sqlite")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fallo_fusion BEFORE INSERT ON eventos_libro \
+         WHEN (SELECT count(*) FROM eventos_libro WHERE tipo = 'CuentaCreada') = 3 \
+         BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END;",
+    )
+    .unwrap();
+    assert!(b.fusionar_eventos(&eventos_a).is_err());
+    assert_eq!(
+        b.obtener_eventos().unwrap(),
+        antes_b,
+        "una fusión interrumpida no puede dejar eventos a medias"
+    );
+
+    // Al reintentar sin el fallo se completa y el conflicto se sigue informando.
+    conn.execute_batch("DROP TRIGGER fallo_fusion;").unwrap();
+    let r = b.fusionar_eventos(&eventos_a).unwrap();
+    assert_eq!(r.nuevos, 2);
+    assert_eq!(r.rechazados.len(), 1);
+    let propio_antes = antes_b
+        .iter()
+        .find(|e| e.tipo == "GastoDeGrupoAplicado")
+        .unwrap();
+    let propio_despues = b
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.tipo == "GastoDeGrupoAplicado")
+        .unwrap();
+    assert_eq!(&propio_despues, propio_antes, "el evento propio no se toca");
+    let r2 = b.fusionar_eventos(&eventos_a).unwrap();
+    assert_eq!((r2.nuevos, r2.rechazados.len()), (0, 1));
+}
