@@ -473,7 +473,7 @@ cargo test --manifest-path server/Cargo.toml
 
 ## Entrega 8: cifrado y respaldos
 
-La suite automatizada de la Entrega 8 está ubicada en [`app/src-tauri/src/pruebas_entrega8/`](../../app/src-tauri/src/pruebas_entrega8/) (submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs`, registrados desde [`app/src-tauri/src/pruebas_entrega8.rs`](../../app/src-tauri/src/pruebas_entrega8.rs)) y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
+La suite automatizada de la Entrega 8 vive en [`app/src-tauri/src/pruebas_entrega8/`](../../app/src-tauri/src/pruebas_entrega8/) (y **no** en `app/src-tauri/tests/`), organizada en los submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs` registrados desde [`app/src-tauri/src/pruebas_entrega8.rs`](../../app/src-tauri/src/pruebas_entrega8.rs), y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
 
 El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs) define el puerto `CifradorRespaldo`, el encabezado binario en claro `EncabezadoCifrado` (77 bytes en big-endian), los errores tipados `ErrorCifrado`, las advertencias de exportación (`ADVERTENCIA_EXPORTACION_CIFRADA`, `ADVERTENCIA_EXPORTACION_SIN_CIFRAR`, `ResumenExportacion`, `ExportacionBytes`) y dos adaptadores públicos:
 
@@ -491,6 +491,8 @@ El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs
 | `exportar_importar_moneda_propia` | Exporta e importa un libro con moneda propia de 8 decimales, tasas y correcciones preservando el saldo exacto. |
 | `exportar_devuelve_advertencia_en_modo_sin_cifrar_y_cifrado` | Verifica la advertencia devuelta por `exportar_a_archivo` (incluyendo su serialización JSON como `ResumenExportacion`) y `exportar_bytes_con_advertencia` en ambos modos. |
 | `exportacion_sin_cifrar_no_incluye_secretos_ni_tokens` | Comprueba ausencia de tokens Git simulados, tokens de sesión y frases de paso en la exportación sin cifrar (**RF-INT-05**). |
+| `comandos_tauri_validan_ruta_vacia_y_sugieren_extension` | Comprueba rutas sugeridas (`.ccbackup` y `.ndjson`) y rechazo de rutas vacías o inexistentes en los comandos envoltorio Tauri sin trazas (**RNF-18**). |
+| `comandos_tauri_exportan_verifican_e_importan_sin_servidor` | Ejecuta el flujo completo sin servidor en modo claro y cifrado mediante `exportar_copia_seguridad`, `verificar_archivo_cifrado` e `importar_copia_seguridad`. |
 
 ### Pruebas de contrato compartidas y privacidad (RF-INT-06)
 
@@ -521,6 +523,21 @@ Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../..
 | `exportacion_cifrada_no_incluye_secretos_ni_frase` | Comprueba explícitamente que la exportación cifrada no contiene tokens Git simulados, tokens de sesión ni la frase de paso (**RF-INT-05**). |
 | `encabezado_cifrado_expone_solo_metadatos_criptograficos` | Inspecciona directamente `FORMATO_CIFRADO` y `EncabezadoCifrado` (`version`, `algoritmo_kdf`, `algoritmo_cifrado`, `parametros_kdf`, `sal`, `nonce`) y verifica que no exponen datos del libro (**RF-INT-06**). |
 | `exportacion_cifrada_no_muta_el_libro` | Verifica explícitamente que `repo.obtener_eventos()` permanece idéntico antes y después de exportar cifrado con `exportar_bytes` y `exportar_a_archivo` (**RF-INT-01**). |
+| `importacion_doble_respaldo_cifrado_es_idempotente` | Importa dos veces el mismo respaldo cifrado mediante `importar_bytes` y comprueba `nuevos == 0`, `ya_existian == 3`, cero duplicados y saldo exacto (**ESC-04**). |
+
+### Pruebas de fusión, idempotencia y conflictos (`pruebas_entrega8/fusion.rs`)
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `gastos_grupo_en_distintas_cuentas` | Comprueba la convergencia de gastos de grupo aplicados en cuentas distintas entre dispositivos y el rechazo ante conflicto de cuenta destino. |
+| `importacion_revierte_todo_si_sqlite_falla_a_mitad_del_lote` | Verifica la atomicidad transaccional de `importar_bytes` haciendo rollback completo si SQLite falla a mitad del lote. |
+| `importar_restaura_tasas_y_saldos_en_instalacion_nueva` | Restaura cuentas, movimientos y tasas de cambio en una instalación nueva y confirma idempotencia al reimportar. |
+| `importaciones_concurrentes_del_mismo_archivo_no_duplican` | Lanza dos importaciones simultáneas del mismo respaldo sobre la misma base y verifica ausencia de duplicados y saldo exacto. |
+| `fusion_idempotente_archivo_antiguo_no_borra_y_conflicto_se_rechaza` | Verifica que importar un archivo antiguo conserva eventos locales posteriores (**INV-14**) y que `fusionar_eventos` rechaza conflictos con `motivo`. |
+| `fusion_en_distinto_orden` | Fusiona eventos en órdenes inversos y comprueba convergencia determinista de saldos y patrimonio (**INV-13**). |
+| `gastos_de_grupo_descargados_en_dos_dispositivos_convergen_una_sola_vez` | Comprueba que la descarga independiente del mismo gasto de grupo en dos dispositivos converge sin duplicación al fusionar. |
+| `importar_archivo_con_conflicto_rechaza_con_motivo_sin_perder_locales` | Pasa un evento conflictivo junto a uno válido por `importar_bytes`, verificando `rechazados` (`evento_id`, `motivo`), preservación local y aplicación del evento válido. |
+| `fusionar_eventos_oculta_errores_internos_de_sqlite` | Simula un aborto de SQLite durante `fusionar_eventos` y verifica que no se expongan detalles internos de SQLite ni `rusqlite`. |
 
 ### Casos automatizados de validación de frase de paso (`respaldo.rs`)
 
@@ -539,5 +556,6 @@ Ejecutar las pruebas de cifrado y respaldos desde la raíz del repositorio:
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::exportacion
 cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::respaldo
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::fusion
 cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
 ```
