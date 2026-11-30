@@ -1,11 +1,10 @@
 use crate::domain::{
-    EventoLibro, EventoRechazado, RepositorioEventos, ResultadoFusion, eventos_equivalentes,
-    id_derivado_evento_servidor, validar_proyeccion_eventos,
+    EventoLibro, RepositorioEventos, ResultadoFusion, id_derivado_evento_servidor,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -346,10 +345,6 @@ impl RepositorioSqlite {
         Ok(())
     }
 
-    /// Fusiona un conjunto de eventos entrantes en el libro local en una sola transacción (Sección 2.1, INV-13, INV-14).
-    /// - Los eventos que ya existen con contenido idéntico se cuentan en `ya_existian`.
-    /// - Los eventos con mismo id y contenido distinto se reportan en `rechazados` y no alteran el libro.
-    /// - El resto se valida y aplica atómicamente en una única transacción.
     pub fn fusionar_eventos(
         &mut self,
         entrantes: &[EventoLibro],
@@ -357,107 +352,64 @@ impl RepositorioSqlite {
         let mut conn = self.abrir()?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        let existentes = leer_eventos(&tx)?;
-        let mut mapa_actual: HashMap<String, EventoLibro> = existentes
-            .iter()
-            .cloned()
-            .map(|e| (e.id.clone(), e))
-            .collect();
+            .map_err(|_| "No se pudo iniciar la importación.".to_string())?;
 
-        let mut ya_existian = 0usize;
-        let mut rechazados: Vec<EventoRechazado> = Vec::new();
-        let mut candidatos_nuevos: Vec<EventoLibro> = Vec::new();
+        let mut libro = leer_eventos(&tx)?;
+        let cant = libro.len();
+        let mut pos = std::collections::HashMap::new();
+        let mut res = ResultadoFusion::default();
 
+        // Guardamos la posición de cada evento
+        for (i, ev) in libro.iter().enumerate() {
+            pos.insert(ev.id.clone(), i);
+        }
+
+        // Revisamos los eventos que llegaron
         for ev in entrantes {
-            if let Some(prev) = mapa_actual.get(&ev.id) {
-                if eventos_equivalentes(prev, ev) {
-                    ya_existian += 1;
+            if let Some(&i) = pos.get(&ev.id) {
+                if crate::domain::eventos_equivalentes(&libro[i], ev) {
+                    res.ya_existian += 1;
                 } else {
-                    rechazados.push(EventoRechazado {
+                    res.rechazados.push(crate::domain::EventoRechazado {
                         evento_id: ev.id.clone(),
-                        motivo: "El identificador ya existe en el libro con un contenido distinto."
-                            .to_string(),
+                        motivo: "Ya existe un evento con ese id y otros datos.".to_string(),
                     });
                 }
-            } else {
-                mapa_actual.insert(ev.id.clone(), ev.clone());
-                candidatos_nuevos.push(ev.clone());
+
+                continue;
             }
+
+            pos.insert(ev.id.clone(), libro.len());
+            libro.push(ev.clone());
         }
 
-        if candidatos_nuevos.is_empty() {
-            return Ok(ResultadoFusion {
-                nuevos: 0,
-                ya_existian,
-                rechazados,
-            });
+        // Revisamos el libro antes de guardar los eventos nuevos
+        if libro.len() > cant {
+            crate::domain::validar_proyeccion_eventos(&libro).map_err(|e| e.mensaje)?;
         }
 
-        // Validar proyección completa antes de escribir nada en SQLite.
-        let mut conjunto_prueba = existentes.clone();
-        conjunto_prueba.extend(candidatos_nuevos.iter().cloned());
-        if validar_proyeccion_eventos(&conjunto_prueba).is_err() {
-            // Si algún evento candidato rompe las invariantes del libro, evaluamos uno a uno en orden determinista
-            // para aislar el evento inválido sin rechazar los válidos (o fallar limpio si ninguno es aplicable).
-            let mut aceptados: Vec<EventoLibro> = Vec::new();
-            let mut ordenados_candidatos = candidatos_nuevos.clone();
-            ordenados_candidatos.sort_by(|a, b| {
-                a.momento_registro
-                    .cmp(&b.momento_registro)
-                    .then_with(|| a.dispositivo_origen.cmp(&b.dispositivo_origen))
-                    .then_with(|| a.id.cmp(&b.id))
-            });
-            for cand in ordenados_candidatos {
-                let mut prueba_parcial = existentes.clone();
-                prueba_parcial.extend(aceptados.iter().cloned());
-                prueba_parcial.push(cand.clone());
-                if validar_proyeccion_eventos(&prueba_parcial).is_ok() {
-                    aceptados.push(cand);
-                } else {
-                    rechazados.push(EventoRechazado {
-                        evento_id: cand.id.clone(),
-                        motivo: "El evento es incompatible o inconsistente con el libro."
-                            .to_string(),
-                    });
-                }
-            }
-            candidatos_nuevos = aceptados;
+        for ev in &libro[cant..] {
+            tx.execute(
+                "INSERT INTO eventos_libro
+                (id, tipo, momento_registro, dispositivo_origen, datos_json)
+                VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    ev.id,
+                    ev.tipo,
+                    ev.momento_registro.to_rfc3339(),
+                    ev.dispositivo_origen,
+                    ev.datos_json
+                ],
+            )
+            .map_err(|_| "No se pudo guardar el evento.".to_string())?;
+
+            res.nuevos += 1;
         }
 
-        if candidatos_nuevos.is_empty() {
-            return Ok(ResultadoFusion {
-                nuevos: 0,
-                ya_existian,
-                rechazados,
-            });
-        }
+        tx.commit()
+            .map_err(|_| "No se pudo terminar la importación.".to_string())?;
 
-        // Aplicar en una sola transacción atómica (Sección 2.4)
-        let mut insertados_total = 0usize;
-        for ev in &candidatos_nuevos {
-            let filas = tx
-                .execute(
-                    "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        ev.id,
-                        ev.tipo,
-                        ev.momento_registro.to_rfc3339(),
-                        ev.dispositivo_origen,
-                        ev.datos_json
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            insertados_total += filas;
-        }
-        tx.commit().map_err(|e| e.to_string())?;
-
-        Ok(ResultadoFusion {
-            nuevos: insertados_total,
-            ya_existian,
-            rechazados,
-        })
+        Ok(res)
     }
 
     fn sql(&self, texto: &str) -> String {

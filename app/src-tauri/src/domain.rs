@@ -418,7 +418,7 @@ enum CorreccionAlmacenada {
     Historica(CorreccionHistorica),
 }
 
-pub(crate) fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
+pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
     // Vemos si los datos corresponden al evento
     match tipo {
         "CuentaCreada" => serde_json::from_str::<DatosCuentaCreada>(datos).is_ok(),
