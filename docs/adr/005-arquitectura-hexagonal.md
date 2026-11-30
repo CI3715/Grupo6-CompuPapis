@@ -25,4 +25,13 @@ La infraestructura implementará puertos definidos por la aplicación y no será
 
 ## Estado de implementación
 
-El libro local separa las reglas y el repositorio SQLite en módulos Rust, y la interfaz llama comandos Tauri. El servidor actual concentra rutas, validaciones y acceso SQL de autenticación en `server/src/auth.rs`; la separación hexagonal completa de ese flujo no está demostrada. Mantener esta distinción permite documentar la decisión sin presentar una refactorización pendiente como terminada.
+El libro local tiene un crate `app/crates/dominio` con reglas y puertos de repositorio, reloj e identificadores. Su manifiesto no incluye Tauri, SQLite ni clientes de red. El crate `app/crates/aplicacion` contiene los casos de uso de monedas y tasas y depende del dominio; `app/src-tauri` implementa los adaptadores y conserva módulos de compatibilidad para sus comandos. Un adaptador falso permite probar el dominio con reloj e identificadores controlados.
+
+La separación es parcial: todavía hay casos de uso en el crate de dominio y en el adaptador Tauri, el archivo principal del dominio debe dividirse por responsabilidades y los puertos de tiempo e identificadores están asociados al repositorio. El servidor conserva rutas, reglas y acceso SQL en módulos concretos; requiere puertos propios y pruebas con adaptadores falsos. `server/src/main.rs` aún necesita dividirse. Estas tareas siguen la dirección de esta decisión, pero no se consideran completadas aquí.
+
+Para inspeccionar las dependencias directas desde la raíz:
+
+```sh
+cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-dominio --depth 1
+cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-aplicacion --depth 1
+```
