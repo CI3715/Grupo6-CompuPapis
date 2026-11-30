@@ -391,12 +391,12 @@ pub fn parsear_eventos_ndjson(
             )
         })?;
 
-        // Si los datos estan mal no importamos nada
+        // Rechaza el archivo si los datos del evento son inválidos.
         if !crate::domain::datos_evento_validos(&ev.tipo, &datos_json) {
             return Err(ErrorDominio::nuevo(
                 "archivo",
                 &format!(
-                    "Los datos del evento en la linea {} no son validos.",
+                    "Los datos del evento en la línea {} no son válidos.",
                     num_linea
                 ),
             ));
@@ -684,9 +684,11 @@ pub fn descifrar(contenido: &[u8], frase: &str) -> Result<Vec<u8>, ErrorDominio>
     Ok(CifradorArgon2AesGcm::estandar().descifrar(contenido, frase)?)
 }
 
-/// Detecta si un respaldo comienza con el identificador binario cifrado.
+/// Detecta respaldos cifrados válidos, truncados en el prefijo o con encabezado cifrado parcial.
 pub fn es_archivo_cifrado(contenido: &[u8]) -> bool {
     contenido.starts_with(FORMATO_CIFRADO.as_bytes())
+        || contenido.starts_with(b"cuentas-claras-respaldo")
+        || (contenido.len() >= 4 && FORMATO_CIFRADO.as_bytes().starts_with(contenido))
 }
 
 /// Exporta eventos a bytes usando el puerto de cifrado inyectado.
@@ -769,21 +771,32 @@ pub fn importar_bytes_con_cifrador(
                 "Este archivo está cifrado. Ingresa la frase de paso para descifrarlo.",
             ));
         }
-        let descifrado = cifrador.descifrar(contenido, f)?;
+        // Convierte encabezados cifrados truncados o dañados al mensaje uniforme.
+        let descifrado = cifrador.descifrar(contenido, f).map_err(|err| match err {
+            ErrorCifrado::FormatoInvalido => ErrorDominio::nuevo("archivo", MENSAJE_FRASE_O_DANADO),
+            otro => ErrorDominio::from(otro),
+        })?;
         String::from_utf8(descifrado)
             .map_err(|_| ErrorDominio::nuevo("archivo", MENSAJE_FRASE_O_DANADO))?
     } else {
         String::from_utf8(contenido.to_vec()).map_err(|_| {
-            ErrorDominio::nuevo(
-                "archivo",
-                "El archivo no es un texto válido ni un respaldo cifrado reconocido.",
-            )
+            let mensaje = if frase.is_some_and(|f| !f.is_empty()) {
+                MENSAJE_FRASE_O_DANADO
+            } else {
+                "El archivo no es un texto válido ni un respaldo cifrado reconocido."
+            };
+            ErrorDominio::nuevo("archivo", mensaje)
         })?
     };
 
     let (_encabezado, eventos) = parsear_eventos_ndjson(&texto_claro)?;
-    repo.fusionar_eventos(&eventos)
-        .map_err(|e| ErrorDominio::nuevo("importacion", &e))
+    // Oculta detalles internos de SQLite para cumplir RNF-18.
+    repo.fusionar_eventos(&eventos).map_err(|_| {
+        ErrorDominio::nuevo(
+            "importacion",
+            "No se pudieron guardar los eventos importados en el libro local.",
+        )
+    })
 }
 
 /// Valida, descifra e importa eventos delegando al adaptador real.
