@@ -473,7 +473,7 @@ cargo test --manifest-path server/Cargo.toml
 
 ## Entrega 8: cifrado, respaldos y sincronización personal
 
-La suite automatizada de la Entrega 8 vive en [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/`](../../app/src-tauri/src/pruebas/respaldo_y_sincronizacion/) (y **no** en `app/src-tauri/tests/`), organizada en los submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs` registrados desde [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/mod.rs`](../../app/src-tauri/src/pruebas_entrega8.rs), y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
+La suite automatizada de la Entrega 8 vive en [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/`](../../app/src-tauri/src/pruebas/respaldo_y_sincronizacion/) (y **no** en `app/src-tauri/tests/`), organizada en los submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs` registrados desde [`app/src-tauri/src/pruebas/respaldo_y_sincronizacion/mod.rs`](../../app/src-tauri/src/pruebas/respaldo_y_sincronizacion/mod.rs), y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
 
 El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs) define el puerto `CifradorRespaldo`, el encabezado binario en claro `EncabezadoCifrado` (77 bytes en big-endian), los errores tipados `ErrorCifrado`, las advertencias de exportación (`ADVERTENCIA_EXPORTACION_CIFRADA`, `ADVERTENCIA_EXPORTACION_SIN_CIFRAR`, `ResumenExportacion`, `ExportacionBytes`) y dos adaptadores públicos:
 
