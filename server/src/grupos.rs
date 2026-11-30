@@ -1,8 +1,9 @@
-use crate::{
-    amistades_db,
-    auth::{self, State},
-    gastos_db::{self, ErrorGasto},
-};
+pub mod aplicacion;
+mod postgres;
+pub mod repositorio;
+
+use crate::auth::{self, State};
+use aplicacion::ErrorGrupo;
 use axum::{
     Json, Router,
     extract::{Path, State as AxumState},
@@ -11,29 +12,42 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::Row;
 use uuid::Uuid;
 
 type Api<T> = Result<T, (StatusCode, Json<Value>)>;
+
 fn error(s: StatusCode, m: &str) -> (StatusCode, Json<Value>) {
-    (s, Json(json!({"mensaje":m})))
+    (s, Json(json!({"mensaje": m})))
 }
-fn db(_: sqlx::Error) -> (StatusCode, Json<Value>) {
-    error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "No se pudo completar la operación.",
-    )
+
+fn mapear_error(err: ErrorGrupo) -> (StatusCode, Json<Value>) {
+    match err {
+        ErrorGrupo::DatosInvalidos => error(StatusCode::BAD_REQUEST, "Nombre o moneda inválidos."),
+        ErrorGrupo::Oculto => error(StatusCode::NOT_FOUND, "Grupo no encontrado."),
+        ErrorGrupo::SoloAdmin => error(
+            StatusCode::FORBIDDEN,
+            "Solo el administrador puede invitar.",
+        ),
+        ErrorGrupo::SoloAmigos => error(StatusCode::FORBIDDEN, "Solo puedes invitar a tus amigos."),
+        ErrorGrupo::ConflictoInvitacion => error(
+            StatusCode::CONFLICT,
+            "Ya existe una invitación o membresía.",
+        ),
+        ErrorGrupo::SinInvitacionPendiente => {
+            error(StatusCode::CONFLICT, "No hay una invitación pendiente.")
+        }
+        ErrorGrupo::Interno => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "No se pudo completar la operación.",
+        ),
+    }
 }
+
 fn user(h: &HeaderMap, s: &State) -> Api<Uuid> {
     auth::autenticar(h, s)
         .map_err(|_| error(StatusCode::UNAUTHORIZED, "Sesión inválida o vencida."))
 }
-fn oculto() -> (StatusCode, Json<Value>) {
-    error(StatusCode::NOT_FOUND, "Grupo no encontrado.")
-}
-async fn miembro(s: &State, g: Uuid, u: Uuid) -> Api<bool> {
-    sqlx::query_scalar("SELECT es_admin FROM grupo_miembros WHERE grupo_id=$1 AND usuario_id=$2 AND estado_invitacion='aceptada'").bind(g).bind(u).fetch_optional(&s.pool).await.map_err(db)?.ok_or_else(oculto)
-}
+
 #[derive(Deserialize)]
 struct Crear {
     nombre: String,
@@ -41,61 +55,58 @@ struct Crear {
     actividad: Option<String>,
     moneda: String,
 }
+
 async fn crear(
     AxumState(s): AxumState<State>,
     h: HeaderMap,
     Json(q): Json<Crear>,
 ) -> Api<(StatusCode, Json<Value>)> {
     let u = user(&h, &s)?;
-    if q.nombre.trim().is_empty()
-        || q.moneda.len() != 3
-        || !q.moneda.bytes().all(|x| x.is_ascii_uppercase())
-    {
-        return Err(error(StatusCode::BAD_REQUEST, "Nombre o moneda inválidos."));
-    }
-    let id = Uuid::new_v4();
-    let mut tx = s.pool.begin().await.map_err(db)?;
-    sqlx::query(
-        "INSERT INTO grupos(id,nombre,descripcion,moneda,creador_id,actividad) VALUES($1,$2,$3,$4,$5,$6)",
+    let id = aplicacion::crear_grupo(
+        &s.pool,
+        Uuid::new_v4(),
+        u,
+        &q.nombre,
+        q.descripcion.as_deref(),
+        &q.moneda,
+        q.actividad.as_deref(),
     )
-    .bind(id)
-    .bind(q.nombre.trim())
-    .bind(&q.descripcion)
-    .bind(&q.moneda)
-    .bind(u)
-    .bind(q.actividad.as_deref().map(str::trim).filter(|x| !x.is_empty()))
-    .execute(&mut *tx)
     .await
-    .map_err(db)?;
-    sqlx::query("INSERT INTO grupo_miembros(grupo_id,usuario_id,es_admin,estado_invitacion) VALUES($1,$2,true,'aceptada')").bind(id).bind(u).execute(&mut *tx).await.map_err(db)?;
-    tx.commit().await.map_err(db)?;
+    .map_err(mapear_error)?;
     Ok((
         StatusCode::CREATED,
         Json(
-            json!({"id":id,"nombre":q.nombre.trim(),"descripcion":q.descripcion,"moneda":q.moneda,"actividad":q.actividad}),
+            json!({"id": id, "nombre": q.nombre.trim(), "descripcion": q.descripcion, "moneda": q.moneda, "actividad": q.actividad}),
         ),
     ))
 }
+
 async fn listar(AxumState(s): AxumState<State>, h: HeaderMap) -> Api<Json<Value>> {
     let u = user(&h, &s)?;
-    let rows=sqlx::query("SELECT g.id,g.nombre,g.descripcion,g.moneda,g.actividad,m.estado_invitacion,m.es_admin FROM grupos g JOIN grupo_miembros m ON m.grupo_id=g.id WHERE m.usuario_id=$1 AND m.estado_invitacion IN ('aceptada','pendiente') ORDER BY g.fecha_creacion,g.id").bind(u).fetch_all(&s.pool).await.map_err(db)?;
-    let mut grupos = Vec::new();
-    let mut invitaciones = Vec::new();
-    for r in rows {
-        let estado: String = r.get("estado_invitacion");
-        let v = json!({"id":r.get::<Uuid,_>("id"),"nombre":r.get::<String,_>("nombre"),"descripcion":r.get::<Option<String>,_>("descripcion"),"moneda":r.get::<String,_>("moneda"),"actividad":r.get::<Option<String>,_>("actividad"),"es_admin":r.get::<bool,_>("es_admin")});
-        if estado == "aceptada" {
-            grupos.push(v)
-        } else {
-            invitaciones.push(v)
-        }
-    }
-    Ok(Json(json!({"grupos":grupos,"invitaciones":invitaciones})))
+    let listado = aplicacion::listar_grupos(&s.pool, u)
+        .await
+        .map_err(mapear_error)?;
+    let convertir = |g: repositorio::GrupoResumen| json!({"id": g.id, "nombre": g.nombre, "descripcion": g.descripcion, "moneda": g.moneda, "actividad": g.actividad, "es_admin": g.es_admin});
+    let grupos = listado
+        .grupos
+        .into_iter()
+        .map(convertir)
+        .collect::<Vec<_>>();
+    let invitaciones = listado
+        .invitaciones
+        .into_iter()
+        .map(convertir)
+        .collect::<Vec<_>>();
+    Ok(Json(
+        json!({"grupos": grupos, "invitaciones": invitaciones}),
+    ))
 }
+
 #[derive(Deserialize)]
 struct Invitar {
     usuario_id: Uuid,
 }
+
 async fn invitar(
     AxumState(s): AxumState<State>,
     h: HeaderMap,
@@ -103,37 +114,20 @@ async fn invitar(
     Json(q): Json<Invitar>,
 ) -> Api<(StatusCode, Json<Value>)> {
     let u = user(&h, &s)?;
-    if !miembro(&s, g, u).await? {
-        return Err(error(
-            StatusCode::FORBIDDEN,
-            "Solo el administrador puede invitar.",
-        ));
-    }
-    if !amistades_db::son_amigos(&s.pool, u, q.usuario_id)
+    aplicacion::invitar_miembro(&s.pool, u, g, q.usuario_id)
         .await
-        .map_err(db)?
-    {
-        return Err(error(
-            StatusCode::FORBIDDEN,
-            "Solo puedes invitar a tus amigos.",
-        ));
-    }
-    let r=sqlx::query("INSERT INTO grupo_miembros(grupo_id,usuario_id,estado_invitacion) VALUES($1,$2,'pendiente') ON CONFLICT(grupo_id,usuario_id) DO UPDATE SET estado_invitacion='pendiente' WHERE grupo_miembros.estado_invitacion='rechazada'").bind(g).bind(q.usuario_id).execute(&s.pool).await.map_err(db)?;
-    if r.rows_affected() == 0 {
-        return Err(error(
-            StatusCode::CONFLICT,
-            "Ya existe una invitación o membresía.",
-        ));
-    }
+        .map_err(mapear_error)?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({"grupo_id":g,"usuario_id":q.usuario_id,"estado":"pendiente"})),
+        Json(json!({"grupo_id": g, "usuario_id": q.usuario_id, "estado": "pendiente"})),
     ))
 }
+
 #[derive(Deserialize)]
 struct Respuesta {
     aceptar: bool,
 }
+
 async fn responder(
     AxumState(s): AxumState<State>,
     h: HeaderMap,
@@ -141,43 +135,33 @@ async fn responder(
     Json(q): Json<Respuesta>,
 ) -> Api<Json<Value>> {
     let u = user(&h, &s)?;
-    let estado = if q.aceptar { "aceptada" } else { "rechazada" };
-    let r=sqlx::query("UPDATE grupo_miembros SET estado_invitacion=$3,fecha_union=now() WHERE grupo_id=$1 AND usuario_id=$2 AND estado_invitacion='pendiente'").bind(g).bind(u).bind(estado).execute(&s.pool).await.map_err(db)?;
-    if r.rows_affected() == 0 {
-        return Err(error(
-            StatusCode::CONFLICT,
-            "No hay una invitación pendiente.",
-        ));
-    }
-    Ok(Json(json!({"grupo_id":g,"estado":estado})))
+    let estado = aplicacion::responder_invitacion(&s.pool, u, g, q.aceptar)
+        .await
+        .map_err(mapear_error)?;
+    Ok(Json(json!({"grupo_id": g, "estado": estado})))
 }
+
 async fn detalle(
     AxumState(s): AxumState<State>,
     h: HeaderMap,
     Path(g): Path<Uuid>,
 ) -> Api<Json<Value>> {
     let u = user(&h, &s)?;
-    miembro(&s, g, u).await?;
-    let r = sqlx::query("SELECT nombre,descripcion,moneda,actividad FROM grupos WHERE id=$1")
-        .bind(g)
-        .fetch_optional(&s.pool)
+    let d = aplicacion::obtener_detalle(&s.pool, u, g)
         .await
-        .map_err(db)?
-        .ok_or_else(oculto)?;
-    let miembros=sqlx::query("SELECT u.id,u.nombre_usuario,u.nombre_visible,m.es_admin FROM grupo_miembros m JOIN usuarios u ON u.id=m.usuario_id WHERE m.grupo_id=$1 AND m.estado_invitacion='aceptada' ORDER BY u.nombre_usuario").bind(g).fetch_all(&s.pool).await.map_err(db)?.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"nombre_usuario":r.get::<String,_>("nombre_usuario"),"nombre_visible":r.get::<String,_>("nombre_visible"),"es_admin":r.get::<bool,_>("es_admin")})).collect::<Vec<_>>();
-    let (gastos, balances) = gastos_db::consultar(&s.pool, u, g)
-        .await
-        .map_err(|e| match e {
-            ErrorGasto::SinAcceso => oculto(),
-            _ => error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "No se pudo consultar el estado del grupo.",
-            ),
-        })?;
+        .map_err(mapear_error)?;
+    let miembros = d
+        .miembros
+        .into_iter()
+        .map(|m| {
+            json!({"id": m.id, "nombre_usuario": m.nombre_usuario, "nombre_visible": m.nombre_visible, "es_admin": m.es_admin})
+        })
+        .collect::<Vec<_>>();
     Ok(Json(
-        json!({"id":g,"nombre":r.get::<String,_>("nombre"),"descripcion":r.get::<Option<String>,_>("descripcion"),"moneda":r.get::<String,_>("moneda"),"actividad":r.get::<Option<String>,_>("actividad"),"miembros":miembros,"gastos":gastos,"balances":balances}),
+        json!({"id": g, "nombre": d.info.nombre, "descripcion": d.info.descripcion, "moneda": d.info.moneda, "actividad": d.info.actividad, "miembros": miembros, "gastos": d.gastos, "balances": d.balances}),
     ))
 }
+
 pub fn routes(s: State) -> Router {
     Router::new()
         .route("/grupos", post(crear).get(listar))

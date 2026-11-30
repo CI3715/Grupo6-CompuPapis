@@ -1,11 +1,10 @@
 use crate::domain::{
-    EventoLibro, EventoRechazado, RepositorioEventos, ResultadoFusion, eventos_equivalentes,
-    id_derivado_evento_servidor, validar_proyeccion_eventos,
+    EventoLibro, RepositorioEventos, ResultadoFusion, id_derivado_evento_servidor,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -346,118 +345,43 @@ impl RepositorioSqlite {
         Ok(())
     }
 
-    /// Fusiona un conjunto de eventos entrantes en el libro local en una sola transacción (Sección 2.1, INV-13, INV-14).
-    /// - Los eventos que ya existen con contenido idéntico se cuentan en `ya_existian`.
-    /// - Los eventos con mismo id y contenido distinto se reportan en `rechazados` y no alteran el libro.
-    /// - El resto se valida y aplica atómicamente en una única transacción.
     pub fn fusionar_eventos(
         &mut self,
         entrantes: &[EventoLibro],
     ) -> Result<ResultadoFusion, String> {
-        let mut conn = self.abrir()?;
+        let mut conn = self
+            .abrir()
+            .map_err(|_| "No se pudo abrir la base de datos local.".to_string())?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        let existentes = leer_eventos(&tx)?;
-        let mut mapa_actual: HashMap<String, EventoLibro> = existentes
-            .iter()
-            .cloned()
-            .map(|e| (e.id.clone(), e))
-            .collect();
+            .map_err(|_| "No se pudo iniciar la importación.".to_string())?;
 
-        let mut ya_existian = 0usize;
-        let mut rechazados: Vec<EventoRechazado> = Vec::new();
-        let mut candidatos_nuevos: Vec<EventoLibro> = Vec::new();
+        let existentes = leer_eventos(&tx)
+            .map_err(|_| "No se pudieron leer los eventos locales del libro.".to_string())?;
+        let (nuevos, res) =
+            cuentas_claras_aplicacion::fusion_eventos::preparar_fusion(&existentes, entrantes)
+                .map_err(|e| e.mensaje)?;
 
-        for ev in entrantes {
-            if let Some(prev) = mapa_actual.get(&ev.id) {
-                if eventos_equivalentes(prev, ev) {
-                    ya_existian += 1;
-                } else {
-                    rechazados.push(EventoRechazado {
-                        evento_id: ev.id.clone(),
-                        motivo: "El identificador ya existe en el libro con un contenido distinto."
-                            .to_string(),
-                    });
-                }
-            } else {
-                mapa_actual.insert(ev.id.clone(), ev.clone());
-                candidatos_nuevos.push(ev.clone());
-            }
+        for ev in &nuevos {
+            tx.execute(
+                "INSERT INTO eventos_libro
+                (id, tipo, momento_registro, dispositivo_origen, datos_json)
+                VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    ev.id,
+                    ev.tipo,
+                    ev.momento_registro.to_rfc3339(),
+                    ev.dispositivo_origen,
+                    ev.datos_json
+                ],
+            )
+            .map_err(|_| "No se pudo guardar el evento.".to_string())?;
         }
 
-        if candidatos_nuevos.is_empty() {
-            return Ok(ResultadoFusion {
-                nuevos: 0,
-                ya_existian,
-                rechazados,
-            });
-        }
+        tx.commit()
+            .map_err(|_| "No se pudo terminar la importación.".to_string())?;
 
-        // Validar proyección completa antes de escribir nada en SQLite.
-        let mut conjunto_prueba = existentes.clone();
-        conjunto_prueba.extend(candidatos_nuevos.iter().cloned());
-        if validar_proyeccion_eventos(&conjunto_prueba).is_err() {
-            // Si algún evento candidato rompe las invariantes del libro, evaluamos uno a uno en orden determinista
-            // para aislar el evento inválido sin rechazar los válidos (o fallar limpio si ninguno es aplicable).
-            let mut aceptados: Vec<EventoLibro> = Vec::new();
-            let mut ordenados_candidatos = candidatos_nuevos.clone();
-            ordenados_candidatos.sort_by(|a, b| {
-                a.momento_registro
-                    .cmp(&b.momento_registro)
-                    .then_with(|| a.dispositivo_origen.cmp(&b.dispositivo_origen))
-                    .then_with(|| a.id.cmp(&b.id))
-            });
-            for cand in ordenados_candidatos {
-                let mut prueba_parcial = existentes.clone();
-                prueba_parcial.extend(aceptados.iter().cloned());
-                prueba_parcial.push(cand.clone());
-                if validar_proyeccion_eventos(&prueba_parcial).is_ok() {
-                    aceptados.push(cand);
-                } else {
-                    rechazados.push(EventoRechazado {
-                        evento_id: cand.id.clone(),
-                        motivo: "El evento es incompatible o inconsistente con el libro."
-                            .to_string(),
-                    });
-                }
-            }
-            candidatos_nuevos = aceptados;
-        }
-
-        if candidatos_nuevos.is_empty() {
-            return Ok(ResultadoFusion {
-                nuevos: 0,
-                ya_existian,
-                rechazados,
-            });
-        }
-
-        // Aplicar en una sola transacción atómica (Sección 2.4)
-        let mut insertados_total = 0usize;
-        for ev in &candidatos_nuevos {
-            let filas = tx
-                .execute(
-                    "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        ev.id,
-                        ev.tipo,
-                        ev.momento_registro.to_rfc3339(),
-                        ev.dispositivo_origen,
-                        ev.datos_json
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            insertados_total += filas;
-        }
-        tx.commit().map_err(|e| e.to_string())?;
-
-        Ok(ResultadoFusion {
-            nuevos: insertados_total,
-            ya_existian,
-            rechazados,
-        })
+        Ok(res)
     }
 
     fn sql(&self, texto: &str) -> String {
@@ -576,7 +500,96 @@ impl RepositorioSqlite {
             .optional()
             .map_err(|e| e.to_string())
     }
+    /// Resuelve un conflicto de gasto de grupo a partir del identificador del evento en
+    /// conflicto (el que muestra el informe de fusión). Busca ese evento en el libro local,
+    /// obtiene el gasto del servidor y registra la decisión con `resolver_cuenta_gasto_grupo`.
+    pub fn resolver_conflicto_gasto_grupo(
+        &mut self,
+        evento_id: &str,
+        cuenta_id: &str,
+    ) -> Result<(), String> {
+        let servidor_id = {
+            let conn = self.abrir()?;
+            let eventos = leer_eventos(&conn)?;
+            let evento = eventos
+                .iter()
+                .find(|e| e.id == evento_id)
+                .ok_or("El evento indicado no está en el libro.")?;
+            crate::domain::servidor_id_de_gasto_de_grupo(evento)
+                .ok_or("El evento indicado no es un gasto de grupo.")?
+        };
+        self.resolver_cuenta_gasto_grupo(&servidor_id, cuenta_id)
+    }
+    /// Registra la decisión del usuario sobre a qué cuenta se aplica un gasto de grupo ya
+    /// aplicado. Agrega un evento nuevo e inmutable; no toca ni borra el gasto original.
+    /// Todo ocurre en una sola transacción: si algo falla, el libro queda como estaba.
+    pub fn resolver_cuenta_gasto_grupo(
+        &mut self,
+        evento_servidor_id: &str,
+        cuenta_id: &str,
+    ) -> Result<(), String> {
+        let cuentas = crate::domain::ejecutar_listar_cuentas(self).map_err(|e| e.mensaje)?;
+        let cuenta = cuentas
+            .cuentas
+            .iter()
+            .find(|c| c.id() == cuenta_id)
+            .ok_or("La cuenta personal no existe o no está activa.")?;
+        let moneda_cuenta = cuenta.moneda();
+        // Se lee antes de abrir la transacción: puede escribir la primera vez.
+        let dispositivo = self.dispositivo_id().map_err(|e| e.to_string())?;
 
+        let mut conn = self.abrir()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let eventos = leer_eventos(&tx)?;
+
+        let moneda_gasto = eventos
+            .iter()
+            .filter(|e| e.tipo == "GastoDeGrupoAplicado")
+            .filter_map(|e| {
+                serde_json::from_str::<crate::domain::DatosGastoDeGrupoAplicado>(&e.datos_json).ok()
+            })
+            .find(|d| d.evento_servidor_id == evento_servidor_id)
+            .map(|d| d.monto.moneda().to_string())
+            .ok_or("Ese gasto de grupo no está en el libro.")?;
+        if moneda_gasto.as_str() != moneda_cuenta {
+            return Err("La moneda de la cuenta no coincide con la del gasto.".into());
+        }
+
+        let datos = crate::domain::DatosGastoDeGrupoCuentaResuelta {
+            evento_servidor_id: evento_servidor_id.to_string(),
+            cuenta_id: cuenta_id.to_string(),
+        };
+        // Posterior a todo lo que hay en el libro: la última resolución gana.
+        let momento = crate::domain::momento_causal(chrono::Utc::now(), &eventos)?;
+        let evento = EventoLibro {
+            id: uuid::Uuid::new_v4().to_string(),
+            tipo: "GastoDeGrupoCuentaResuelta".to_string(),
+            momento_registro: momento,
+            dispositivo_origen: dispositivo,
+            datos_json: serde_json::to_string(&datos).map_err(|e| e.to_string())?,
+        };
+
+        // El libro resultante debe seguir proyectando antes de guardar nada.
+        let mut candidato = eventos;
+        candidato.push(evento.clone());
+        crate::domain::validar_proyeccion_eventos(&candidato).map_err(|e| e.mensaje)?;
+
+        tx.execute(
+            "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                evento.id,
+                evento.tipo,
+                evento.momento_registro.to_rfc3339(),
+                evento.dispositivo_origen,
+                evento.datos_json
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
     pub fn elegir_cuenta_grupo_verificada(
         &mut self,
         grupo_id: &str,
@@ -675,6 +688,27 @@ impl RepositorioSqlite {
                 &p.fecha,
                 &p.monto_parte,
             )?;
+            // Si este gasto ya está en el libro (por ejemplo, llegó por fusión desde otro
+            // dispositivo), no se crea otra variante con otra cuenta: la parte pendiente
+            // queda atendida. Cambiar la cuenta de un gasto ya aplicado se hace con una
+            // resolución explícita, no al elegir la cuenta del grupo.
+            let ya_aplicado: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM eventos_libro
+                     WHERE tipo = 'GastoDeGrupoAplicado'
+                       AND json_extract(datos_json, '$.evento_servidor_id') = ?1)",
+                    params![p.id],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if ya_aplicado {
+                tx.execute(
+                    &self.sql("DELETE FROM pendientes_aplicar WHERE id = ?1"),
+                    params![p.id],
+                )
+                .map_err(|e| e.to_string())?;
+                continue;
+            }
             let cant =
                 rust_decimal::Decimal::from_str(&p.monto_parte).map_err(|e| e.to_string())?;
             let momento_gasto = self.momento_determinista_gasto_grupo(cuenta_id, &p.fecha);
@@ -691,7 +725,7 @@ impl RepositorioSqlite {
             };
 
             let evento = EventoLibro {
-                id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-ev", &p.id),
+                id: crate::domain::id_evento_gasto_grupo(&p.id, cuenta_id),
                 tipo: "GastoDeGrupoAplicado".to_string(),
                 momento_registro: momento_gasto,
                 dispositivo_origen: "servidor".to_string(),
@@ -699,7 +733,7 @@ impl RepositorioSqlite {
             };
 
             tx.execute(
-                "INSERT OR IGNORE INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
+                "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
                     evento.id,
@@ -984,7 +1018,7 @@ impl RepositorioSqlite {
                 };
 
                 let evento = EventoLibro {
-                    id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-ev", &ev.id),
+                    id: crate::domain::id_evento_gasto_grupo(&ev.id, cuenta_id),
                     tipo: "GastoDeGrupoAplicado".to_string(),
                     momento_registro: momento_gasto,
                     dispositivo_origen: "servidor".to_string(),
@@ -1041,6 +1075,56 @@ impl RepositorioSqlite {
 
         tx.commit().map_err(|e| e.to_string())?;
         Ok(aplicados)
+    }
+}
+
+impl crate::domain::RelojDominio for RepositorioSqlite {
+    fn ahora(&self) -> DateTime<Utc> {
+        Utc::now()
+    }
+}
+impl crate::domain::GeneradorIdDominio for RepositorioSqlite {
+    fn nuevo_id(&self) -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+}
+
+impl cuentas_claras_aplicacion::respaldo::RepositorioFusion for RepositorioSqlite {
+    fn fusionar_eventos(&mut self, entrantes: &[EventoLibro]) -> Result<ResultadoFusion, String> {
+        RepositorioSqlite::fusionar_eventos(self, entrantes)
+    }
+}
+
+impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizacionPersonal
+    for RepositorioSqlite
+{
+    fn dispositivo_id(&self) -> Result<String, String> {
+        RepositorioSqlite::dispositivo_id(self)
+    }
+    fn guardar_config_local(&self, clave: &str, valor: &str) -> Result<(), String> {
+        RepositorioSqlite::guardar_config_local(self, clave, valor)
+    }
+    fn obtener_config_local(&self, clave: &str) -> Result<Option<String>, String> {
+        RepositorioSqlite::obtener_config_local(self, clave)
+    }
+    fn eliminar_config_local(&self, clave: &str) -> Result<(), String> {
+        RepositorioSqlite::eliminar_config_local(self, clave)
+    }
+    fn lotes_leidos_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
+        RepositorioSqlite::lotes_leidos_destino(self, destino_clave)
+    }
+    fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
+        RepositorioSqlite::marcar_lote_leido(self, destino_clave, lote_clave)
+    }
+    fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
+        RepositorioSqlite::eventos_enviados_destino(self, destino_clave)
+    }
+    fn marcar_eventos_enviados(
+        &self,
+        destino_clave: &str,
+        evento_ids: &[String],
+    ) -> Result<(), String> {
+        RepositorioSqlite::marcar_eventos_enviados(self, destino_clave, evento_ids)
     }
 }
 

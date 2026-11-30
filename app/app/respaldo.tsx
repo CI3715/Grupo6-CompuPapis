@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
+import { RechazadoItem } from "./ResolverConflictoGasto";
 
 import type {
   ErrorDominio,
@@ -482,9 +483,7 @@ export default function PantallaRespaldo({
                 {resultadoImportar.rechazados.length > 0 && (
                   <div className="mt-sm">
                     {resultadoImportar.rechazados.map((r) => (
-                      <p key={r.eventoId} className="account-meta text-normal">
-                        Evento {r.eventoId.slice(0, 8)}: {r.motivo}
-                      </p>
+                      <RechazadoItem key={r.eventoId} r={r} etiqueta="Evento" alResolver={alCambiarLibro} />
                     ))}
                   </div>
                 )}
@@ -770,9 +769,7 @@ export default function PantallaRespaldo({
                 {informeSync.rechazados.length > 0 && (
                   <div className="mt-sm">
                     {informeSync.rechazados.map((r) => (
-                      <p key={r.eventoId} className="account-meta text-normal">
-                        Rechazado {r.eventoId.slice(0, 8)}: {r.motivo}
-                      </p>
+                      <RechazadoItem key={r.eventoId} r={r} etiqueta="Rechazado" alResolver={alCambiarLibro} />
                     ))}
                   </div>
                 )}

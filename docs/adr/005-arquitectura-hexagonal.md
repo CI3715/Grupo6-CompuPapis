@@ -25,4 +25,37 @@ La infraestructura implementará puertos definidos por la aplicación y no será
 
 ## Estado de implementación
 
-El libro local separa las reglas y el repositorio SQLite en módulos Rust, y la interfaz llama comandos Tauri. El servidor actual concentra rutas, validaciones y acceso SQL de autenticación en `server/src/auth.rs`; la separación hexagonal completa de ese flujo no está demostrada. Mantener esta distinción permite documentar la decisión sin presentar una refactorización pendiente como terminada.
+El libro local separa su núcleo en dos crates independientes bajo app/crates/:
+
+- cuentas-claras-dominio: contiene modelos, eventos inmutables, proyecciones, reglas de negocio y los puertos RepositorioEventos, Reloj y GeneradorId (desacoplados entre sí). Su manifiesto no incluye Tauri, SQLite, clientes de red ni llamadas directas a Utc::now() o Uuid::new_v4().
+- cuentas-claras-aplicacion: contiene los casos de uso de monedas y tasas, la preparación de la fusión de eventos y el puerto de transporte de sincronización. La transacción de fusión permanece en el adaptador SQLite.
+- app/src-tauri: actúa como adaptador externo (SQLite, comandos Tauri, red y llavero), inyectando RelojSistema y GeneradorUuid explícitamente en los comandos locales.
+
+En el servidor (server/), cada área expone puertos explícitos (pub trait), casos de uso independientes de HTTP/PostgreSQL, adaptadores sobre PgPool y pruebas unitarias con implementaciones falsas en memoria:
+
+- auth: RepositorioIdentidad, ServicioPassword (Argon2) y ServicioToken (JWT), con validación y criptografía separadas de las rutas HTTP.
+- social: RepositorioSocial y casos de uso de búsqueda exacta y amistades.
+- grupos: RepositorioGrupos y casos de uso de grupos, membresías y aislamiento.
+- gastos y sincronizacion: RepositorioGastos (con idempotencia) y RepositorioSincronizacion (GET /cambios), movidos fuera de server/src/main.rs, que queda dedicado al arranque y la composición de rutas.
+
+El dominio se organiza en los módulos `valores`, `eventos`, `proyeccion` y `patrimonio`. Los casos de uso de respaldo y del motor de sincronización están en el crate de aplicación, detrás de puertos; SQLite, cifrado, Git, carpeta y llavero se conectan como adaptadores externos.
+
+Resolución de gastos de grupo en cuentas distintas (ADR 016):
+
+- Dominio: los datos de la resolución (`DatosGastoDeGrupoCuentaResuelta`), `id_evento_gasto_grupo`, la validación del tipo y la proyección (una aplicación por gasto del servidor y aplicación de resoluciones) están en `cuentas-claras-dominio`, sin dependencias de SQLite ni de Tauri.
+- Aplicación: `preparar_fusion` (`cuentas-claras-aplicacion`) marca como `resuelto` los conflictos de gastos de grupo que tienen resolución.
+- Adaptador: `sqlite_repo.rs` crea el gasto (`aplicar_lote_cambios`, `elegir_cuenta_grupo`) y registra la resolución (`resolver_cuenta_gasto_grupo`, `resolver_conflicto_gasto_grupo`); `lib.rs` expone el comando Tauri.
+
+Separaciones que siguen pendientes:
+
+- La resolución se arma, se valida y se guarda dentro del adaptador SQLite; no existe un caso de uso en `cuentas-claras-aplicacion` ni un puerto para ella. El comando Tauri llama directamente al repositorio concreto.
+- `resolver_cuenta_gasto_grupo` usa `Utc::now()` y `Uuid::new_v4()` directamente, en lugar de los puertos `Reloj` y `GeneradorId`. La verificación de `grep` de abajo solo cubre el crate de dominio.
+- Siguen existiendo dos implementaciones de gastos de grupo: la usada por la aplicación (`cuentas_grupos`, `pendientes_aplicar`) y el módulo `entrega7_local` (`grupo_cuentas`, `partes_pendientes`, `construir_evento_gasto_grupo`), con su propio esquema y ids aleatorios. Según una búsqueda de usos, solo lo invocan sus propias pruebas. No está consolidado.
+
+
+Para verificar la regla de dependencia y los puertos desde la raíz:
+
+    cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-dominio --depth 1
+    cargo tree --manifest-path app/src-tauri/Cargo.toml -p cuentas-claras-aplicacion --depth 1
+    grep -rn "pub trait " server/src/
+    grep -rn "Utc::now\|Uuid::new_v4" app/crates/dominio/src/

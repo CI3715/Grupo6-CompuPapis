@@ -162,6 +162,14 @@ detalla la resolución de conflictos y las comprobaciones actuales.
 
 Las pruebas y flujos automatizados de respaldo y sincronización se describen en la [verificación de Entrega 8](docs/entrega-8-verificacion.md).
 
+Si queremos correr solo las pruebas de la Entrega 8, hacemos lo siguiente desde la raíz del repositorio:
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml --lib pruebas_entrega8
+```
+
+Con estas pruebas revisamos que podamos exportar e importar los eventos sin perder ni repetir ninguno y que, al recuperar el libro, los saldos sigan siendo los mismos.
+
 ## Formato
 
 Desde `app/`, `npm run format` aplica Prettier y formato Rust a ambos paquetes. `npm run format:check` verifica sin modificar archivos y `npm run lint` ejecuta ESLint. La secuencia completa de comprobaciones está en la guía de pruebas.

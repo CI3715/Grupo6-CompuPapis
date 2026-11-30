@@ -21,6 +21,11 @@ El objetivo es que cualquier persona pueda leer sus datos y **reconstruir exacta
   2. `dispositivo_origen` (orden lexicográfico)
   3. `id` (orden lexicográfico)
 
+  Reglas adicionales de proyección para gastos de grupo (ADR 016):
+
+  - De varios `GastoDeGrupoAplicado` con el mismo `evento_servidor_id`, solo suma el primero en este orden. Los demás se omiten si son idénticos salvo `cuenta_id`; si difieren en otro campo, el libro es inconsistente.
+  - Los eventos `GastoDeGrupoCuentaResuelta` se aplican al final, una vez recorridos todos los eventos (ver 3.10).
+
 ---
 
 ## 2. Formato en Claro (NDJSON — JSON Lines)
@@ -47,7 +52,15 @@ Cada línea posterior representa un evento inmutable:
 ```json
 {"id":"...","tipo":"CuentaCreada","momento_registro":"2026-11-20T10:00:00Z","dispositivo_origen":"8f9c...","datos":{...}}
 ```
+### Lectura e importación del archivo
 
+Primero revisamos que el archivo tenga el formato y la versión que estamos usando, que las fechas estén en UTC y que la cantidad de eventos coincida con la del encabezado. También chequeamos el id, el dispositivo de origen y los datos de cada evento.
+
+Luego vemos cuáles de esos eventos tenemos guardados. Si no tenemos un evento lo agregamos, si ya lo tenemos con los mismos datos lo dejamos como está y si tiene el mismo id pero otros datos, lo rechazamos.
+
+Antes de guardar los eventos nuevos revisamos que se pueda reconstruir el libro. Los guardamos en una sola transacción para que, si algo falla, no se guarde solo una parte de los eventos.
+
+Al final mostramos cuántos eventos agregamos, cuántos ya teníamos y cuáles rechazamos junto con el motivo. Si el rechazado es un gasto de grupo para el que ya existe una resolución del usuario, el informe lo marca como resuelto: sigue apareciendo como rechazado porque no reemplazamos eventos.
 ---
 
 ## 3. Catálogo de Tipos de Evento
@@ -115,7 +128,8 @@ Corrige el monto de un movimiento previo mediante un ajuste inmutable (nunca bor
 - Efecto sobre `cuenta_id`: `saldo += diferencia`.
 
 ### 3.5. `GastoDeGrupoAplicado`
-Registra la parte personal de un gasto compartido descargado de un grupo. Su `id` de evento y `movimiento_id` se derivan determinísticamente de `evento_servidor_id`.
+
+Registra la parte personal de un gasto compartido descargado de un grupo. Su `movimiento_id` se deriva de forma determinista de `evento_servidor_id`. El `id` del evento se deriva de `cuenta_id` y `evento_servidor_id`, de modo que dos dispositivos que eligieron cuentas distintas generan eventos con ids distintos. Los libros creados por versiones anteriores derivan el `id` solo de `evento_servidor_id`.
 
 ```json
 {
@@ -130,7 +144,9 @@ Registra la parte personal de un gasto compartido descargado de un grupo. Su `id
   "incluye_centimos_redondeo": false
 }
 ```
+
 - Efecto sobre `cuenta_id`: `saldo -= monto.cantidad`.
+- Solo se aplica una vez por `evento_servidor_id`: si el libro contiene varias variantes que solo difieren en `cuenta_id`, suma la primera en el orden determinista y las demás se conservan sin sumar.
 
 ### 3.6. `MonedaCreada`
 Agrega una moneda propia al catálogo base (`USD`, `VES`, `EUR`, `USDT`).
@@ -176,11 +192,52 @@ Cambia la moneda base usada para consolidar el patrimonio.
 }
 ```
 
+### 3.10. `GastoDeGrupoCuentaResuelta`
+
+Registra la decisión del usuario sobre a qué cuenta se aplica un gasto de grupo. No modifica ni reemplaza el gasto original.
+
+```json
+{
+  "evento_servidor_id": "uuid-evento-servidor",
+  "cuenta_id": "uuid-cuenta"
+}
+```
+
+- El `id` del evento es un UUID aleatorio, `dispositivo_origen` es el dispositivo que decide y `momento_registro` es posterior a todo lo que ese libro ya contenía.
+- Efecto: después de recorrer todos los eventos, el gasto con ese `evento_servidor_id` se mueve a `cuenta_id` (se resta de la cuenta donde estaba y se suma en la nueva). Si hay varias resoluciones del mismo gasto, vale la última en el orden determinista.
+- Se ignora, sin invalidar el libro, si el gasto no existe, si la cuenta no existe, si la moneda de la cuenta es distinta o si el gasto ya está en esa cuenta.
+
 ---
 
 ## 4. Formato Cifrado (`.ccbackup` y lotes `.ccsync`)
 
-Cuando el archivo está cifrado, es un documento JSON con el siguiente envoltorio:
+Cuando el archivo está cifrado, la aplicación **escribe hoy un formato binario**. Los archivos y lotes publicados por versiones anteriores usan un envoltorio JSON, que la aplicación **sigue leyendo** (sección 4.2). Referencia: `app/src-tauri/src/respaldo.rs` y ADR 014.
+
+### 4.1. Formato binario actual (el que se escribe)
+
+Un encabezado fijo de **77 bytes** en claro (enteros en big-endian), seguido de `texto_cifrado || etiqueta_gcm` (la etiqueta mide 16 bytes):
+
+| Desplazamiento | Tamaño | Campo | Valor |
+| --- | --- | --- | --- |
+| `0..31` | 31 bytes | formato | ASCII `cuentas-claras-respaldo-cifrado` |
+| `31..35` | 4 bytes | versión | `u32` = `1` |
+| `35..36` | 1 byte | algoritmo KDF | `u8`: `1` = Argon2id; `2` = `ID_KDF_MEMORIA` (adaptador en memoria; ver ADR 014) |
+| `36..37` | 1 byte | algoritmo de cifrado | `u8`: `1` = AES-256-GCM; `2` = `ID_CIFRADO_MEMORIA` (adaptador en memoria; ver ADR 014) |
+| `37..41` | 4 bytes | memoria KDF (KiB) | `u32` (producción: `65536`) |
+| `41..45` | 4 bytes | iteraciones KDF | `u32` (producción: `3`) |
+| `45..49` | 4 bytes | paralelismo KDF | `u32` (producción: `1`) |
+| `49..65` | 16 bytes | sal | aleatoria |
+| `65..77` | 12 bytes | nonce | aleatorio |
+| `77..` | variable | carga | `texto_cifrado \|\| etiqueta_gcm` |
+
+- La parte en claro **no revela ningún dato del libro** (ni cantidad de eventos, nombres ni fechas).
+- La clave de 32 bytes se deriva con **Argon2id v0x13** usando la sal y los parámetros del encabezado. La aplicación rechaza parámetros fuera de rango (memoria de 1 024 a 524 288 KiB, iteraciones de 1 a 20, paralelismo de 1 a 16) antes de derivar la clave.
+- El cifrado es **AES-256-GCM** con el nonce del encabezado. El AAD son los **77 bytes crudos del encabezado**, de modo que alterar un solo bit del encabezado invalida la etiqueta.
+- El texto plano autenticado es exactamente el NDJSON de la sección 2.
+
+### 4.2. Envoltorio JSON anterior (solo lectura)
+
+Los archivos creados antes del formato binario son un documento JSON. La aplicación lo reconoce al leerlo como JSON con el campo `formato` igual a `cuentas-claras-respaldo-cifrado`:
 
 ```json
 {
@@ -199,25 +256,27 @@ Cuando el archivo está cifrado, es un documento JSON con el siguiente envoltori
 }
 ```
 
-- La parte en claro **no revela ningún dato del libro** (ni cantidad de eventos, ni nombres, ni fechas).
-- La clave de 32 bytes se deriva con **Argon2id v0x13** usando `sal` y los parámetros `kdf`.
-- El texto plano autenticado es exactamente el NDJSON de la Sección 2, cifrado con **AES-256-GCM** usando `nonce` y el siguiente AAD UTF-8:
+- Derivación y cifrado son los mismos que en 4.1; el AAD es la siguiente cadena UTF-8:
+
   ```text
   cuentas-claras-respaldo-cifrado|v1|argon2id|65536|3|1|aes-256-gcm|<sal_b64>|<nonce_b64>
   ```
+
+- La aplicación verifica ese AAD, los algoritmos y los parámetros antes de aceptar los datos. **Ya no se escribe este formato.** Las versiones anteriores de la aplicación pueden no leer los archivos binarios nuevos.
 
 ---
 
 ## 5. Cómo Reconstruir Saldos sin la Aplicación
 
-1. Si el archivo está cifrado, descifra `datos` con Argon2id + AES-256-GCM usando los parámetros del envoltorio y el AAD anterior.
+1. Si el archivo está cifrado, descífralo según la sección 4: formato binario (4.1) o envoltorio JSON anterior (4.2), usando Argon2id + AES-256-GCM y el AAD que corresponda.
 2. Verifica la línea 1 (`formato == "cuentas-claras-libro"` y `version == 1`).
 3. Lee las líneas 2..N+1, deduplica por `id` y ordena por `(momento_registro, dispositivo_origen, id)`.
 4. Usa aritmética decimal exacta (p. ej. `BigInt` escalado a `10^8` o `Decimal` de Python) aplicando:
    - `CuentaCreada` → `saldo = saldo_inicial`
    - `MovimientoRegistrado` → `+monto` si ingreso, `-monto` si gasto
    - `MovimientoCorregido` → `+diferencia`
-   - `GastoDeGrupoAplicado` → `-monto`
+   - `GastoDeGrupoAplicado` → `-monto`, pero **solo el primero** de cada `evento_servidor_id` en el orden anterior; los siguientes con el mismo `evento_servidor_id` y otra `cuenta_id` no restan
+   - `GastoDeGrupoCuentaResuelta` → al terminar de recorrer todos los eventos, para cada `evento_servidor_id` toma la **última** resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
 
 El repositorio incluye una herramienta de referencia independiente en `tools/reconstruir_saldos.mjs`:
 

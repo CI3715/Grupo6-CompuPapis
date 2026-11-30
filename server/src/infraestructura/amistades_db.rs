@@ -283,10 +283,10 @@ mod tests {
             .await?;
         assert_eq!(base, "cuentas_claras_pruebas");
 
-        sqlx::raw_sql(include_str!("../migrations/001_usuarios.sql"))
+        sqlx::raw_sql(include_str!("../../migrations/001_usuarios.sql"))
             .execute(&pool)
             .await?;
-        sqlx::raw_sql(include_str!("../migrations/010_amistades.sql"))
+        sqlx::raw_sql(include_str!("../../migrations/010_amistades.sql"))
             .execute(&pool)
             .await?;
 

@@ -1,38 +1,21 @@
-//! sincronizacion_personal.rs: Puerto TransporteSincronizacion (Git, Carpeta, Memoria),
-//! almacén de secretos del SO (keyring) y motor de sincronización incremental entre
-//! dispositivos propios sin intervención del servidor (RF-INT-03 a RF-INT-07, RNF-10, RNF-14, RNF-15).
+//! sincronizacion_personal.rs: Adaptadores concretos (keyring del SO, TransporteCarpeta,
+//! TransporteGit, TransporteMemoria) y wrappers con RelojSistema y GeneradorUuid.
+//! Los contratos y casos de uso viven en cuentas_claras_aplicacion::sincronizacion_personal.
 
-use crate::domain::{ErrorDominio, EventoRechazado, RepositorioEventos};
+pub use cuentas_claras_aplicacion::sincronizacion_personal::*;
+
+use crate::domain::ErrorDominio;
 use crate::respaldo::{
-    ParametrosKdf, cifrar_con_parametros, descifrar, escribir_archivo_atomico,
-    parsear_eventos_ndjson, serializar_eventos_ndjson, validar_frase_minima,
+    CifradorArgon2AesGcm, CifradorRespaldo, ParametrosKdf, escribir_archivo_atomico,
 };
 use crate::sqlite_repo::RepositorioSqlite;
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 const SERVICIO_KEYRING: &str = "cuentas-claras-sync-personal";
-const CLAVE_CONFIG_SYNC: &str = "sync_personal_config";
-const CLAVE_ULTIMA_SYNC: &str = "sync_personal_ultima";
-const CLAVE_SECRETO_FRASE: &str = "frase_paso_sync";
-const CLAVE_SECRETO_GIT_TOKEN: &str = "git_credencial_token";
-const EXTENSION_LOTE: &str = ".ccsync";
-const MAX_REINTENTOS_PUBLICACION: usize = 5;
-
-// =========================================================
-// PUERTO DE ALMACÉN DE SECRETOS DEL SISTEMA OPERATIVO
-// =========================================================
-
-pub trait AlmacenSecretos {
-    fn guardar(&self, clave: &str, valor: &str) -> Result<(), ErrorDominio>;
-    fn leer(&self, clave: &str) -> Result<Option<String>, ErrorDominio>;
-    fn eliminar(&self, clave: &str) -> Result<(), ErrorDominio>;
-}
 
 /// Adaptador real respaldado por el almacén de secretos del sistema operativo (keyring).
 pub struct AlmacenSecretosSo {
@@ -137,59 +120,9 @@ impl AlmacenSecretos for AlmacenSecretosMemoria {
 // PUERTO TransporteSincronizacion (RNF-14, RNF-15)
 // =========================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct ReferenciaLote {
-    pub dispositivo_id: String,
-    pub nombre_archivo: String,
-}
-
-impl ReferenciaLote {
-    pub fn clave(&self) -> String {
-        format!("{}/{}", self.dispositivo_id, self.nombre_archivo)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResultadoPublicacion {
-    Publicado,
-    /// El remoto avanzó concurrentemente (Git): el motor debe volver al paso 1 y reintentar.
-    RemotoActualizado,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ErrorTransporte {
-    DestinoInaccesible(String),
-    CredencialesInvalidas,
-    ErrorOperacion(String),
-}
-
-impl ErrorTransporte {
-    pub fn a_error_dominio(&self) -> ErrorDominio {
-        match self {
-            Self::DestinoInaccesible(detalle) => ErrorDominio::nuevo("destino", detalle),
-            Self::CredencialesInvalidas => ErrorDominio::nuevo(
-                "credenciales",
-                "Las credenciales de Git fueron rechazadas. Actualízalas en la configuración de sincronización y vuelve a intentarlo.",
-            ),
-            Self::ErrorOperacion(msg) => ErrorDominio::nuevo("sincronizacion", msg),
-        }
-    }
-}
-
-/// Puerto hexagonal para destinos de sincronización personal (Git, Carpeta, Memoria).
-/// Agregar un destino nuevo solo requiere implementar este trait, sin tocar el dominio.
-pub trait TransporteSincronizacion {
-    fn preparar(&mut self) -> Result<(), ErrorTransporte>;
-    fn listar_lotes(&self) -> Result<Vec<ReferenciaLote>, ErrorTransporte>;
-    fn leer_lote(&self, lote: &ReferenciaLote) -> Result<Vec<u8>, ErrorTransporte>;
-    fn escribir_lote(
-        &mut self,
-        dispositivo_id: &str,
-        nombre_archivo: &str,
-        contenido: &[u8],
-    ) -> Result<(), ErrorTransporte>;
-    fn publicar(&mut self, mensaje: &str) -> Result<ResultadoPublicacion, ErrorTransporte>;
-}
+pub use cuentas_claras_aplicacion::transporte_sincronizacion::{
+    ErrorTransporte, ReferenciaLote, ResultadoPublicacion, TransporteSincronizacion,
+};
 
 fn validar_segmento_seguro(segmento: &str) -> Result<(), ErrorTransporte> {
     if segmento.is_empty()
@@ -864,216 +797,26 @@ impl TransporteSincronizacion for TransporteGit {
 // CONFIGURACIÓN Y MOTOR DE SINCRONIZACIÓN INCREMENTAL
 // =========================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TipoDestinoSync {
-    Carpeta,
-    Git,
+/// Sincroniza lotes cifrados en cuatro pasos usando el puerto de cifrado, RelojSistema y GeneradorUuid.
+pub fn ejecutar_sincronizacion_personal_con_cifrador(
+    repo: &mut RepositorioSqlite,
+    transporte: &mut dyn TransporteSincronizacion,
+    cifrador: &dyn CifradorRespaldo,
+    destino_clave: &str,
+    frase: &str,
+) -> Result<InformeSyncPersonal, ErrorDominio> {
+    ejecutar_sincronizacion_personal_con_puertos(
+        repo,
+        transporte,
+        cifrador,
+        destino_clave,
+        frase,
+        &crate::RelojSistema,
+        &crate::GeneradorUuid,
+    )
 }
 
-/// Configuración pública del destino de sincronización personal.
-/// NUNCA contiene la frase de paso ni contraseñas/tokens de Git (van en AlmacenSecretos).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigSyncPersonal {
-    pub tipo: TipoDestinoSync,
-    /// Ruta de carpeta compartida o URL del repositorio Git (sin credenciales).
-    pub destino: String,
-    /// Rama de Git (solo aplica si tipo == Git).
-    pub rama: Option<String>,
-    /// Usuario de Git opcional (el token/contraseña vive en el almacén de secretos del SO).
-    pub usuario_git: Option<String>,
-}
-
-impl ConfigSyncPersonal {
-    pub fn clave_destino(&self) -> String {
-        let mut hasher = Sha256::new();
-        let prefijo = match self.tipo {
-            TipoDestinoSync::Carpeta => "carpeta",
-            TipoDestinoSync::Git => "git",
-        };
-        hasher.update(prefijo.as_bytes());
-        hasher.update(b":");
-        hasher.update(self.destino.trim().as_bytes());
-        hasher.update(b":");
-        hasher.update(self.rama.as_deref().unwrap_or("main").trim().as_bytes());
-        format!("{:x}", hasher.finalize())
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EstadoConfigSyncPersonal {
-    pub configurado: bool,
-    pub dispositivo_id: String,
-    pub tipo: Option<TipoDestinoSync>,
-    pub destino: Option<String>,
-    pub rama: Option<String>,
-    pub usuario_git: Option<String>,
-    pub tiene_frase: bool,
-    pub tiene_credencial_git: bool,
-    pub ultima_sincronizacion: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InformeSyncPersonal {
-    pub enviados: usize,
-    pub recibidos: usize,
-    pub ya_existian: usize,
-    pub rechazados: Vec<EventoRechazado>,
-    pub ultima_sincronizacion: String,
-}
-
-/// Rechaza URLs de Git que contengan credenciales incrustadas (`https://user:pass@...`).
-pub fn validar_url_sin_credenciales(url: &str) -> Result<(), ErrorDominio> {
-    if let Some(pos_esquema) = url.find("://") {
-        let resto = &url[pos_esquema + 3..];
-        let autoridad = resto.split('/').next().unwrap_or("");
-        if autoridad.contains('@')
-            && (!url.starts_with("ssh://")
-                || autoridad.split('@').next().unwrap_or("").contains(':'))
-        {
-            return Err(ErrorDominio::nuevo(
-                "destino",
-                "No incluyas usuario ni contraseña en la URL del repositorio. Usa los campos de credenciales para guardarlos de forma segura en el sistema operativo.",
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub fn guardar_configuracion_sync(
-    repo: &RepositorioSqlite,
-    secretos: &dyn AlmacenSecretos,
-    config: &ConfigSyncPersonal,
-    frase: Option<&str>,
-    credencial_git: Option<&str>,
-) -> Result<EstadoConfigSyncPersonal, ErrorDominio> {
-    if config.destino.trim().is_empty() {
-        return Err(ErrorDominio::nuevo(
-            "destino",
-            "Indica la ruta de la carpeta compartida o la dirección del repositorio Git.",
-        ));
-    }
-
-    if config.tipo == TipoDestinoSync::Git {
-        validar_url_sin_credenciales(&config.destino)?;
-    }
-
-    // Validar y guardar frase de paso en el almacén de secretos del SO
-    if let Some(f) = frase
-        && !f.is_empty()
-    {
-        validar_frase_minima(f)?;
-        secretos.guardar(CLAVE_SECRETO_FRASE, f)?;
-    } else if secretos.leer(CLAVE_SECRETO_FRASE)?.is_none() {
-        return Err(ErrorDominio::nuevo(
-            "frase",
-            "Ingresa una frase de paso de al menos 12 caracteres para cifrar la sincronización.",
-        ));
-    }
-
-    if let Some(tok) = credencial_git {
-        if tok.trim().is_empty() {
-            secretos.eliminar(CLAVE_SECRETO_GIT_TOKEN)?;
-        } else {
-            secretos.guardar(CLAVE_SECRETO_GIT_TOKEN, tok)?;
-        }
-    }
-
-    let limpia = ConfigSyncPersonal {
-        tipo: config.tipo.clone(),
-        destino: config.destino.trim().to_string(),
-        rama: config
-            .rama
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
-        usuario_git: config
-            .usuario_git
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
-    };
-
-    let json = serde_json::to_string(&limpia)
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo guardar la configuración."))?;
-    repo.guardar_config_local(CLAVE_CONFIG_SYNC, &json)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-
-    obtener_estado_config_sync(repo, secretos)
-}
-
-pub fn obtener_configuracion_sync(
-    repo: &RepositorioSqlite,
-) -> Result<Option<ConfigSyncPersonal>, ErrorDominio> {
-    let raw = repo
-        .obtener_config_local(CLAVE_CONFIG_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    match raw {
-        Some(texto) => {
-            let cfg: ConfigSyncPersonal = serde_json::from_str(&texto).map_err(|_| {
-                ErrorDominio::nuevo(
-                    "almacenamiento",
-                    "La configuración de sincronización guardada no es válida.",
-                )
-            })?;
-            Ok(Some(cfg))
-        }
-        None => Ok(None),
-    }
-}
-
-pub fn obtener_estado_config_sync(
-    repo: &RepositorioSqlite,
-    secretos: &dyn AlmacenSecretos,
-) -> Result<EstadoConfigSyncPersonal, ErrorDominio> {
-    let dispositivo_id = repo
-        .dispositivo_id()
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    let cfg = obtener_configuracion_sync(repo)?;
-    let ultima = repo
-        .obtener_config_local(CLAVE_ULTIMA_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    let tiene_frase = secretos.leer(CLAVE_SECRETO_FRASE).ok().flatten().is_some();
-    let tiene_credencial_git = secretos
-        .leer(CLAVE_SECRETO_GIT_TOKEN)
-        .ok()
-        .flatten()
-        .is_some();
-
-    Ok(EstadoConfigSyncPersonal {
-        configurado: cfg.is_some() && tiene_frase,
-        dispositivo_id,
-        tipo: cfg.as_ref().map(|c| c.tipo.clone()),
-        destino: cfg.as_ref().map(|c| c.destino.clone()),
-        rama: cfg.as_ref().and_then(|c| c.rama.clone()),
-        usuario_git: cfg.as_ref().and_then(|c| c.usuario_git.clone()),
-        tiene_frase,
-        tiene_credencial_git,
-        ultima_sincronizacion: ultima,
-    })
-}
-
-pub fn limpiar_configuracion_sync(
-    repo: &RepositorioSqlite,
-    secretos: &dyn AlmacenSecretos,
-) -> Result<(), ErrorDominio> {
-    repo.eliminar_config_local(CLAVE_CONFIG_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    let _ = secretos.eliminar(CLAVE_SECRETO_FRASE);
-    let _ = secretos.eliminar(CLAVE_SECRETO_GIT_TOKEN);
-    Ok(())
-}
-
-/// Motor de sincronización de 4 pasos (Sección 2.5.3):
-/// 1. Traer lotes no leídos
-/// 2. Fusionar eventos descifrados (Sección 2.1)
-/// 3. Enviar únicamente los eventos locales que faltan en un lote cifrado nuevo (RNF-10)
-/// 4. Publicar (si el remoto cambió en Git, vuelve al paso 1 y reintenta)
+/// Ejecuta el motor de sincronización delegando el cifrado al adaptador real.
 pub fn ejecutar_sincronizacion_personal(
     repo: &mut RepositorioSqlite,
     transporte: &mut dyn TransporteSincronizacion,
@@ -1081,158 +824,14 @@ pub fn ejecutar_sincronizacion_personal(
     frase: &str,
     params_kdf: ParametrosKdf,
 ) -> Result<InformeSyncPersonal, ErrorDominio> {
-    validar_frase_minima(frase)?;
-    let mi_dispositivo = repo
-        .dispositivo_id()
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-
-    let mut total_recibidos = 0usize;
-    let mut total_ya_existian = 0usize;
-    let mut total_enviados = 0usize;
-    let mut todos_rechazados: Vec<EventoRechazado> = Vec::new();
-    let mut pendientes_publicados: Vec<String> = Vec::new();
-    let mut lotes_por_publicar = HashSet::new();
-
-    for intento in 0..MAX_REINTENTOS_PUBLICACION {
-        // Paso 1: Traer
-        transporte.preparar().map_err(|e| e.a_error_dominio())?;
-
-        let lotes_disponibles = transporte.listar_lotes().map_err(|e| e.a_error_dominio())?;
-        let leidos = repo
-            .lotes_leidos_destino(destino_clave)
-            .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-
-        // Paso 2: Descifrar y recopilar todos los lotes nuevos antes de fusionar en conjunto.
-        // Así las dependencias entre dispositivos (p. ej. CuentaCreada en laptop y Movimiento en teléfono)
-        // siempre se proyectan juntas en orden determinista sin importar el orden de los lotes.
-        let mut eventos_recibidos_lotes = Vec::new();
-        let mut claves_lotes_nuevos = Vec::new();
-        let mut ids_en_destino = Vec::new();
-
-        for lote in lotes_disponibles {
-            let clave_lote = lote.clave();
-            if leidos.contains(&clave_lote) || lotes_por_publicar.contains(&clave_lote) {
-                continue;
-            }
-            let bytes = transporte
-                .leer_lote(&lote)
-                .map_err(|e| e.a_error_dominio())?;
-            let plano_bytes = descifrar(&bytes, frase)?;
-            let plano_texto = String::from_utf8(plano_bytes).map_err(|_| {
-                ErrorDominio::nuevo("archivo", crate::respaldo::MENSAJE_FRASE_O_DANADO)
-            })?;
-            let (_enc, eventos) = parsear_eventos_ndjson(&plano_texto)?;
-
-            for ev in &eventos {
-                ids_en_destino.push(ev.id.clone());
-            }
-            eventos_recibidos_lotes.extend(eventos);
-            claves_lotes_nuevos.push(clave_lote);
-        }
-
-        if !claves_lotes_nuevos.is_empty() {
-            let res_fusion = repo
-                .fusionar_eventos(&eventos_recibidos_lotes)
-                .map_err(|e| ErrorDominio::nuevo("sincronizacion", &e))?;
-
-            total_recibidos += res_fusion.nuevos;
-            total_ya_existian += res_fusion.ya_existian;
-            todos_rechazados.extend(res_fusion.rechazados);
-
-            for clave_lote in claves_lotes_nuevos {
-                repo.marcar_lote_leido(destino_clave, &clave_lote)
-                    .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-            }
-            repo.marcar_eventos_enviados(destino_clave, &ids_en_destino)
-                .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-        }
-
-        // Paso 3: Enviar eventos locales que el destino todavía no tiene (RNF-10)
-        let ya_en_destino = repo
-            .eventos_enviados_destino(destino_clave)
-            .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-        let ya_preparados: HashSet<&str> =
-            pendientes_publicados.iter().map(String::as_str).collect();
-
-        let locales = repo
-            .obtener_eventos()
-            .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-        let faltantes: Vec<_> = locales
-            .into_iter()
-            .filter(|ev| !ya_en_destino.contains(&ev.id) && !ya_preparados.contains(ev.id.as_str()))
-            .collect();
-
-        if !faltantes.is_empty() {
-            let ahora = Utc::now();
-            let ndjson = serializar_eventos_ndjson(&faltantes, ahora)?;
-            let cifrado = cifrar_con_parametros(ndjson.as_bytes(), frase, params_kdf)?;
-            let nombre_lote = format!(
-                "{}-{}{EXTENSION_LOTE}",
-                ahora.timestamp_millis(),
-                uuid::Uuid::new_v4()
-            );
-
-            transporte
-                .escribir_lote(&mi_dispositivo, &nombre_lote, &cifrado)
-                .map_err(|e| e.a_error_dominio())?;
-
-            let ref_lote = ReferenciaLote {
-                dispositivo_id: mi_dispositivo.clone(),
-                nombre_archivo: nombre_lote,
-            };
-            lotes_por_publicar.insert(ref_lote.clave());
-
-            for ev in &faltantes {
-                pendientes_publicados.push(ev.id.clone());
-            }
-            total_enviados += faltantes.len();
-        }
-
-        // Paso 4: Publicar
-        let mensaje = format!(
-            "Sincronización Cuentas Claras ({} eventos nuevos)",
-            pendientes_publicados.len()
-        );
-        match transporte
-            .publicar(&mensaje)
-            .map_err(|e| e.a_error_dominio())?
-        {
-            ResultadoPublicacion::Publicado => {
-                for clave in &lotes_por_publicar {
-                    repo.marcar_lote_leido(destino_clave, clave)
-                        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-                }
-                if !pendientes_publicados.is_empty() {
-                    repo.marcar_eventos_enviados(destino_clave, &pendientes_publicados)
-                        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-                }
-                let ahora_iso = Utc::now().to_rfc3339();
-                repo.guardar_config_local(CLAVE_ULTIMA_SYNC, &ahora_iso)
-                    .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-                return Ok(InformeSyncPersonal {
-                    enviados: total_enviados,
-                    recibidos: total_recibidos,
-                    ya_existian: total_ya_existian,
-                    rechazados: todos_rechazados,
-                    ultima_sincronizacion: ahora_iso,
-                });
-            }
-            ResultadoPublicacion::RemotoActualizado => {
-                if intento + 1 == MAX_REINTENTOS_PUBLICACION {
-                    return Err(ErrorDominio::nuevo(
-                        "destino",
-                        "El repositorio cambió varias veces durante la sincronización. Vuelve a intentarlo en unos segundos.",
-                    ));
-                }
-                continue;
-            }
-        }
-    }
-
-    Err(ErrorDominio::nuevo(
-        "destino",
-        "No se pudo completar la publicación en el destino; se reintentará.",
-    ))
+    let adaptador = CifradorArgon2AesGcm::con_parametros(params_kdf);
+    ejecutar_sincronizacion_personal_con_cifrador(
+        repo,
+        transporte,
+        &adaptador,
+        destino_clave,
+        frase,
+    )
 }
 
 /// Construye el transporte real (Carpeta o Git) a partir de la configuración guardada y ejecuta la sincronización.

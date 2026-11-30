@@ -6,7 +6,12 @@ use rust_decimal::Decimal;
 use serde_json::json;
 use std::str::FromStr;
 
-fn registrar<R: RepositorioEventos>(r: &mut R, id: &str, tipo: &str, monto: &str) -> DetalleCuenta {
+fn registrar<R: RepositorioEventos + Reloj + GeneradorId>(
+    r: &mut R,
+    id: &str,
+    tipo: &str,
+    monto: &str,
+) -> DetalleCuenta {
     ejecutar_registrar_movimiento(
         r,
         RegistrarMovimiento {
@@ -394,6 +399,16 @@ fn fecha_civil_caracas_rechaza_manana_aunque_utc_ya_cambio_de_dia() {
 #[test]
 fn inv13_reproyectar_eventos_duplicados_no_duplica_movimientos_ni_ajustes() {
     struct LecturaDuplicada(Vec<EventoLibro>);
+    impl crate::domain::RelojDominio for LecturaDuplicada {
+        fn ahora(&self) -> chrono::DateTime<chrono::Utc> {
+            chrono::Utc::now()
+        }
+    }
+    impl crate::domain::GeneradorIdDominio for LecturaDuplicada {
+        fn nuevo_id(&self) -> String {
+            uuid::Uuid::new_v4().to_string()
+        }
+    }
     impl RepositorioEventos for LecturaDuplicada {
         fn guardar_evento(&mut self, _: &EventoLibro) -> Result<(), String> {
             Err("Solo lectura".into())
@@ -452,7 +467,7 @@ fn desbordamiento_no_agrega_eventos_ni_deja_saldos_parciales() {
 
 #[test]
 fn id_reutilizado_con_otro_contenido_es_error_en_memoria_y_sqlite() {
-    fn verificar<R: RepositorioEventos>(r: &mut R) {
+    fn verificar<R: RepositorioEventos + Reloj + GeneradorId>(r: &mut R) {
         ejecutar_crear_cuenta(r, "Cuenta", "banco", "USD", "100.00", "prueba").unwrap();
         let evento = r.obtener_eventos().unwrap()[0].clone();
         r.guardar_evento(&evento).unwrap();

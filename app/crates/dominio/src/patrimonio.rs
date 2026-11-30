@@ -176,3 +176,147 @@ pub fn ejecutar_consultar_patrimonio<R: RepositorioEventos>(
         faltantes,
     })
 }
+
+// Calcula saldos por cuenta y subtotales por moneda hasta una fecha dada
+pub(crate) fn calcular_saldos_en_fecha(
+    libro: &ProyeccionLibro,
+    fecha_consulta: NaiveDate,
+) -> Result<ResumenCuentas, ErrorDominio> {
+    let mut cuentas = Vec::new();
+    let mut mapa_subtotales: BTreeMap<String, Decimal> = BTreeMap::new();
+
+    // Recorre las cuentas respectando el orden en que fueron creadas
+    for id in &libro.cuentas_orden {
+        if let Some(c) = libro.cuentas.get(id) {
+            if c.fecha_creacion > fecha_consulta.to_string() {
+                continue;
+            }
+            let saldo_fecha = c.saldo_en_fecha(fecha_consulta)?;
+            let moneda = buscar_moneda_en(&c.moneda, &libro.monedas)?;
+
+            // Acumula el subtotal exacto correspondiente a la moneda de la cuenta
+            let subtotal = mapa_subtotales
+                .entry(c.moneda.clone())
+                .or_insert(Decimal::ZERO);
+            *subtotal = sumar_exacto(*subtotal, saldo_fecha)?;
+
+            cuentas.push(Cuenta::nueva(
+                c.id.clone(),
+                c.nombre.clone(),
+                c.tipo.clone(),
+                c.moneda.clone(),
+                Monto {
+                    cantidad: saldo_fecha.round_dp(moneda.decimales),
+                    moneda: c.moneda.clone(),
+                },
+            ));
+        }
+    }
+
+    let mut subtotales = Vec::new();
+
+    // Formatea cada subtotal respetando la escala decimal de su moneda
+    for (codigo, total_dec) in mapa_subtotales {
+        let info_moneda = buscar_moneda_en(&codigo, &libro.monedas)?;
+        subtotales.push(SubtotalMoneda {
+            codigo,
+            simbolo: info_moneda.simbolo,
+            subtotal: format!(
+                "{:.*}",
+                info_moneda.decimales as usize,
+                total_dec.round_dp(info_moneda.decimales)
+            ),
+        });
+    }
+
+    Ok(ResumenCuentas {
+        cuentas,
+        subtotales,
+    })
+}
+
+/// Tasa original seleccionada y sentido de aplicación. Las tasas se reciben
+/// en orden de inserción del libro, con las anuladas ya excluidas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TasaAplicable {
+    pub tasa: Option<TasaCambio>,
+    pub inversa: bool,
+}
+
+pub fn formatear_aviso_tasa_faltante(origen: &str, base: &str, fecha: NaiveDate) -> String {
+    format!(
+        "Falta una tasa de {} a {} con fecha igual o anterior al {}",
+        origen.trim().to_uppercase(),
+        base.trim().to_uppercase(),
+        fecha.format("%d/%m/%Y")
+    )
+}
+
+pub fn buscar_tasa_aplicable(
+    origen: &str,
+    moneda_base: &str,
+    fecha: NaiveDate,
+    tasas: &[TasaCambio],
+) -> Result<TasaAplicable, ErrorDominio> {
+    let origen = origen.trim().to_uppercase();
+    let base = moneda_base.trim().to_uppercase();
+    if origen == base {
+        return Ok(TasaAplicable {
+            tasa: None,
+            inversa: false,
+        });
+    }
+    // Prioridad a la directa vigente; la inversa solo se usa si no hay directa.
+    for inversa in [false, true] {
+        let (desde, hasta) = if inversa {
+            (&base, &origen)
+        } else {
+            (&origen, &base)
+        };
+        let mut mejor: Option<(NaiveDate, &TasaCambio)> = None;
+        for tasa in tasas
+            .iter()
+            .filter(|t| &t.origen == desde && &t.destino == hasta)
+        {
+            let dia =
+                NaiveDate::parse_from_str(&tasa.fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
+            if tasa.valor <= Decimal::ZERO || tasa.valor.scale() > 8 {
+                return Err(error_libro());
+            }
+            if dia <= fecha && mejor.as_ref().is_none_or(|(anterior, _)| dia >= *anterior) {
+                mejor = Some((dia, tasa));
+            }
+        }
+        if let Some((_, tasa)) = mejor {
+            return Ok(TasaAplicable {
+                tasa: Some(tasa.clone()),
+                inversa,
+            });
+        }
+    }
+    Err(ErrorDominio::nuevo(
+        "tasa",
+        &formatear_aviso_tasa_faltante(&origen, &base, fecha),
+    ))
+}
+
+/// Convierte sin redondeo de presentación ni multiplicar por una inversa
+/// previamente aproximada: en sentido inverso divide directamente por la tasa.
+pub fn convertir_monto_a_base(
+    cantidad: Decimal,
+    origen: &str,
+    base: &str,
+    fecha: NaiveDate,
+    tasas: &[TasaCambio],
+) -> Result<(Decimal, Option<TasaCambio>, bool), ErrorDominio> {
+    let aplicable = buscar_tasa_aplicable(origen, base, fecha, tasas)?;
+    let convertido = match &aplicable.tasa {
+        None => Some(cantidad),
+        Some(t) if aplicable.inversa => cantidad.checked_div(t.valor),
+        Some(t) => cantidad.checked_mul(t.valor),
+    }
+    .ok_or_else(|| {
+        ErrorDominio::nuevo("valor", "La conversión excede el rango decimal permitido.")
+    })?;
+    Ok((convertido, aplicable.tasa, aplicable.inversa))
+}

@@ -1,0 +1,18 @@
+[package]
+name = "cuentas-claras-aplicacion"
+version = "0.1.0"
+description = "Capa de aplicación y casos de uso locales de Cuentas Claras"
+authors = ["CompuPapis"]
+license = "MIT"
+repository = "https://github.com/CI3715/Grupo6-CompuPapis"
+edition = "2024"
+rust-version = "1.90"
+
+[dependencies]
+cuentas-claras-dominio = { path = "../dominio" }
+chrono = { version = "0.4", features = ["serde"] }
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1.10", features = ["serde"] }
+sha2 = "0.10"
