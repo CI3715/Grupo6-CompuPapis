@@ -354,6 +354,7 @@ fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDomi
     let mut moneda_base = "USD".to_string();
     let mut ids_movimientos = HashSet::new();
     let mut eventos_servidor_aplicados = HashSet::new();
+    let mut gastos_por_servidor: HashMap<String, DatosGastoDeGrupoAplicado> = HashMap::new();
 
     let ordenados = ordenar_eventos_determinista(eventos);
 
@@ -685,6 +686,17 @@ fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDomi
                     serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
                 let cta = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
                 let moneda = buscar_moneda_en(&cta.moneda, &monedas).map_err(|_| error_libro())?;
+                // Un mismo gasto del servidor se aplica una sola vez. Si otro dispositivo lo
+                // registró con otra cuenta, esa variante no suma: gana la primera en el orden
+                // determinista. Si difiere en algo más que la cuenta, el libro es inconsistente.
+                if let Some(aplicado) = gastos_por_servidor.get(&d.evento_servidor_id) {
+                    let mut esperado = aplicado.clone();
+                    esperado.cuenta_id = d.cuenta_id.clone();
+                    if esperado != d {
+                        return Err(error_libro());
+                    }
+                    continue;
+                }
                 if d.movimiento_id.is_empty()
                     || !ids_movimientos.insert(d.movimiento_id.clone())
                     || d.monto.moneda() != cta.moneda
@@ -714,6 +726,7 @@ fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDomi
                 );
                 cta.gastos_de_grupo.insert(d.movimiento_id.clone());
                 eventos_servidor_aplicados.insert(d.evento_servidor_id.clone());
+                gastos_por_servidor.insert(d.evento_servidor_id.clone(), d.clone());
 
                 let dec = moneda.decimales as usize;
                 cta.movimientos.push(MovimientoVista {

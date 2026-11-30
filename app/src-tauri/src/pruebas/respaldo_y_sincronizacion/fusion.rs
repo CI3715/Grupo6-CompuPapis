@@ -962,3 +962,77 @@ fn fusion_interrumpida_con_conflicto_heredado_no_deja_cambios_parciales() {
     let r2 = b.fusionar_eventos(&eventos_a).unwrap();
     assert_eq!((r2.nuevos, r2.rechazados.len()), (0, 1));
 }
+
+// ---------------------------------------------------------
+// Dos variantes del mismo gasto con ids de evento distintos
+// ---------------------------------------------------------
+
+/// Igual que el evento del formato anterior, pero con un id de evento propio de la
+/// cuenta (así lo generará el formato nuevo). El movimiento sigue siendo el mismo.
+fn evento_gasto_grupo_variante(
+    repo: &RepositorioSqlite,
+    cuenta_id: &str,
+    evento_servidor_id: &str,
+    grupo_id: &str,
+) -> crate::domain::EventoLibro {
+    let mut ev =
+        evento_gasto_grupo_formato_anterior(repo, cuenta_id, evento_servidor_id, grupo_id);
+    ev.id = crate::domain::id_derivado_evento_servidor(
+        &format!("prueba:variante:{cuenta_id}"),
+        evento_servidor_id,
+    );
+    ev
+}
+
+fn ejecutar_variantes_con_ids_distintos(a_primero: bool) {
+    let dir = DirTemp::nuevo("variantes_ids_distintos");
+    let mut a = bd_en(dir.path(), "a");
+    let mut b = bd_en(dir.path(), "b");
+    let disp = a.dispositivo_id().unwrap();
+    let c1 = ejecutar_crear_cuenta(&mut a, "Efectivo", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    let c2 = ejecutar_crear_cuenta(&mut a, "Banco", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
+
+    let servidor_id = Uuid::new_v4().to_string();
+    let grupo = Uuid::new_v4().to_string();
+    let ev_a = evento_gasto_grupo_variante(&a, &c1, &servidor_id, &grupo);
+    let ev_b = evento_gasto_grupo_variante(&b, &c2, &servidor_id, &grupo);
+    assert_ne!(ev_a.id, ev_b.id);
+    assert_eq!(a.fusionar_eventos(&[ev_a]).unwrap().nuevos, 1);
+    assert_eq!(b.fusionar_eventos(&[ev_b]).unwrap().nuevos, 1);
+
+    let pasos = if a_primero {
+        intercambiar(&mut a, &mut b)
+    } else {
+        intercambiar(&mut b, &mut a)
+    };
+    assert_eq!(pasos, [(1, 0), (1, 0)], "cada libro recibe la variante ajena sin rechazos");
+    comprobar_convergencia(&a, &b, &c1, &c2);
+
+    let antes = huella_eventos(&a);
+    let repeticion = if a_primero {
+        intercambiar(&mut a, &mut b)
+    } else {
+        intercambiar(&mut b, &mut a)
+    };
+    assert_eq!(repeticion, [(0, 0), (0, 0)]);
+    assert_eq!(huella_eventos(&a), antes);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+}
+
+#[test]
+fn variantes_con_ids_distintos_se_proyectan_una_sola_vez_a_luego_b() {
+    ejecutar_variantes_con_ids_distintos(true);
+}
+
+#[test]
+fn variantes_con_ids_distintos_se_proyectan_una_sola_vez_b_luego_a() {
+    ejecutar_variantes_con_ids_distintos(false);
+}
+
