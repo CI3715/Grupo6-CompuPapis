@@ -28,6 +28,12 @@ pub const ID_CIFRADO_AES_256_GCM: u8 = 1;
 pub const ID_CIFRADO_MEMORIA: u8 = 2;
 
 pub const MENSAJE_FRASE_O_DANADO: &str = "Frase de paso incorrecta o archivo dañado.";
+/// Advertencia para respaldos cifrados sobre la pérdida irremediable de la frase de paso.
+pub const ADVERTENCIA_EXPORTACION_CIFRADA: &str =
+    "Si olvidas la frase de paso, este respaldo cifrado no se puede recuperar.";
+/// Advertencia para respaldos sin cifrar sobre la ausencia de protección del archivo.
+pub const ADVERTENCIA_EXPORTACION_SIN_CIFRAR: &str =
+    "Este archivo queda sin cifrar y sin protección; cualquiera con acceso podrá leer tus datos.";
 
 pub const TAMANO_SAL: usize = 16;
 pub const TAMANO_NONCE: usize = 12;
@@ -215,7 +221,7 @@ fn leer_u32_be(datos: &[u8], inicio: usize) -> Result<u32, ErrorCifrado> {
     Ok(u32::from_be_bytes(bytes))
 }
 
-/// Resumen del resultado devuelto tras exportar el libro a un archivo en disco.
+/// Resumen del resultado de exportar el libro a disco, incluyendo la advertencia del modo.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumenExportacion {
@@ -223,6 +229,16 @@ pub struct ResumenExportacion {
     pub cantidad_eventos: usize,
     pub cifrado: bool,
     pub fecha_exportacion: String,
+    pub advertencia: String,
+}
+
+/// Resultado en memoria de una exportación, con los bytes generados y su advertencia.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportacionBytes {
+    pub bytes: Vec<u8>,
+    pub cantidad_eventos: usize,
+    pub fecha_exportacion: String,
+    pub advertencia: String,
 }
 
 /// Valida que la frase tenga al menos 12 caracteres útiles y coincida exactamente con su
@@ -711,6 +727,33 @@ pub fn exportar_bytes(
     exportar_bytes_con_cifrador(repo, cifrado, frase, confirmacion, &adaptador)
 }
 
+/// Devuelve la advertencia de seguridad correspondiente al modo de exportación elegido.
+pub fn advertencia_exportacion(cifrado: bool) -> &'static str {
+    if cifrado {
+        ADVERTENCIA_EXPORTACION_CIFRADA
+    } else {
+        ADVERTENCIA_EXPORTACION_SIN_CIFRAR
+    }
+}
+
+/// Exporta eventos a bytes y adjunta la advertencia del modo elegido.
+pub fn exportar_bytes_con_advertencia(
+    repo: &impl RepositorioEventos,
+    cifrado: bool,
+    frase: Option<&str>,
+    confirmacion: Option<&str>,
+    params_kdf: ParametrosKdf,
+) -> Result<ExportacionBytes, ErrorDominio> {
+    let (bytes, cantidad_eventos, fecha_exportacion) =
+        exportar_bytes(repo, cifrado, frase, confirmacion, params_kdf)?;
+    Ok(ExportacionBytes {
+        bytes,
+        cantidad_eventos,
+        fecha_exportacion,
+        advertencia: advertencia_exportacion(cifrado).to_string(),
+    })
+}
+
 /// Valida, descifra e importa eventos usando el puerto de cifrado.
 pub fn importar_bytes_con_cifrador(
     repo: &mut RepositorioSqlite,
@@ -787,7 +830,7 @@ pub fn escribir_archivo_atomico(ruta: &Path, contenido: &[u8]) -> Result<(), Err
     Ok(())
 }
 
-/// Exporta el libro completo a un archivo en disco (cifrado o sin cifrar).
+/// Exporta el libro completo a un archivo en disco devolviendo su advertencia.
 pub fn exportar_a_archivo(
     repo: &impl RepositorioEventos,
     ruta: &Path,
@@ -795,19 +838,20 @@ pub fn exportar_a_archivo(
     frase: Option<&str>,
     confirmacion: Option<&str>,
 ) -> Result<ResumenExportacion, ErrorDominio> {
-    let (bytes, cantidad_eventos, fecha_exportacion) = exportar_bytes(
+    let resultado = exportar_bytes_con_advertencia(
         repo,
         cifrado,
         frase,
         confirmacion,
         ParametrosKdf::estandar(),
     )?;
-    escribir_archivo_atomico(ruta, &bytes)?;
+    escribir_archivo_atomico(ruta, &resultado.bytes)?;
     Ok(ResumenExportacion {
         ruta: ruta.to_string_lossy().to_string(),
-        cantidad_eventos,
+        cantidad_eventos: resultado.cantidad_eventos,
         cifrado,
-        fecha_exportacion,
+        fecha_exportacion: resultado.fecha_exportacion,
+        advertencia: resultado.advertencia,
     })
 }
 
@@ -925,118 +969,6 @@ mod tests {
         // La comparación exacta respeta los espacios externos si ambos campos son idénticos.
         assert!(validar_frase_doble("  abcdefghijkl  ", "  abcdefghijkl  ").is_ok());
         let err_sin_espacios = validar_frase_doble("  abcdefghijkl  ", "abcdefghijkl").unwrap_err();
-        verificar_error_legible(&err_sin_espacios, "confirmacion");
-
-        // Coincidencia exacta válida en ASCII y Unicode.
-        assert!(validar_frase_doble("abcdefghijkl", "abcdefghijkl").is_ok());
-        assert!(validar_frase_doble("áéíóúñ😀12345", "áéíóúñ😀12345").is_ok());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Comprueba que el error de dominio señale el campo esperado con un mensaje claro y sin trazas técnicas.
-    fn verificar_error_legible(error: &ErrorDominio, campo_esperado: &str) {
-        assert_eq!(error.campo, campo_esperado);
-        assert!(!error.mensaje.trim().is_empty());
-
-        let mensaje_bajo = error.mensaje.to_lowercase();
-        let marcas_tecnicas = [
-            "panic",
-            "backtrace",
-            "stack",
-            "unwrap",
-            "::",
-            "errorcifrado",
-            "errordominio",
-        ];
-        for marca in marcas_tecnicas {
-            assert!(
-                !mensaje_bajo.contains(marca),
-                "El mensaje no debe exponer detalles técnicos ({marca}): {}",
-                error.mensaje
-            );
-        }
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_vacia() {
-        let error = validar_frase_minima("").unwrap_err();
-        verificar_error_legible(&error, "frase");
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_solo_espacios_y_blancos() {
-        let casos = [
-            "            ",
-            "                ",
-            "\t\n   \r\n     ",
-        ];
-        for frase in casos {
-            let error = validar_frase_minima(frase).unwrap_err();
-            verificar_error_legible(&error, "frase");
-        }
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_relleno_con_espacios() {
-        let casos = ["   abc123   ", "  12345678901  "];
-        for frase in casos {
-            let error = validar_frase_minima(frase).unwrap_err();
-            verificar_error_legible(&error, "frase");
-        }
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_once_caracteres_ascii_y_unicode() {
-        let frase_ascii = "12345678901";
-        assert_eq!(frase_ascii.chars().count(), 11);
-        let error_ascii = validar_frase_minima(frase_ascii).unwrap_err();
-        verificar_error_legible(&error_ascii, "frase");
-
-        let frase_unicode = "áéíóúñ😀😀😀😀😀";
-        assert_eq!(frase_unicode.chars().count(), 11);
-        assert!(frase_unicode.len() > LONGITUD_MINIMA_FRASE);
-        let error_unicode = validar_frase_minima(frase_unicode).unwrap_err();
-        verificar_error_legible(&error_unicode, "frase");
-    }
-
-    #[test]
-    fn validar_frase_minima_acepta_doce_caracteres_ascii_y_unicode() {
-        let frase_ascii = "abcdefghijkl";
-        assert_eq!(frase_ascii.chars().count(), 12);
-        assert!(validar_frase_minima(frase_ascii).is_ok());
-
-        let frase_unicode = "áéíóúñ😀12345";
-        assert_eq!(frase_unicode.chars().count(), 12);
-        assert!(validar_frase_minima(frase_unicode).is_ok());
-    }
-
-    #[test]
-    fn validar_frase_doble_rechaza_frase_invalida_y_confirmacion_distinta() {
-        // Frases inválidas incluso cuando la confirmación es idéntica deben fallar en "frase".
-        for frase_invalida in ["", "            ", "   abc123   "] {
-            let error = validar_frase_doble(frase_invalida, frase_invalida).unwrap_err();
-            verificar_error_legible(&error, "frase");
-        }
-
-        // Confirmación distinta falla en "confirmacion".
-        let err_distinta = validar_frase_doble("mi-frase-123", "mi-frase-124").unwrap_err();
-        verificar_error_legible(&err_distinta, "confirmacion");
-
-        // Diferencia sutil de espacio extra al inicio o al final falla en "confirmacion".
-        let err_espacio_final = validar_frase_doble("mi-frase-123", "mi-frase-123 ").unwrap_err();
-        verificar_error_legible(&err_espacio_final, "confirmacion");
-
-        let err_espacio_inicio = validar_frase_doble("mi-frase-123", " mi-frase-123").unwrap_err();
-        verificar_error_legible(&err_espacio_inicio, "confirmacion");
-
-        // La comparación exacta respeta los espacios externos si ambos campos son idénticos.
-        assert!(validar_frase_doble("  abcdefghijkl  ", "  abcdefghijkl  ").is_ok());
-        let err_sin_espacios =
-            validar_frase_doble("  abcdefghijkl  ", "abcdefghijkl").unwrap_err();
         verificar_error_legible(&err_sin_espacios, "confirmacion");
 
         // Coincidencia exacta válida en ASCII y Unicode.
