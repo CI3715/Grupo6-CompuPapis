@@ -1,10 +1,8 @@
-mod aplicacion;
+pub mod aplicacion;
+pub mod criptografia;
 mod postgres;
 pub mod repositorio;
-use argon2::{
-    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
-    password_hash::{SaltString, rand_core::OsRng},
-};
+use aplicacion::ErrorAplicacion;
 use axum::{
     Json, Router,
     extract::{State as AxumState, rejection::JsonRejection},
@@ -12,8 +10,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Duration, Utc};
-use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
-use repositorio::ErrorRepositorio;
+use criptografia::{PasswordArgon2, ServicioToken, TokenJwt};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -56,11 +53,11 @@ struct Credenciales {
 }
 #[derive(Clone, Serialize)]
 pub struct Usuario {
-    id: Uuid,
-    nombre_usuario: String,
-    nombre_visible: String,
-    correo: String,
-    fecha_alta: DateTime<Utc>,
+    pub id: Uuid,
+    pub nombre_usuario: String,
+    pub nombre_visible: String,
+    pub correo: String,
+    pub fecha_alta: DateTime<Utc>,
 }
 #[derive(Serialize)]
 struct Sesion {
@@ -77,20 +74,6 @@ type ApiError = (StatusCode, Json<Error>);
 fn error(status: StatusCode, campo: &'static str, mensaje: &'static str) -> ApiError {
     (status, Json(Error { campo, mensaje }))
 }
-fn interno() -> ApiError {
-    error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "general",
-        "No se pudo completar la operación.",
-    )
-}
-fn credenciales_invalidas() -> ApiError {
-    error(
-        StatusCode::UNAUTHORIZED,
-        "general",
-        "Correo o contraseña incorrectos.",
-    )
-}
 fn token_invalido() -> ApiError {
     error(
         StatusCode::UNAUTHORIZED,
@@ -98,63 +81,35 @@ fn token_invalido() -> ApiError {
         "Sesión inválida o vencida.",
     )
 }
-
-fn validar_registro(r: &Registro) -> Result<(), ApiError> {
-    if !(3..=30).contains(&r.nombre_usuario.len())
-        || !r
-            .nombre_usuario
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'_')
-    {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "nombre_usuario",
-            "Usa entre 3 y 30 letras minúsculas, dígitos, puntos o guiones bajos.",
-        ));
-    }
-    if r.nombre_visible.trim().is_empty() {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "nombre_visible",
-            "El nombre visible es obligatorio.",
-        ));
-    }
-    if !correo_valido(&r.correo) {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
+fn mapear_error(err: ErrorAplicacion) -> ApiError {
+    match err {
+        ErrorAplicacion::Invalido { campo, mensaje } => {
+            error(StatusCode::BAD_REQUEST, campo, mensaje)
+        }
+        ErrorAplicacion::CorreoDuplicado => error(
+            StatusCode::CONFLICT,
             "correo",
-            "Introduce un correo válido.",
-        ));
+            "Este campo ya está registrado.",
+        ),
+        ErrorAplicacion::NombreDuplicado => error(
+            StatusCode::CONFLICT,
+            "nombre_usuario",
+            "Este campo ya está registrado.",
+        ),
+        ErrorAplicacion::CredencialesInvalidas => error(
+            StatusCode::UNAUTHORIZED,
+            "general",
+            "Correo o contraseña incorrectos.",
+        ),
+        ErrorAplicacion::TokenInvalido => token_invalido(),
+        ErrorAplicacion::Interno => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "general",
+            "No se pudo completar la operación.",
+        ),
     }
-    if r.password.chars().count() < 10 {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "password",
-            "La contraseña debe tener al menos 10 caracteres.",
-        ));
-    }
-    Ok(())
 }
-fn correo_valido(correo: &str) -> bool {
-    let Some((local, dominio)) = correo.split_once('@') else {
-        return false;
-    };
-    !local.is_empty()
-        && !local.starts_with('.')
-        && !local.ends_with('.')
-        && !local.contains("..")
-        && local
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&c))
-        && dominio.len() <= 253
-        && dominio.split('.').count() >= 2
-        && dominio.split('.').all(|p| {
-            !p.is_empty()
-                && !p.starts_with('-')
-                && !p.ends_with('-')
-                && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        })
-}
+
 async fn registrar(
     AxumState(s): AxumState<State>,
     body: Result<Json<Registro>, JsonRejection>,
@@ -166,39 +121,20 @@ async fn registrar(
             "Datos de registro inválidos.",
         )
     })?;
-    validar_registro(&r)?;
-    let hash = tokio::task::spawn_blocking(move || {
-        Argon2::default()
-            .hash_password(r.password.as_bytes(), &SaltString::generate(&mut OsRng))
-            .map(|h| h.to_string())
-            .map(|h| (r.nombre_usuario, r.nombre_visible, r.correo, h))
-            .map_err(|_| ())
-    })
+    let usuario = aplicacion::registrar_usuario(
+        &s.pool,
+        &PasswordArgon2,
+        Uuid::new_v4(),
+        &r.nombre_usuario,
+        &r.nombre_visible,
+        &r.correo,
+        &r.password,
+    )
     .await
-    .map_err(|_| interno())?
-    .map_err(|_| interno())?;
-    let result =
-        aplicacion::registrar(&s.pool, Uuid::new_v4(), &hash.0, &hash.1, &hash.2, &hash.3).await;
-    match result {
-        Ok(usuario) => Ok((StatusCode::CREATED, Json(usuario))),
-        Err(ErrorRepositorio::CorreoDuplicado) => Err(error(
-            StatusCode::CONFLICT,
-            "correo",
-            "Este campo ya está registrado.",
-        )),
-        Err(ErrorRepositorio::NombreDuplicado) => Err(error(
-            StatusCode::CONFLICT,
-            "nombre_usuario",
-            "Este campo ya está registrado.",
-        )),
-        Err(ErrorRepositorio::Almacenamiento) => Err(interno()),
-    }
+    .map_err(mapear_error)?;
+    Ok((StatusCode::CREATED, Json(usuario)))
 }
-#[derive(Serialize, Deserialize)]
-struct Claims {
-    sub: Uuid,
-    exp: usize,
-}
+
 async fn iniciar(
     AxumState(s): AxumState<State>,
     body: Result<Json<Credenciales>, JsonRejection>,
@@ -210,57 +146,27 @@ async fn iniciar(
             "Datos de inicio de sesión inválidos.",
         )
     })?;
-    let row = aplicacion::buscar_por_correo(&s.pool, &c.correo)
-        .await
-        .map_err(|_| interno())?;
-    // Mantiene el mismo trabajo de verificación cuando el usuario no existe.
-    let hash = row.as_ref().map(|r| r.hash.clone()).unwrap_or_else(|| "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$u6B8ACMG5q7AnDYaOAYTL3R4cO3l5EfE0rZp8Qm8STI".into());
-    let valid = tokio::task::spawn_blocking(move || {
-        PasswordHash::new(&hash).ok().is_some_and(|h| {
-            Argon2::default()
-                .verify_password(c.password.as_bytes(), &h)
-                .is_ok()
-        })
-    })
-    .await
-    .map_err(|_| interno())?;
-    let row = row.filter(|_| valid).ok_or_else(credenciales_invalidas)?;
-    let user = row.usuario;
-    let vencimiento = Utc::now() + s.duracion_sesion;
-    let token = encode(
-        &Header::default(),
-        &Claims {
-            sub: user.id,
-            exp: vencimiento.timestamp() as usize,
-        },
-        &EncodingKey::from_secret(s.secret.as_bytes()),
-    )
-    .map_err(|_| interno())?;
+    let tokens = TokenJwt::new(&s.secret, s.duracion_sesion);
+    let (token, vencimiento, usuario) =
+        aplicacion::iniciar_sesion(&s.pool, &PasswordArgon2, &tokens, &c.correo, &c.password)
+            .await
+            .map_err(mapear_error)?;
     Ok(Json(Sesion {
         token,
         vencimiento,
-        usuario: user,
+        usuario,
     }))
 }
+
 pub(crate) fn autenticar(headers: &HeaderMap, state: &State) -> Result<Uuid, StatusCode> {
     let token = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    let mut validation = Validation::default();
-    validation.leeway = 0;
-    let claims = decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(state.secret.as_bytes()),
-        &validation,
-    )
-    .map_err(|_| StatusCode::UNAUTHORIZED)?
-    .claims;
-    if claims.exp <= Utc::now().timestamp() as usize {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    Ok(claims.sub)
+    TokenJwt::new(&state.secret, state.duracion_sesion)
+        .verificar(token)
+        .map_err(|_| StatusCode::UNAUTHORIZED)
 }
 
 async fn perfil(
@@ -272,34 +178,13 @@ async fn perfil(
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "))
         .ok_or_else(token_invalido)?;
-
-    let mut validation = Validation::default();
-    validation.leeway = 0; // Sin margen de tolerancia
-
-    let claims = decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(s.secret.as_bytes()),
-        &validation,
-    )
-    .map_err(|err| {
-        // Imprime o verifica si el error específico fue por expiración (ExpiredSignature)
-        println!("Error decodificando token: {:?}", err);
-        token_invalido()
-    })?
-    .claims;
-
-    // Comprobación manual adicional por seguridad estricta
-    let ahora_timestamp = Utc::now().timestamp() as usize;
-    if claims.exp < ahora_timestamp {
-        return Err(token_invalido()); // Retorna 401 Unauthorized si ya pasó el tiempo
-    }
-
-    let user = aplicacion::buscar_por_id(&s.pool, claims.sub)
+    let tokens = TokenJwt::new(&s.secret, s.duracion_sesion);
+    let user = aplicacion::obtener_perfil(&s.pool, &tokens, token)
         .await
-        .map_err(|_| interno())?
-        .ok_or_else(token_invalido)?;
+        .map_err(mapear_error)?;
     Ok(Json(user))
 }
+
 pub fn routes(state: State) -> Router {
     Router::new()
         .route("/usuarios", post(registrar))
@@ -311,6 +196,17 @@ pub fn routes(state: State) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use argon2::{
+        Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+        password_hash::{SaltString, rand_core::OsRng},
+    };
+    use criptografia::Claims;
+    use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
+
+    fn validar_registro(r: &Registro) -> Result<(), ApiError> {
+        aplicacion::validar_registro(&r.nombre_usuario, &r.nombre_visible, &r.correo, &r.password)
+            .map_err(mapear_error)
+    }
     use sqlx::Row;
     fn registro() -> Registro {
         Registro {

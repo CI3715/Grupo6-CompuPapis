@@ -1,42 +1,164 @@
-//! Operaciones de identidad independientes del adaptador de persistencia.
+//! Casos de uso y validaciones de identidad independientes de HTTP y PostgreSQL.
 use super::Usuario;
-use super::repositorio::{ErrorRepositorio, RepositorioIdentidad, UsuarioConClave};
+use super::criptografia::{HASH_SIMULADO, ServicioPassword, ServicioToken};
+use super::repositorio::{ErrorRepositorio, RepositorioIdentidad};
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-pub(super) async fn registrar<R: RepositorioIdentidad>(
-    repo: &R,
-    id: Uuid,
-    nombre: &str,
-    visible: &str,
+#[derive(Debug, PartialEq, Eq)]
+pub enum ErrorAplicacion {
+    Invalido {
+        campo: &'static str,
+        mensaje: &'static str,
+    },
+    CorreoDuplicado,
+    NombreDuplicado,
+    CredencialesInvalidas,
+    TokenInvalido,
+    Interno,
+}
+
+pub fn correo_valido(correo: &str) -> bool {
+    let Some((local, dominio)) = correo.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&c))
+        && dominio.len() <= 253
+        && dominio.split('.').count() >= 2
+        && dominio.split('.').all(|p| {
+            !p.is_empty()
+                && !p.starts_with('-')
+                && !p.ends_with('-')
+                && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+}
+
+pub fn validar_registro(
+    nombre_usuario: &str,
+    nombre_visible: &str,
     correo: &str,
-    hash: &str,
-) -> Result<Usuario, ErrorRepositorio> {
-    repo.crear(id, nombre, visible.trim(), &correo.to_lowercase(), hash)
+    password: &str,
+) -> Result<(), ErrorAplicacion> {
+    if !(3..=30).contains(&nombre_usuario.len())
+        || !nombre_usuario
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'_')
+    {
+        return Err(ErrorAplicacion::Invalido {
+            campo: "nombre_usuario",
+            mensaje: "Usa entre 3 y 30 letras minúsculas, dígitos, puntos o guiones bajos.",
+        });
+    }
+    if nombre_visible.trim().is_empty() {
+        return Err(ErrorAplicacion::Invalido {
+            campo: "nombre_visible",
+            mensaje: "El nombre visible es obligatorio.",
+        });
+    }
+    if !correo_valido(correo) {
+        return Err(ErrorAplicacion::Invalido {
+            campo: "correo",
+            mensaje: "Introduce un correo válido.",
+        });
+    }
+    if password.chars().count() < 10 {
+        return Err(ErrorAplicacion::Invalido {
+            campo: "password",
+            mensaje: "La contraseña debe tener al menos 10 caracteres.",
+        });
+    }
+    Ok(())
+}
+
+pub async fn registrar_usuario<R: RepositorioIdentidad, P: ServicioPassword>(
+    repo: &R,
+    passwords: &P,
+    id: Uuid,
+    nombre_usuario: &str,
+    nombre_visible: &str,
+    correo: &str,
+    password: &str,
+) -> Result<Usuario, ErrorAplicacion> {
+    validar_registro(nombre_usuario, nombre_visible, correo, password)?;
+    let hash = passwords
+        .hashear(password)
         .await
+        .map_err(|_| ErrorAplicacion::Interno)?;
+    repo.crear(
+        id,
+        nombre_usuario,
+        nombre_visible.trim(),
+        &correo.to_lowercase(),
+        &hash,
+    )
+    .await
+    .map_err(|err| match err {
+        ErrorRepositorio::CorreoDuplicado => ErrorAplicacion::CorreoDuplicado,
+        ErrorRepositorio::NombreDuplicado => ErrorAplicacion::NombreDuplicado,
+        ErrorRepositorio::Almacenamiento => ErrorAplicacion::Interno,
+    })
 }
 
-pub(super) async fn buscar_por_correo<R: RepositorioIdentidad>(
+pub async fn iniciar_sesion<R: RepositorioIdentidad, P: ServicioPassword, T: ServicioToken>(
     repo: &R,
+    passwords: &P,
+    tokens: &T,
     correo: &str,
-) -> Result<Option<UsuarioConClave>, ErrorRepositorio> {
-    repo.por_correo(correo).await
+    password: &str,
+) -> Result<(String, DateTime<Utc>, Usuario), ErrorAplicacion> {
+    let row = repo
+        .por_correo(correo)
+        .await
+        .map_err(|_| ErrorAplicacion::Interno)?;
+    let hash = row
+        .as_ref()
+        .map(|r| r.hash.as_str())
+        .unwrap_or(HASH_SIMULADO);
+    let valida = passwords
+        .verificar(password, hash)
+        .await
+        .map_err(|_| ErrorAplicacion::Interno)?;
+    let usuario = row
+        .filter(|_| valida)
+        .ok_or(ErrorAplicacion::CredencialesInvalidas)?
+        .usuario;
+    let (token, vencimiento) = tokens
+        .emitir(usuario.id)
+        .map_err(|_| ErrorAplicacion::Interno)?;
+    Ok((token, vencimiento, usuario))
 }
 
-pub(super) async fn buscar_por_id<R: RepositorioIdentidad>(
+pub async fn obtener_perfil<R: RepositorioIdentidad, T: ServicioToken>(
     repo: &R,
-    id: Uuid,
-) -> Result<Option<Usuario>, ErrorRepositorio> {
-    repo.por_id(id).await
+    tokens: &T,
+    token: &str,
+) -> Result<Usuario, ErrorAplicacion> {
+    let id = tokens
+        .verificar(token)
+        .map_err(|_| ErrorAplicacion::TokenInvalido)?;
+    repo.por_id(id)
+        .await
+        .map_err(|_| ErrorAplicacion::Interno)?
+        .ok_or(ErrorAplicacion::TokenInvalido)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::repositorio::UsuarioConClave;
+    use chrono::Duration;
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct Fake(Mutex<Vec<(Usuario, String)>>);
-    impl RepositorioIdentidad for Fake {
+    struct FakeRepo(Mutex<Vec<(Usuario, String)>>);
+
+    impl RepositorioIdentidad for FakeRepo {
         async fn crear(
             &self,
             id: Uuid,
@@ -60,11 +182,12 @@ mod tests {
                 nombre_usuario: nombre.into(),
                 nombre_visible: visible.into(),
                 correo: correo.into(),
-                fecha_alta: chrono::Utc::now(),
+                fecha_alta: Utc::now(),
             };
             usuarios.push((usuario.clone(), hash.into()));
             Ok(usuario)
         }
+
         async fn por_correo(
             &self,
             correo: &str,
@@ -80,6 +203,7 @@ mod tests {
                     hash: hash.clone(),
                 }))
         }
+
         async fn por_id(&self, id: Uuid) -> Result<Option<Usuario>, ErrorRepositorio> {
             Ok(self
                 .0
@@ -91,83 +215,225 @@ mod tests {
         }
     }
 
+    struct FakePassword;
+    impl ServicioPassword for FakePassword {
+        async fn hashear(&self, password: &str) -> Result<String, ()> {
+            Ok(format!("hash:{password}"))
+        }
+        async fn verificar(&self, password: &str, hash: &str) -> Result<bool, ()> {
+            Ok(hash == format!("hash:{password}"))
+        }
+    }
+
+    struct FakeToken;
+    impl ServicioToken for FakeToken {
+        fn emitir(&self, usuario_id: Uuid) -> Result<(String, DateTime<Utc>), ()> {
+            Ok((
+                format!("tok:{usuario_id}"),
+                Utc::now() + Duration::minutes(60),
+            ))
+        }
+        fn verificar(&self, token: &str) -> Result<Uuid, ()> {
+            token
+                .strip_prefix("tok:")
+                .and_then(|raw| Uuid::parse_str(raw).ok())
+                .ok_or(())
+        }
+    }
+
     #[tokio::test]
-    async fn casos_de_identidad_funcionan_con_repositorio_falso() {
-        let repo = Fake::default();
+    async fn registro_inicio_sesion_y_perfil_con_puertos_falsos() {
+        let repo = FakeRepo::default();
         let id = Uuid::new_v4();
-        let usuario = registrar(&repo, id, "ana", " Ana ", "ANA@example.com", "hash")
-            .await
-            .unwrap();
+
+        let usuario = registrar_usuario(
+            &repo,
+            &FakePassword,
+            id,
+            "ana_1",
+            " Ana ",
+            "ANA@example.com",
+            "clave-segura-123",
+        )
+        .await
+        .unwrap();
         assert_eq!(usuario.correo, "ana@example.com");
         assert_eq!(usuario.nombre_visible, "Ana");
-        assert_eq!(
-            buscar_por_correo(&repo, "ANA@example.com")
-                .await
-                .unwrap()
-                .unwrap()
-                .hash,
-            "hash"
-        );
-        assert_eq!(buscar_por_id(&repo, id).await.unwrap().unwrap().id, id);
+
+        let (token, _, sesion_user) = iniciar_sesion(
+            &repo,
+            &FakePassword,
+            &FakeToken,
+            "ana@example.com",
+            "clave-segura-123",
+        )
+        .await
+        .unwrap();
+        assert_eq!(sesion_user.id, id);
+
+        let perfil = obtener_perfil(&repo, &FakeToken, &token).await.unwrap();
+        assert_eq!(perfil.id, id);
+    }
+
+    #[tokio::test]
+    async fn registro_rechaza_datos_invalidos_y_duplicados() {
+        let repo = FakeRepo::default();
+
         assert!(matches!(
-            registrar(
+            registrar_usuario(
                 &repo,
+                &FakePassword,
                 Uuid::new_v4(),
-                "otro",
-                "Otro",
-                "ANA@example.com",
-                "hash"
+                "ab",
+                "Ana",
+                "ana@example.com",
+                "1234567890"
             )
             .await,
-            Err(ErrorRepositorio::CorreoDuplicado)
+            Err(ErrorAplicacion::Invalido {
+                campo: "nombre_usuario",
+                ..
+            })
         ));
-        assert!(
-            buscar_por_id(&repo, Uuid::new_v4())
-                .await
-                .unwrap()
-                .is_none()
-        );
-    }
-    
-#[tokio::test]
-    async fn nombre_de_usuario_duplicado_es_rechazado() {
-        let repo = Fake::default();
-        registrar(&repo, Uuid::new_v4(), "ana", "Ana", "ana@example.com", "h1")
-            .await
-            .unwrap();
+        assert!(matches!(
+            registrar_usuario(
+                &repo,
+                &FakePassword,
+                Uuid::new_v4(),
+                "ana",
+                "   ",
+                "ana@example.com",
+                "1234567890"
+            )
+            .await,
+            Err(ErrorAplicacion::Invalido {
+                campo: "nombre_visible",
+                ..
+            })
+        ));
+        assert!(matches!(
+            registrar_usuario(
+                &repo,
+                &FakePassword,
+                Uuid::new_v4(),
+                "ana",
+                "Ana",
+                "correo-malo",
+                "1234567890"
+            )
+            .await,
+            Err(ErrorAplicacion::Invalido {
+                campo: "correo",
+                ..
+            })
+        ));
+        assert!(matches!(
+            registrar_usuario(
+                &repo,
+                &FakePassword,
+                Uuid::new_v4(),
+                "ana",
+                "Ana",
+                "ana@example.com",
+                "corta"
+            )
+            .await,
+            Err(ErrorAplicacion::Invalido {
+                campo: "password",
+                ..
+            })
+        ));
 
-        let resultado = registrar(
+        registrar_usuario(
             &repo,
+            &FakePassword,
             Uuid::new_v4(),
             "ana",
-            "Otra Ana",
-            "otra@example.com",
-            "h2",
+            "Ana",
+            "ana@example.com",
+            "1234567890",
         )
-        .await;
+        .await
+        .unwrap();
 
-        assert!(matches!(resultado, Err(ErrorRepositorio::NombreDuplicado)));
+        assert_eq!(
+            registrar_usuario(
+                &repo,
+                &FakePassword,
+                Uuid::new_v4(),
+                "otra",
+                "Otra",
+                "ANA@example.com",
+                "1234567890"
+            )
+            .await
+            .err(),
+            Some(ErrorAplicacion::CorreoDuplicado)
+        );
+        assert_eq!(
+            registrar_usuario(
+                &repo,
+                &FakePassword,
+                Uuid::new_v4(),
+                "ana",
+                "Otra",
+                "otra@example.com",
+                "1234567890"
+            )
+            .await
+            .err(),
+            Some(ErrorAplicacion::NombreDuplicado)
+        );
     }
 
     #[tokio::test]
-    async fn buscar_por_correo_inexistente_devuelve_none() {
-        let repo = Fake::default();
-        let encontrado = buscar_por_correo(&repo, "nadie@example.com").await.unwrap();
-        assert!(encontrado.is_none());
-    }
+    async fn credenciales_invalidas_y_token_invalido_son_rechazados() {
+        let repo = FakeRepo::default();
+        registrar_usuario(
+            &repo,
+            &FakePassword,
+            Uuid::new_v4(),
+            "beto",
+            "Beto",
+            "beto@example.com",
+            "clave-correcta-1",
+        )
+        .await
+        .unwrap();
 
-    #[tokio::test]
-    async fn buscar_por_correo_es_insensible_a_mayusculas() {
-        let repo = Fake::default();
-        registrar(&repo, Uuid::new_v4(), "beto", "Beto", "Beto@Example.com", "h1")
-            .await
-            .unwrap();
+        let err_clave = iniciar_sesion(
+            &repo,
+            &FakePassword,
+            &FakeToken,
+            "beto@example.com",
+            "clave-incorrecta",
+        )
+        .await
+        .err();
+        let err_inexistente = iniciar_sesion(
+            &repo,
+            &FakePassword,
+            &FakeToken,
+            "noexiste@example.com",
+            "clave-incorrecta",
+        )
+        .await
+        .err();
+        assert_eq!(err_clave, Some(ErrorAplicacion::CredencialesInvalidas));
+        assert_eq!(err_inexistente, err_clave);
 
-        let encontrado = buscar_por_correo(&repo, "BETO@EXAMPLE.COM")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(encontrado.usuario.nombre_usuario, "beto");
-        assert_eq!(encontrado.usuario.correo, "beto@example.com");
+        assert_eq!(
+            obtener_perfil(&repo, &FakeToken, "token-alterado")
+                .await
+                .err(),
+            Some(ErrorAplicacion::TokenInvalido)
+        );
+        let token_huerfano = format!("tok:{}", Uuid::new_v4());
+        assert_eq!(
+            obtener_perfil(&repo, &FakeToken, &token_huerfano)
+                .await
+                .err(),
+            Some(ErrorAplicacion::TokenInvalido)
+        );
     }
 }
