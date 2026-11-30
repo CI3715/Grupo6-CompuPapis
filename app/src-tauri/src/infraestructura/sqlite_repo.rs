@@ -599,6 +599,27 @@ impl RepositorioSqlite {
                 &p.fecha,
                 &p.monto_parte,
             )?;
+            // Si este gasto ya está en el libro (por ejemplo, llegó por fusión desde otro
+            // dispositivo), no se crea otra variante con otra cuenta: la parte pendiente
+            // queda atendida. Cambiar la cuenta de un gasto ya aplicado se hace con una
+            // resolución explícita, no al elegir la cuenta del grupo.
+            let ya_aplicado: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM eventos_libro
+                     WHERE tipo = 'GastoDeGrupoAplicado'
+                       AND json_extract(datos_json, '$.evento_servidor_id') = ?1)",
+                    params![p.id],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if ya_aplicado {
+                tx.execute(
+                    &self.sql("DELETE FROM pendientes_aplicar WHERE id = ?1"),
+                    params![p.id],
+                )
+                .map_err(|e| e.to_string())?;
+                continue;
+            }
             let cant =
                 rust_decimal::Decimal::from_str(&p.monto_parte).map_err(|e| e.to_string())?;
             let momento_gasto = self.momento_determinista_gasto_grupo(cuenta_id, &p.fecha);
@@ -615,7 +636,7 @@ impl RepositorioSqlite {
             };
 
             let evento = EventoLibro {
-                id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-ev", &p.id),
+                id: crate::domain::id_evento_gasto_grupo(&p.id, cuenta_id),
                 tipo: "GastoDeGrupoAplicado".to_string(),
                 momento_registro: momento_gasto,
                 dispositivo_origen: "servidor".to_string(),
@@ -623,7 +644,7 @@ impl RepositorioSqlite {
             };
 
             tx.execute(
-                "INSERT OR IGNORE INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
+                "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
                     evento.id,

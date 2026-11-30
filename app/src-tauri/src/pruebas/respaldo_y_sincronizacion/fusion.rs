@@ -955,3 +955,126 @@ fn id_de_evento_de_gasto_de_grupo_depende_de_la_cuenta_y_es_estable() {
         "no debe coincidir con el id del formato anterior"
     );
 }
+
+// ---------------------------------------------------------
+// Partes pendientes (el usuario elige la cuenta después de descargar)
+// ---------------------------------------------------------
+
+/// A eligió Efectivo y aplicó el gasto. B descargó la misma parte sin cuenta elegida,
+/// así que la tiene pendiente.
+fn escenario_parte_pendiente(
+    dir: &Path,
+) -> (RepositorioSqlite, RepositorioSqlite, String, String, String, EventoCambioRecibido) {
+    let mut a = bd_en(dir, "a");
+    let mut b = bd_en(dir, "b");
+    let disp = a.dispositivo_id().unwrap();
+    let c1 = ejecutar_crear_cuenta(&mut a, "Efectivo", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    let c2 = ejecutar_crear_cuenta(&mut a, "Banco", "efectivo", "USD", "200.00", &disp)
+        .unwrap()
+        .id()
+        .to_string();
+    b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
+
+    let grupo = Uuid::new_v4().to_string();
+    a.elegir_cuenta_grupo(&grupo, &c1).unwrap();
+    let cambio = EventoCambioRecibido {
+        id: Uuid::new_v4().to_string(),
+        cursor: 1,
+        tipo: "gasto_grupo".into(),
+        grupo_id: grupo.clone(),
+        grupo_nombre: "Viaje".into(),
+        gasto_id: Uuid::new_v4().to_string(),
+        concepto: "Hotel".into(),
+        fecha: "2026-11-20".into(),
+        moneda: "USD".into(),
+        monto_parte: "33.33".into(),
+        incluye_centimos_redondeo: false,
+    };
+    assert_eq!(a.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap(), 1);
+    b.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap();
+    assert_eq!(b.listar_pendientes_aplicar().unwrap().len(), 1);
+    (a, b, c1, c2, grupo, cambio)
+}
+
+fn contar_gastos_grupo(repo: &RepositorioSqlite) -> usize {
+    repo.obtener_eventos()
+        .unwrap()
+        .iter()
+        .filter(|e| e.tipo == "GastoDeGrupoAplicado")
+        .count()
+}
+
+#[test]
+fn parte_pendiente_ya_aplicada_por_fusion_no_crea_una_segunda_variante() {
+    let dir = DirTemp::nuevo("pendiente_ya_aplicada");
+    let (mut a, mut b, c1, c2, grupo, _) = escenario_parte_pendiente(dir.path());
+
+    // El gasto llega por fusión antes de que B elija cuenta.
+    b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
+    assert_eq!(contar_gastos_grupo(&b), 1);
+
+    // B elige otra cuenta: la parte pendiente se da por atendida sin crear otro evento.
+    assert_eq!(b.elegir_cuenta_grupo(&grupo, &c2).unwrap(), 0);
+    assert!(b.listar_pendientes_aplicar().unwrap().is_empty());
+    assert_eq!(contar_gastos_grupo(&b), 1, "no debe haber segunda variante");
+
+    let r = a.fusionar_eventos(&b.obtener_eventos().unwrap()).unwrap();
+    assert_eq!((r.nuevos, r.rechazados.len()), (0, 0));
+    comprobar_convergencia(&a, &b, &c1, &c2);
+}
+
+#[test]
+fn parte_pendiente_y_descarga_directa_con_la_misma_cuenta_generan_el_mismo_evento() {
+    let dir = DirTemp::nuevo("pendiente_misma_cuenta");
+    let (mut a, mut b, c1, c2, grupo, _) = escenario_parte_pendiente(dir.path());
+
+    // B elige la misma cuenta que A antes de sincronizar.
+    assert_eq!(b.elegir_cuenta_grupo(&grupo, &c1).unwrap(), 1);
+    assert!(b.listar_pendientes_aplicar().unwrap().is_empty());
+
+    assert_eq!(intercambiar(&mut a, &mut b), [(0, 0), (0, 0)]);
+    assert_eq!(contar_gastos_grupo(&a), 1);
+    assert_eq!(contar_gastos_grupo(&b), 1);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+}
+
+fn ejecutar_pendiente_con_cuentas_distintas(a_primero: bool) {
+    let dir = DirTemp::nuevo("pendiente_cuentas_distintas");
+    let (mut a, mut b, c1, c2, grupo, cambio) = escenario_parte_pendiente(dir.path());
+
+    // B elige Banco antes de sincronizar; A aplicó el gasto a Efectivo.
+    assert_eq!(b.elegir_cuenta_grupo(&grupo, &c2).unwrap(), 1);
+
+    let pasos = if a_primero {
+        intercambiar(&mut a, &mut b)
+    } else {
+        intercambiar(&mut b, &mut a)
+    };
+    assert_eq!((pasos[0].1, pasos[1].1), (0, 0), "no debe haber rechazos");
+    comprobar_convergencia(&a, &b, &c1, &c2);
+
+    let antes = huella_eventos(&a);
+    let repeticion = if a_primero {
+        intercambiar(&mut a, &mut b)
+    } else {
+        intercambiar(&mut b, &mut a)
+    };
+    assert_eq!(repeticion, [(0, 0), (0, 0)]);
+    assert_eq!(a.aplicar_lote_cambios(1, vec![cambio.clone()]).unwrap(), 0);
+    assert_eq!(b.aplicar_lote_cambios(1, vec![cambio]).unwrap(), 0);
+    assert_eq!(huella_eventos(&a), antes);
+    comprobar_convergencia(&a, &b, &c1, &c2);
+}
+
+#[test]
+fn parte_pendiente_con_cuenta_distinta_converge_sincronizando_a_luego_b() {
+    ejecutar_pendiente_con_cuentas_distintas(true);
+}
+
+#[test]
+fn parte_pendiente_con_cuenta_distinta_converge_sincronizando_b_luego_a() {
+    ejecutar_pendiente_con_cuentas_distintas(false);
+}
