@@ -360,4 +360,48 @@ fn exportar_importar_moneda_propia() {
     // Chequeamos que el saldo siga siendo el correcto
     let detalle = ejecutar_obtener_detalle_cuenta(&destino, cid).unwrap();
     assert_eq!(detalle.saldo_actual, "1.11111110");
+
+    // Cerramos y volvemos a abrir el libro
+    drop(destino);
+    let destino = bd_en(dir.path(), "destino");
+
+    let original = ejecutar_obtener_detalle_cuenta(&repo, cid).unwrap();
+    let restaurado = ejecutar_obtener_detalle_cuenta(&destino, cid).unwrap();
+
+    assert_eq!(original.saldo_actual, restaurado.saldo_actual);
+
+    let mov_a = serde_json::to_value(&original.movimientos).unwrap();
+    let mov_b = serde_json::to_value(&restaurado.movimientos).unwrap();
+
+    assert_eq!(mov_a, mov_b);
+    assert_eq!(
+        ejecutar_listar_cuentas(&repo).unwrap().cuentas,
+        ejecutar_listar_cuentas(&destino).unwrap().cuentas
+    );
+    assert_eq!(
+        ejecutar_listar_tasas(&repo).unwrap(),
+        ejecutar_listar_tasas(&destino).unwrap()
+    );
+    assert_eq!(ejecutar_obtener_moneda_base(&destino).unwrap(), "BTC");
+
+    // Revisamos el saldo con la herramienta externa
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/reconstruir_saldos.mjs");
+
+    let salida = Command::new("node")
+        .arg(script)
+        .arg(&ruta)
+        .output()
+        .unwrap();
+
+    assert!(salida.status.success());
+
+    let datos: serde_json::Value = serde_json::from_slice(&salida.stdout).unwrap();
+
+    assert_eq!(datos["cantidadEventos"].as_u64().unwrap(), antes.len() as u64);
+    assert_eq!(datos["monedaBase"], "BTC");
+    assert_eq!(datos["tasasVigentes"], 1);
+    assert_eq!(datos["cuentas"][0]["moneda"], "BTC");
+    assert_eq!(datos["cuentas"][0]["saldo"], "1.11111110");
+
 }
