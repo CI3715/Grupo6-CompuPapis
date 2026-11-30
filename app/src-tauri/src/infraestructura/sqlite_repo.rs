@@ -356,43 +356,13 @@ impl RepositorioSqlite {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| "No se pudo iniciar la importación.".to_string())?;
 
-        let mut libro = leer_eventos(&tx)
+        let existentes = leer_eventos(&tx)
             .map_err(|_| "No se pudieron leer los eventos locales del libro.".to_string())?;
-        let cant = libro.len();
-        let mut pos = std::collections::HashMap::new();
-        let mut res = ResultadoFusion::default();
+        let (nuevos, res) =
+            cuentas_claras_aplicacion::fusion_eventos::preparar_fusion(&existentes, entrantes)
+                .map_err(|e| e.mensaje)?;
 
-        // Guardamos la posición de cada evento
-        for (i, ev) in libro.iter().enumerate() {
-            pos.insert(ev.id.clone(), i);
-        }
-
-        // Revisamos los eventos que llegaron
-        for ev in entrantes {
-            if let Some(&i) = pos.get(&ev.id) {
-                if crate::domain::eventos_equivalentes(&libro[i], ev) {
-                    res.ya_existian += 1;
-                } else {
-                    res.rechazados.push(crate::domain::EventoRechazado {
-                        evento_id: ev.id.clone(),
-                        motivo: "El identificador ya existe en el libro con un contenido distinto."
-                            .to_string(),
-                    });
-                }
-
-                continue;
-            }
-
-            pos.insert(ev.id.clone(), libro.len());
-            libro.push(ev.clone());
-        }
-
-        // Revisamos el libro antes de guardar los eventos nuevos
-        if libro.len() > cant {
-            crate::domain::validar_proyeccion_eventos(&libro).map_err(|e| e.mensaje)?;
-        }
-
-        for ev in &libro[cant..] {
+        for ev in &nuevos {
             tx.execute(
                 "INSERT INTO eventos_libro
                 (id, tipo, momento_registro, dispositivo_origen, datos_json)
@@ -406,8 +376,6 @@ impl RepositorioSqlite {
                 ],
             )
             .map_err(|_| "No se pudo guardar el evento.".to_string())?;
-
-            res.nuevos += 1;
         }
 
         tx.commit()

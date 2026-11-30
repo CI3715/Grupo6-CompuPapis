@@ -92,6 +92,8 @@ fn gastos_grupo_en_distintas_cuentas() {
 
     assert_eq!(res_a.rechazados[0].evento_id, ev_a[3].id);
     assert_eq!(res_b.rechazados[0].evento_id, ev_b[3].id);
+    assert!(res_a.rechazados[0].motivo.contains("cuentas elegidas"));
+    assert!(res_b.rechazados[0].motivo.contains("cuentas elegidas"));
 
     assert_eq!(a.obtener_eventos().unwrap(), ev_a);
     assert_eq!(b.obtener_eventos().unwrap(), ev_b);
