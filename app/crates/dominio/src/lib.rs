@@ -252,7 +252,15 @@ pub fn validar_proyeccion_eventos(eventos: &[EventoLibro]) -> Result<(), ErrorDo
     proyectar_libro(eventos).map(|_| ())
 }
 
-pub trait RepositorioEventos {
+pub trait RelojDominio {
+    fn ahora(&self) -> DateTime<Utc>;
+}
+
+pub trait GeneradorIdDominio {
+    fn nuevo_id(&self) -> String;
+}
+
+pub trait RepositorioEventos: RelojDominio + GeneradorIdDominio {
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String>;
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String>;
 
@@ -905,7 +913,7 @@ pub fn ejecutar_crear_cuenta<R: RepositorioEventos>(
         monto_inicial.moneda(),
         monto_inicial.cantidad(),
     )?;
-    let cuenta_id = uuid::Uuid::new_v4().to_string();
+    let cuenta_id = repo.nuevo_id();
     let datos = DatosCuentaCreada {
         cuenta_id: cuenta_id.clone(),
         nombre: nombre_limpio.to_string(),
@@ -914,9 +922,9 @@ pub fn ejecutar_crear_cuenta<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: repo.nuevo_id(),
         tipo: "CuentaCreada".to_string(),
-        momento_registro: Utc::now(),
+        momento_registro: repo.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -1036,9 +1044,9 @@ pub fn ejecutar_crear_categoria<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: repo.nuevo_id(),
         tipo: "CategoriaCreada".to_string(),
-        momento_registro: Utc::now(),
+        momento_registro: repo.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -1093,7 +1101,9 @@ pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
     let monto = Monto::desde_str_con_moneda(monto_str, &moneda, "monto", false)?;
 
     // Valida la fecha (formato YYYY-MM-DD y no futura)
-    let fecha_limpia = validar_fecha_movimiento(fecha_str, Local::now().date_naive())?.to_string();
+    let fecha_limpia =
+        validar_fecha_movimiento(fecha_str, repo.ahora().with_timezone(&Local).date_naive())?
+            .to_string();
 
     // Valida la categoría (no vacía, existente y del mismo tipo)
     let cat_limpia = categoria_str.trim();
@@ -1144,7 +1154,7 @@ pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
         .filter(|n| !n.is_empty());
 
     let datos = DatosMovimientoRegistrado {
-        movimiento_id: uuid::Uuid::new_v4().to_string(),
+        movimiento_id: repo.nuevo_id(),
         cuenta_id: cuenta_id.to_string(),
         tipo,
         monto,
@@ -1154,9 +1164,9 @@ pub fn ejecutar_registrar_movimiento<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: repo.nuevo_id(),
         tipo: "MovimientoRegistrado".to_string(),
-        momento_registro: Utc::now(),
+        momento_registro: repo.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -1233,7 +1243,12 @@ pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
     sumar_exacto(cta.ajustes, diferencia)?;
     sumar_exacto(cta.saldo_actual()?, diferencia)?;
     validar_efecto_subtotal(&proyeccion, &cta.moneda, diferencia)?;
-    let hoy_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
+    let hoy_str = repo
+        .ahora()
+        .with_timezone(&Local)
+        .date_naive()
+        .format("%Y-%m-%d")
+        .to_string();
 
     let dec = moneda.decimales as usize;
 
@@ -1243,7 +1258,7 @@ pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
     );
 
     let datos = DatosMovimientoCorregido {
-        ajuste_id: uuid::Uuid::new_v4().to_string(),
+        ajuste_id: repo.nuevo_id(),
         movimiento_original_id: movimiento_id.to_string(),
         cuenta_id: cuenta_id.to_string(),
         monto_correcto,
@@ -1253,9 +1268,9 @@ pub fn ejecutar_corregir_movimiento<R: RepositorioEventos>(
     };
 
     let evento = EventoLibro {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: repo.nuevo_id(),
         tipo: "MovimientoCorregido".to_string(),
-        momento_registro: Utc::now(),
+        momento_registro: repo.ahora(),
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -1443,8 +1458,10 @@ pub fn ejecutar_listar_cuentas_en_fecha<R: RepositorioEventos>(
     repo: &R,
     fecha_consulta: NaiveDate,
 ) -> Result<ResumenCuentas, ErrorDominio> {
-    let fecha_consulta =
-        validar_fecha_movimiento(&fecha_consulta.to_string(), Local::now().date_naive())?;
+    let fecha_consulta = validar_fecha_movimiento(
+        &fecha_consulta.to_string(),
+        repo.ahora().with_timezone(&Local).date_naive(),
+    )?;
     // Lee los eventos del repositorio local para reconstruir el libro
     let eventos = match repo.obtener_eventos() {
         Ok(e) => e,
@@ -1546,31 +1563,49 @@ pub fn convertir_monto_a_base(
     Ok((convertido, aplicable.tasa, aplicable.inversa))
 }
 
-// ==========================================
-// ADAPTADOR EN MEMORIA Y PRUEBAS (Sección 3)
-// ==========================================
-#[derive(Default)]
-pub struct RepositorioEnMemoria {
-    eventos: Vec<EventoLibro>,
-}
-
-impl RepositorioEventos for RepositorioEnMemoria {
-    fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
-        if let Some(existente) = self.eventos.iter().find(|e| e.id == evento.id) {
-            if existente != evento {
-                return Err("El identificador ya pertenece a otro evento.".into());
-            }
-        } else {
-            self.eventos.push(evento.clone());
-        }
-        Ok(())
-    }
-
-    fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String> {
-        Ok(self.eventos.clone())
-    }
-}
-
-
 mod patrimonio;
 pub use patrimonio::*;
+
+#[cfg(test)]
+mod pruebas_puertos {
+    use super::*;
+    use std::cell::Cell;
+
+    #[derive(Default)]
+    struct Fake {
+        eventos: Vec<EventoLibro>,
+        secuencia: Cell<usize>,
+    }
+    impl RelojDominio for Fake {
+        fn ahora(&self) -> DateTime<Utc> {
+            DateTime::parse_from_rfc3339("2026-01-01T12:00:00Z")
+                .unwrap()
+                .with_timezone(&Utc)
+        }
+    }
+    impl GeneradorIdDominio for Fake {
+        fn nuevo_id(&self) -> String {
+            let n = self.secuencia.get();
+            self.secuencia.set(n + 1);
+            format!("id-{n}")
+        }
+    }
+    impl RepositorioEventos for Fake {
+        fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
+            self.eventos.push(evento.clone());
+            Ok(())
+        }
+        fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String> {
+            Ok(self.eventos.clone())
+        }
+    }
+    #[test]
+    fn crear_cuenta_usa_reloj_y_identificadores_inyectados() {
+        let mut repo = Fake::default();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Prueba", "efectivo", "USD", "10", "equipo").unwrap();
+        assert_eq!(cuenta.id(), "id-0");
+        assert_eq!(repo.eventos[0].id, "id-1");
+        assert_eq!(repo.eventos[0].momento_registro, repo.ahora());
+    }
+}

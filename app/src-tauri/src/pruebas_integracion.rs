@@ -394,6 +394,16 @@ fn fecha_civil_caracas_rechaza_manana_aunque_utc_ya_cambio_de_dia() {
 #[test]
 fn inv13_reproyectar_eventos_duplicados_no_duplica_movimientos_ni_ajustes() {
     struct LecturaDuplicada(Vec<EventoLibro>);
+    impl crate::domain::RelojDominio for LecturaDuplicada {
+        fn ahora(&self) -> chrono::DateTime<chrono::Utc> {
+            chrono::Utc::now()
+        }
+    }
+    impl crate::domain::GeneradorIdDominio for LecturaDuplicada {
+        fn nuevo_id(&self) -> String {
+            uuid::Uuid::new_v4().to_string()
+        }
+    }
     impl RepositorioEventos for LecturaDuplicada {
         fn guardar_evento(&mut self, _: &EventoLibro) -> Result<(), String> {
             Err("Solo lectura".into())

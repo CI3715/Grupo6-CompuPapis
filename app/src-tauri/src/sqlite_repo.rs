@@ -1044,6 +1044,17 @@ impl RepositorioSqlite {
     }
 }
 
+impl crate::domain::RelojDominio for RepositorioSqlite {
+    fn ahora(&self) -> DateTime<Utc> {
+        Utc::now()
+    }
+}
+impl crate::domain::GeneradorIdDominio for RepositorioSqlite {
+    fn nuevo_id(&self) -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+}
+
 impl RepositorioEventos for RepositorioSqlite {
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
         let mut conn = self.abrir()?;

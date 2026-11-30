@@ -10,6 +10,8 @@ pub mod sqlite_repo;
 pub mod tasas_monedas;
 
 #[cfg(test)]
+mod memoria_pruebas;
+#[cfg(test)]
 mod pruebas_entrega8;
 
 #[cfg(test)]

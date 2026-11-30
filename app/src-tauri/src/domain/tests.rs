@@ -1,5 +1,8 @@
 use super::*;
 use crate::pruebas_tasas_monedas::{aviso_faltante, consultar_fixture_en_fecha};
+use chrono::{NaiveDate, Utc};
+use rust_decimal::Decimal;
+use std::str::FromStr;
 
 #[test]
 fn proyeccion_usa_instante_dispositivo_e_identificador_sin_depender_del_orden_recibido() {
@@ -567,6 +570,8 @@ fn probar_crear_cuentas() {
     repetidos.push(eventos[0].clone());
 
     let mut libro = RepositorioEnMemoria::default();
-    for evento in &repetidos { libro.guardar_evento(evento).unwrap(); }
+    for evento in &repetidos {
+        libro.guardar_evento(evento).unwrap();
+    }
     assert_eq!(ejecutar_listar_cuentas(&libro).unwrap().cuentas.len(), 4);
 }
