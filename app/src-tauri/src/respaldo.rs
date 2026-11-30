@@ -1065,3 +1065,57 @@ mod tests {
         assert!(validar_frase_doble("áéíóúñ😀12345", "áéíóúñ😀12345").is_ok());
     }
 }
+
+#[cfg(test)]
+mod compatibilidad_json_anterior {
+    use super::*;
+
+    #[test]
+    fn descifra_respaldo_json_publicado_por_version_anterior() {
+        let frase = "una frase de prueba segura";
+        let params = ParametrosKdf::para_pruebas();
+        let sal = [7u8; TAMANO_SAL];
+        let nonce = [9u8; TAMANO_NONCE];
+        let sal_b64 = B64.encode(sal);
+        let nonce_b64 = B64.encode(nonce);
+        let aad = format!(
+            "{}|v{}|{}|{}|{}|{}|{}|{}|{}",
+            FORMATO_CIFRADO,
+            VERSION_FORMATO_ACTUAL,
+            ALGORITMO_KDF,
+            params.memoria_kib,
+            params.iteraciones,
+            params.paralelismo,
+            ALGORITMO_CIFRADO,
+            sal_b64,
+            nonce_b64
+        );
+        let clave = derivar_clave_argon2(frase, &sal, params).unwrap();
+        let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, clave.as_ref()).unwrap());
+        let mut datos = b"libro anterior".to_vec();
+        key.seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(aad.as_bytes()),
+            &mut datos,
+        )
+        .unwrap();
+        let archivo = ArchivoCifrado {
+            formato: FORMATO_CIFRADO.into(),
+            version: VERSION_FORMATO_ACTUAL,
+            kdf: InfoKdf {
+                algoritmo: ALGORITMO_KDF.into(),
+                memoria_kib: params.memoria_kib,
+                iteraciones: params.iteraciones,
+                paralelismo: params.paralelismo,
+            },
+            cifrado: ALGORITMO_CIFRADO.into(),
+            sal: sal_b64,
+            nonce: nonce_b64,
+            datos: B64.encode(datos),
+        };
+        let bytes = serde_json::to_vec(&archivo).unwrap();
+        assert!(es_archivo_cifrado(&bytes));
+        assert_eq!(descifrar(&bytes, frase).unwrap(), b"libro anterior");
+        assert!(descifrar(&bytes, "frase incorrecta").is_err());
+    }
+}

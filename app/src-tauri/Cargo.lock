@@ -67,6 +67,8 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
+ "cuentas-claras-aplicacion",
+ "cuentas-claras-dominio",
  "keyring",
  "log",
  "reqwest 0.12.28",
@@ -657,6 +659,28 @@ name = "ctor"
 version = "1.0.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "914a755b7c2d4af2bdcff7ce1739e2db9a1b81a9b07123d8015786ae03c0980d"
+
+[[package]]
+name = "cuentas-claras-aplicacion"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "cuentas-claras-dominio",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cuentas-claras-dominio"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2",
+ "uuid",
+]
 
 [[package]]
 name = "darling"

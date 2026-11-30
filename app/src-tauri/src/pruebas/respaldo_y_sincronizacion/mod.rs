@@ -1,4 +1,4 @@
-//! pruebas_entrega8.rs: Pruebas automatizadas de la Entrega 8
+//! Pruebas de respaldo, fusión y sincronización entre dispositivos
 //! - Fusión: idempotencia, orden indistinto, conflicto de contenido, archivo antiguo, restauración, gastos de grupo
 //! - Cifrado: ida y vuelta (producción y pruebas), frase incorrecta, archivo alterado, versión no soportada, privacidad
 //! - Contrato del puerto TransporteSincronizacion para los 3 adaptadores: Memoria, Carpeta y Git (RNF-14, RNF-15)
@@ -29,7 +29,8 @@ struct DirTemp(PathBuf);
 
 impl DirTemp {
     fn nuevo(prefijo: &str) -> Self {
-        let ruta = std::env::temp_dir().join(format!("cc_e8_{prefijo}_{}", Uuid::new_v4()));
+        let ruta =
+            std::env::temp_dir().join(format!("cc_prueba_libro_{prefijo}_{}", Uuid::new_v4()));
         std::fs::create_dir_all(&ruta).unwrap();
         Self(ruta)
     }

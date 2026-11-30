@@ -1,6 +1,7 @@
 # Verificación automatizada de la Entrega 8
 
-Corrimos las 107 pruebas de Rust del cliente, incluyendo las 28 de la Entrega 8 y todas pasaron sin errores.
+Las pruebas de respaldo y sincronización están organizadas por funcionalidad en `app/src-tauri/src/pruebas/respaldo_y_sincronizacion`. Consulta el catálogo de pruebas para ejecutarlas con bases SQLite y destinos temporales.
+
 
 Los escenarios comprobados incluyen:
 

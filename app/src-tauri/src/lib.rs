@@ -1,40 +1,54 @@
+#[path = "infraestructura/autenticacion.rs"]
 mod autenticacion;
 mod diagnostico_libro;
 pub mod respaldo;
 pub mod sincronizacion;
 pub mod sincronizacion_personal;
+#[path = "infraestructura/social.rs"]
 mod social;
 use crate::domain::RegistrarMovimiento;
 pub mod domain;
+#[path = "infraestructura/sqlite_repo.rs"]
 pub mod sqlite_repo;
 pub mod tasas_monedas;
 
 #[cfg(test)]
-mod pruebas_entrega8;
+#[path = "pruebas/soporte/memoria_pruebas.rs"]
+mod memoria_pruebas;
+#[cfg(test)]
+#[path = "pruebas/respaldo_y_sincronizacion/mod.rs"]
+mod pruebas_respaldo_y_sincronizacion;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_integracion.rs"]
 mod pruebas_integracion;
 
 #[cfg(test)]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_patrimonio.rs"]
 mod pruebas_patrimonio;
 
 // Registra el módulo de pruebas de tasas y monedas para cargo test
 #[cfg(test)]
+#[path = "pruebas/sincronizacion_grupal/pruebas_sincronizacion.rs"]
 mod pruebas_sincronizacion;
 #[cfg(test)]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_tasas_cambio.rs"]
 mod pruebas_tasas_cambio;
 #[cfg(test)]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_tasas_monedas.rs"]
 mod pruebas_tasas_monedas;
 
 // Importa los tipos y casos de uso del dominio, incluyendo consulta de patrimonio
 use domain::{
     Categoria, Cuenta, DetalleCuenta, ErrorDominio, Moneda, ResumenCuentas, TasaCambio,
-    ejecutar_corregir_movimiento, ejecutar_crear_categoria, ejecutar_crear_cuenta,
-    ejecutar_listar_categorias, ejecutar_listar_cuentas, ejecutar_listar_monedas,
-    ejecutar_obtener_detalle_cuenta, ejecutar_obtener_moneda_base, ejecutar_registrar_movimiento,
+    ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_categoria_con_puertos,
+    ejecutar_crear_cuenta_con_puertos, ejecutar_listar_categorias, ejecutar_listar_cuentas,
+    ejecutar_listar_monedas, ejecutar_obtener_detalle_cuenta, ejecutar_obtener_moneda_base,
+    ejecutar_registrar_movimiento_con_puertos,
 };
 
 use sqlite_repo::RepositorioSqlite;
@@ -367,13 +381,15 @@ fn crear_cuenta(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_crear_cuenta(
+    ejecutar_crear_cuenta_con_puertos(
         &mut *repo,
         &nombre,
         &tipo,
         &moneda,
         &saldo_inicial,
         &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
     )
 }
 
@@ -408,7 +424,14 @@ fn crear_categoria(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_crear_categoria(&mut *repo, &nombre, &tipo, &state.dispositivo_id)
+    ejecutar_crear_categoria_con_puertos(
+        &mut *repo,
+        &nombre,
+        &tipo,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
 }
 
 #[tauri::command]
@@ -425,7 +448,7 @@ fn registrar_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_registrar_movimiento(
+    ejecutar_registrar_movimiento_con_puertos(
         &mut *repo,
         RegistrarMovimiento {
             cuenta_id: &cuenta_id,
@@ -436,6 +459,8 @@ fn registrar_movimiento(
             nota_opt: nota,
             dispositivo_id: &state.dispositivo_id,
         },
+        &RelojSistema,
+        &GeneradorUuid,
     )
 }
 
@@ -450,12 +475,14 @@ fn corregir_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_corregir_movimiento(
+    ejecutar_corregir_movimiento_con_puertos(
         &mut *repo,
         &cuenta_id,
         &movimiento_id,
         &monto_correcto,
         &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
     )
 }
 
