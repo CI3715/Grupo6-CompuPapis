@@ -1,6 +1,9 @@
 # Verificación automatizada de la Entrega 8
 
-La ejecución de `cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8 -- --test-threads=1` completó 24 pruebas con éxito, sin fallos ni pruebas ignoradas. Usa bases SQLite y destinos temporales, sin modificar el libro personal.
+Las pruebas de respaldo y sincronización están organizadas por funcionalidad en `app/src-tauri/src/pruebas/respaldo_y_sincronizacion`. Consulta el catálogo de pruebas para ejecutarlas con bases SQLite y destinos temporales.
+
+
+En la integración de las ramas de respaldo, base de datos y arquitectura se ejecutaron 135 pruebas del cliente sin fallos; la prueba del llavero real se ejecutó por separado y pasó usando una sesión privada de D-Bus y un llavero temporal. Las 52 pruebas del servidor, incluidas las de PostgreSQL, pasaron en una base temporal. También pasaron las pruebas y la compilación del frontend, y Clippy sin advertencias para cliente y servidor.
 
 Los escenarios comprobados incluyen:
 
@@ -11,3 +14,5 @@ Los escenarios comprobados incluyen:
 - Reintentos y publicación fallida simulados, rutas inválidas y comprobaciones de privacidad en los lotes y la configuración.
 
 El contrato de Git se ejecuta sobre un repositorio local temporal. La interrupción de publicación y los errores de conexión se simulan; esta ejecución no comprueba credenciales de Git remotas ni una interrupción real durante el envío. Tampoco acredita la interacción o presentación visual en ventanas Tauri. La [guía de sincronización](guia-sincronizacion-personal.md) describe el flujo con dos instalaciones.
+
+Cuando dos dispositivos aplican el mismo gasto grupal a cuentas diferentes antes de sincronizar, los eventos tienen el mismo identificador y distinto contenido. La fusión informa el conflicto y conserva ambos libros; no existe todavía una operación que reconcilie automáticamente esa elección.

@@ -1,4 +1,43 @@
 use super::*;
+use crate::domain::ErrorDominio;
+use crate::sincronizacion_personal::{
+    AlmacenSecretosSo, CLAVE_SECRETO_FRASE, CLAVE_SECRETO_GIT_TOKEN, CredencialesGit,
+    limpiar_configuracion_sync, obtener_estado_config_sync,
+};
+use std::collections::HashSet;
+
+/// Recorre un directorio y agrega todas las rutas de archivos encontradas.
+fn recolectar_archivos_recursivo(dir: &Path, salida: &mut Vec<PathBuf>) {
+    let Ok(entradas) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entrada in entradas.flatten() {
+        let ruta = entrada.path();
+        if ruta.is_dir() {
+            recolectar_archivos_recursivo(&ruta, salida);
+        } else if ruta.is_file() {
+            salida.push(ruta);
+        }
+    }
+}
+
+/// Lista los nombres de scripts temporales de GIT_ASKPASS presentes en el directorio temporal.
+fn listar_scripts_askpass_en_temp() -> HashSet<String> {
+    let Ok(entradas) = std::fs::read_dir(std::env::temp_dir()) else {
+        return HashSet::new();
+    };
+    entradas
+        .flatten()
+        .filter_map(|entrada| {
+            let nombre = entrada.file_name().to_string_lossy().to_string();
+            if nombre.starts_with("cc_askpass_") {
+                Some(nombre)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
 
 #[test]
 fn publicacion_fallida_no_marca_lote_local_como_leido() {
@@ -365,48 +404,126 @@ fn contrato_transporte_carpeta_compartida_ambos_ordenes_y_escritura_atomica() {
 }
 
 #[test]
+/// Verifica el contrato Git en ambos órdenes sin exponer credenciales en disco ni lotes.
 fn contrato_transporte_git_real_ambos_ordenes_y_sin_credenciales_en_disco() {
-    for orden_tel_primero in [false, true] {
-        let dir = DirTemp::nuevo("git_contrato");
-        let remoto_bare = dir.path().join("remoto.git");
-        let ok = Command::new("git")
-            .args(["init", "--bare", remoto_bare.to_str().unwrap()])
-            .output()
-            .expect("git debe estar instalado para las pruebas de contrato Git")
-            .status
-            .success();
-        assert!(ok, "Falló git init --bare");
+    const USUARIO_GIT_PRUEBA: &str = "usuario_git_prueba_exclusivo";
+    const TOKEN_GIT_PRUEBA: &str = "ghp_token_git_prueba_exclusivo_98765";
 
-        let url = remoto_bare.to_string_lossy().to_string();
-        ejecutar_contrato_transporte(
-            |nombre_instancia| {
-                TransporteGit::nuevo(
-                    url.clone(),
-                    "main".into(),
-                    dir.path().join(format!("clon_{nombre_instancia}")),
-                    None,
-                )
-            },
-            orden_tel_primero,
-        );
+    for usar_credenciales in [false, true] {
+        for orden_tel_primero in [false, true] {
+            let scripts_previos = listar_scripts_askpass_en_temp();
+            let dir = DirTemp::nuevo("git_contrato");
+            let remoto_bare = dir.path().join("remoto.git");
+            let ok = Command::new("git")
+                .args(["init", "--bare", remoto_bare.to_str().unwrap()])
+                .output()
+                .expect("git debe estar instalado para las pruebas de contrato Git")
+                .status
+                .success();
+            assert!(ok, "Falló git init --bare");
 
-        // Verificar privacidad: todos los archivos publicados en el repositorio Git están cifrados
-        let clon_laptop = dir.path().join("clon_laptop");
-        let t_git = TransporteGit::nuevo(url.clone(), "main".into(), clon_laptop.clone(), None);
-        let lotes = t_git.listar_lotes().unwrap();
-        assert!(lotes.len() >= 3);
-        for lote in &lotes {
-            let bytes = t_git.leer_lote(lote).unwrap();
-            assert!(es_archivo_cifrado(&bytes));
-            let s = String::from_utf8_lossy(&bytes);
-            assert!(!s.contains("Efectivo USD"));
-            assert!(!s.contains("Almuerzo"));
-            assert!(!s.contains(FRASE_PRUEBA));
+            let url = remoto_bare.to_string_lossy().to_string();
+            ejecutar_contrato_transporte(
+                |nombre_instancia| {
+                    let credenciales = if usar_credenciales {
+                        Some(CredencialesGit {
+                            usuario: USUARIO_GIT_PRUEBA.into(),
+                            secreto: TOKEN_GIT_PRUEBA.into(),
+                        })
+                    } else {
+                        None
+                    };
+                    TransporteGit::nuevo(
+                        url.clone(),
+                        "main".into(),
+                        dir.path().join(format!("clon_{nombre_instancia}")),
+                        credenciales,
+                    )
+                },
+                orden_tel_primero,
+            );
+
+            // Verificar privacidad: todos los archivos publicados en el repositorio Git están cifrados
+            let clon_laptop = dir.path().join("clon_laptop");
+            let t_git = TransporteGit::nuevo(url.clone(), "main".into(), clon_laptop.clone(), None);
+            let lotes = t_git.listar_lotes().unwrap();
+            assert!(lotes.len() >= 3);
+            for lote in &lotes {
+                let bytes = t_git.leer_lote(lote).unwrap();
+                assert!(es_archivo_cifrado(&bytes));
+                let s = String::from_utf8_lossy(&bytes);
+                assert!(!s.contains("Efectivo USD"));
+                assert!(!s.contains("Almuerzo"));
+                assert!(!s.contains(FRASE_PRUEBA));
+                assert!(!s.contains(USUARIO_GIT_PRUEBA));
+                assert!(!s.contains(TOKEN_GIT_PRUEBA));
+            }
+
+            // Ninguna credencial ni frase aparece en .git/config, URL remota ni lotes en disco.
+            for nombre_clon in ["clon_laptop", "clon_telefono", "clon_tablet"] {
+                let ruta_clon = dir.path().join(nombre_clon);
+                let ruta_config = ruta_clon.join(".git/config");
+                let git_config = std::fs::read_to_string(&ruta_config).unwrap();
+                assert!(!git_config.contains(FRASE_PRUEBA));
+                assert!(!git_config.contains(USUARIO_GIT_PRUEBA));
+                assert!(!git_config.contains(TOKEN_GIT_PRUEBA));
+
+                // Confirma que la URL remota de cada clon no incluye credenciales.
+                let salida_url = Command::new("git")
+                    .args([
+                        "-C",
+                        ruta_clon.to_str().unwrap(),
+                        "remote",
+                        "get-url",
+                        "origin",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(salida_url.status.success());
+                let url_remota = String::from_utf8(salida_url.stdout).unwrap();
+                let url_remota = url_remota.trim();
+                assert_eq!(url_remota, url);
+                assert!(!url_remota.contains(FRASE_PRUEBA));
+                assert!(!url_remota.contains(USUARIO_GIT_PRUEBA));
+                assert!(!url_remota.contains(TOKEN_GIT_PRUEBA));
+
+                // Comprueba que los archivos de lote en disco estén cifrados y sin secretos.
+                let mut lotes_en_disco = Vec::new();
+                recolectar_archivos_recursivo(&ruta_clon.join("dispositivos"), &mut lotes_en_disco);
+                assert!(!lotes_en_disco.is_empty());
+                for archivo in lotes_en_disco {
+                    let bytes = std::fs::read(&archivo).unwrap();
+                    assert!(es_archivo_cifrado(&bytes));
+                    let texto = String::from_utf8_lossy(&bytes);
+                    assert!(!texto.contains("Efectivo USD"));
+                    assert!(!texto.contains("Almuerzo"));
+                    assert!(!texto.contains(FRASE_PRUEBA));
+                    assert!(!texto.contains(USUARIO_GIT_PRUEBA));
+                    assert!(!texto.contains(TOKEN_GIT_PRUEBA));
+                }
+            }
+
+            // Ninguna credencial ni frase aparece en los archivos del repositorio remoto/destino
+            let mut archivos_remoto = Vec::new();
+            recolectar_archivos_recursivo(&remoto_bare, &mut archivos_remoto);
+            assert!(!archivos_remoto.is_empty());
+            for archivo in archivos_remoto {
+                let bytes = std::fs::read(&archivo).unwrap();
+                let texto = String::from_utf8_lossy(&bytes);
+                assert!(!texto.contains(FRASE_PRUEBA));
+                assert!(!texto.contains(USUARIO_GIT_PRUEBA));
+                assert!(!texto.contains(TOKEN_GIT_PRUEBA));
+            }
+
+            // Ningún script temporal GIT_ASKPASS queda residual tras sincronizar
+            let scripts_despues = listar_scripts_askpass_en_temp();
+            let scripts_residuales: Vec<_> = scripts_despues.difference(&scripts_previos).collect();
+            assert!(
+                scripts_residuales.is_empty(),
+                "Quedaron scripts temporales residuales: {:?}",
+                scripts_residuales
+            );
         }
-
-        // Ninguna credencial ni frase aparece en .git/config
-        let git_config = std::fs::read_to_string(clon_laptop.join(".git/config")).unwrap();
-        assert!(!git_config.contains(FRASE_PRUEBA));
     }
 }
 
@@ -477,9 +594,11 @@ fn git_conserva_carpeta_existente_que_no_es_repositorio() {
 }
 
 #[test]
+/// Comprueba que los secretos de sincronización no se guardan en SQLite ni en eventos.
 fn secretos_no_se_guardan_en_sqlite_ni_en_url_git() {
     let dir = DirTemp::nuevo("secretos");
-    let repo = bd_en(dir.path(), "secretos");
+    let mut repo = bd_en(dir.path(), "secretos");
+    crear_cuenta_y_movimientos_base(&mut repo);
     let secretos = AlmacenSecretosMemoria::default();
 
     // Rechaza URL con credenciales incrustadas
@@ -491,20 +610,17 @@ fn secretos_no_se_guardan_en_sqlite_ni_en_url_git() {
     assert!(validar_url_sin_credenciales("ssh://git@github.com/u/repo.git").is_ok());
     assert!(validar_url_sin_credenciales("ssh://git:secreto@github.com/u/repo.git").is_err());
 
+    let usuario_git = "usuario_git_sqlite_prueba";
+    let token_git = "ghp_token_super_secreto_12345";
     let cfg = ConfigSyncPersonal {
         tipo: TipoDestinoSync::Git,
         destino: "https://github.com/beto/cuentas-claras-sync.git".into(),
         rama: Some("main".into()),
-        usuario_git: Some("beto".into()),
+        usuario_git: Some(usuario_git.into()),
     };
-    let estado = guardar_configuracion_sync(
-        &repo,
-        &secretos,
-        &cfg,
-        Some(FRASE_PRUEBA),
-        Some("ghp_token_super_secreto_12345"),
-    )
-    .unwrap();
+    let estado =
+        guardar_configuracion_sync(&repo, &secretos, &cfg, Some(FRASE_PRUEBA), Some(token_git))
+            .unwrap();
     assert!(estado.configurado);
     assert!(estado.tiene_frase);
     assert!(estado.tiene_credencial_git);
@@ -513,11 +629,23 @@ fn secretos_no_se_guardan_en_sqlite_ni_en_url_git() {
     let sqlite_bytes = std::fs::read(dir.path().join("secretos.sqlite")).unwrap();
     let sqlite_str = String::from_utf8_lossy(&sqlite_bytes);
     assert!(!sqlite_str.contains(FRASE_PRUEBA));
-    assert!(!sqlite_str.contains("ghp_token_super_secreto_12345"));
+    assert!(!sqlite_str.contains(token_git));
     assert_eq!(
         secretos.leer("frase_paso_sync").unwrap().as_deref(),
         Some(FRASE_PRUEBA)
     );
+
+    // Comprueba que los eventos persistidos del libro no contienen secretos ni credenciales.
+    let eventos = repo.obtener_eventos().unwrap();
+    assert_eq!(eventos.len(), 3);
+    for ev in &eventos {
+        for secreto in [FRASE_PRUEBA, token_git, usuario_git] {
+            assert!(!ev.id.contains(secreto));
+            assert!(!ev.tipo.contains(secreto));
+            assert!(!ev.dispositivo_origen.contains(secreto));
+            assert!(!ev.datos_json.contains(secreto));
+        }
+    }
 }
 
 #[test]
@@ -625,4 +753,167 @@ fn validacion_de_transporte_rechaza_lotes_y_dispositivos_con_rutas_inseguras() {
     // Evitar warnings de importación no usada si cambian helpers
     let _ = std::mem::size_of::<EventoLibro>();
     let _ = cifrar_con_parametros as fn(&[u8], &str, ParametrosKdf) -> _;
+}
+
+/// Verifica el contrato básico de guardar, leer, sobrescribir y eliminar secretos.
+fn ejecutar_contrato_almacen_secretos(almacen: &dyn AlmacenSecretos) {
+    // 1) Ausencia inicial e idempotencia al eliminar claves inexistentes
+    assert_eq!(almacen.leer(CLAVE_SECRETO_FRASE).unwrap(), None);
+    assert_eq!(almacen.leer(CLAVE_SECRETO_GIT_TOKEN).unwrap(), None);
+    almacen.eliminar(CLAVE_SECRETO_FRASE).unwrap();
+    almacen.eliminar(CLAVE_SECRETO_GIT_TOKEN).unwrap();
+
+    // 2) Guardar y leer frase de paso y token de Git
+    almacen.guardar(CLAVE_SECRETO_FRASE, FRASE_PRUEBA).unwrap();
+    almacen
+        .guardar(CLAVE_SECRETO_GIT_TOKEN, "ghp_token_contrato_001")
+        .unwrap();
+    assert_eq!(
+        almacen.leer(CLAVE_SECRETO_FRASE).unwrap().as_deref(),
+        Some(FRASE_PRUEBA)
+    );
+    assert_eq!(
+        almacen.leer(CLAVE_SECRETO_GIT_TOKEN).unwrap().as_deref(),
+        Some("ghp_token_contrato_001")
+    );
+
+    // 3) Actualizar (sobrescribir) claves existentes
+    let frase_nueva = "nueva-frase-secreta-actualizada-2026";
+    let token_nuevo = "ghp_token_contrato_002";
+    almacen.guardar(CLAVE_SECRETO_FRASE, frase_nueva).unwrap();
+    almacen
+        .guardar(CLAVE_SECRETO_GIT_TOKEN, token_nuevo)
+        .unwrap();
+    assert_eq!(
+        almacen.leer(CLAVE_SECRETO_FRASE).unwrap().as_deref(),
+        Some(frase_nueva)
+    );
+    assert_eq!(
+        almacen.leer(CLAVE_SECRETO_GIT_TOKEN).unwrap().as_deref(),
+        Some(token_nuevo)
+    );
+
+    // 4) Eliminar una clave mantiene intacta la otra y permite repetir borrado
+    almacen.eliminar(CLAVE_SECRETO_FRASE).unwrap();
+    assert_eq!(almacen.leer(CLAVE_SECRETO_FRASE).unwrap(), None);
+    assert_eq!(
+        almacen.leer(CLAVE_SECRETO_GIT_TOKEN).unwrap().as_deref(),
+        Some(token_nuevo)
+    );
+    almacen.eliminar(CLAVE_SECRETO_FRASE).unwrap();
+
+    almacen.eliminar(CLAVE_SECRETO_GIT_TOKEN).unwrap();
+    assert_eq!(almacen.leer(CLAVE_SECRETO_GIT_TOKEN).unwrap(), None);
+}
+
+#[test]
+fn contrato_almacen_secretos_memoria() {
+    let almacen = AlmacenSecretosMemoria::default();
+    ejecutar_contrato_almacen_secretos(&almacen);
+}
+
+#[test]
+#[ignore = "requiere llavero del sistema operativo activo"]
+fn contrato_almacen_secretos_so() {
+    struct LimpiadorSecretos<'a>(&'a dyn AlmacenSecretos);
+
+    impl Drop for LimpiadorSecretos<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.eliminar(CLAVE_SECRETO_FRASE);
+            let _ = self.0.eliminar(CLAVE_SECRETO_GIT_TOKEN);
+        }
+    }
+
+    let id_unico = format!("prueba-contrato-so-{}", Uuid::new_v4());
+    let almacen = AlmacenSecretosSo::nuevo(&id_unico);
+    let _limpiador = LimpiadorSecretos(&almacen);
+    ejecutar_contrato_almacen_secretos(&almacen);
+}
+
+#[test]
+fn limpiar_configuracion_sync_elimina_config_local_y_secretos() {
+    let dir = DirTemp::nuevo("limpiar_sync");
+    let repo = bd_en(dir.path(), "limpiar");
+    let secretos = AlmacenSecretosMemoria::default();
+    let cfg = ConfigSyncPersonal {
+        tipo: TipoDestinoSync::Git,
+        destino: "https://github.com/beto/cuentas-claras-sync.git".into(),
+        rama: Some("main".into()),
+        usuario_git: Some("beto".into()),
+    };
+
+    let guardado = guardar_configuracion_sync(
+        &repo,
+        &secretos,
+        &cfg,
+        Some(FRASE_PRUEBA),
+        Some("ghp_token_limpieza_12345"),
+    )
+    .unwrap();
+    assert!(guardado.configurado);
+    assert!(guardado.tiene_frase);
+    assert!(guardado.tiene_credencial_git);
+
+    limpiar_configuracion_sync(&repo, &secretos).unwrap();
+
+    let estado = obtener_estado_config_sync(&repo, &secretos).unwrap();
+    assert!(!estado.configurado);
+    assert!(!estado.tiene_frase);
+    assert!(!estado.tiene_credencial_git);
+    assert_eq!(estado.destino, None);
+    assert_eq!(secretos.leer(CLAVE_SECRETO_FRASE).unwrap(), None);
+    assert_eq!(secretos.leer(CLAVE_SECRETO_GIT_TOKEN).unwrap(), None);
+
+    // Repetir la limpieza es seguro cuando las claves ya no existen
+    limpiar_configuracion_sync(&repo, &secretos).unwrap();
+}
+
+#[test]
+fn fallo_almacen_secretos_no_se_silencia_y_devuelve_mensaje_claro() {
+    struct AlmacenSecretosConFallo;
+
+    impl AlmacenSecretos for AlmacenSecretosConFallo {
+        fn guardar(&self, _: &str, _: &str) -> Result<(), ErrorDominio> {
+            Err(ErrorDominio::nuevo(
+                "secretos",
+                "keyring::Error::PlatformFailure(dbus: ghp_secreto_filtrado_999)",
+            ))
+        }
+
+        fn leer(&self, _: &str) -> Result<Option<String>, ErrorDominio> {
+            Err(ErrorDominio::nuevo(
+                "secretos",
+                "keyring::Error::PlatformFailure(dbus: ghp_secreto_filtrado_999)",
+            ))
+        }
+
+        fn eliminar(&self, _: &str) -> Result<(), ErrorDominio> {
+            Err(ErrorDominio::nuevo(
+                "secretos",
+                "keyring::Error::PlatformFailure(dbus: ghp_secreto_filtrado_999)",
+            ))
+        }
+    }
+
+    let dir = DirTemp::nuevo("fallo_secretos");
+    let repo = bd_en(dir.path(), "fallo");
+    let almacen = AlmacenSecretosConFallo;
+
+    let err_estado = obtener_estado_config_sync(&repo, &almacen)
+        .expect_err("No debe silenciar el fallo al leer el almacén");
+    assert_eq!(err_estado.campo, "secretos");
+    assert!(!err_estado.mensaje.is_empty());
+    assert!(!err_estado.mensaje.contains("keyring"));
+    assert!(!err_estado.mensaje.contains("PlatformFailure"));
+    assert!(!err_estado.mensaje.contains("dbus"));
+    assert!(!err_estado.mensaje.contains("ghp_secreto_filtrado_999"));
+
+    let err_limpiar = limpiar_configuracion_sync(&repo, &almacen)
+        .expect_err("No debe silenciar el fallo al eliminar secretos");
+    assert_eq!(err_limpiar.campo, "secretos");
+    assert!(!err_limpiar.mensaje.is_empty());
+    assert!(!err_limpiar.mensaje.contains("keyring"));
+    assert!(!err_limpiar.mensaje.contains("PlatformFailure"));
+    assert!(!err_limpiar.mensaje.contains("dbus"));
+    assert!(!err_limpiar.mensaje.contains("ghp_secreto_filtrado_999"));
 }

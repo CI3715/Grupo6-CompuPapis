@@ -47,7 +47,15 @@ Cada línea posterior representa un evento inmutable:
 ```json
 {"id":"...","tipo":"CuentaCreada","momento_registro":"2026-11-20T10:00:00Z","dispositivo_origen":"8f9c...","datos":{...}}
 ```
+### Lectura e importación del archivo
 
+Primero revisamos que el archivo tenga el formato y la versión que estamos usando, que las fechas estén en UTC y que la cantidad de eventos coincida con la del encabezado. También chequeamos el id, el dispositivo de origen y los datos de cada evento.
+
+Luego vemos cuáles de esos eventos tenemos guardados. Si no tenemos un evento lo agregamos, si ya lo tenemos con los mismos datos lo dejamos como está y si tiene el mismo id pero otros datos, lo rechazamos.
+
+Antes de guardar los eventos nuevos revisamos que se pueda reconstruir el libro. Los guardamos en una sola transacción para que, si algo falla, no se guarde solo una parte de los eventos.
+
+Al final mostramos cuántos eventos agregamos, cuántos ya teníamos y cuáles rechazamos junto con el motivo.
 ---
 
 ## 3. Catálogo de Tipos de Evento

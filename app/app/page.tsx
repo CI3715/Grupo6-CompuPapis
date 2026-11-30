@@ -152,6 +152,9 @@ export default function MisCuentasPage() {
   const [moneda, setMoneda] = useState("");
   const [saldoInicial, setSaldoInicial] = useState("0.00");
   const [error, setError] = useState<ErrorDominio | null>(null);
+  const [errorSyncInicio, setErrorSyncInicio] = useState<ErrorDominio | null>(
+    null,
+  );
 
   // --- ESTADOS DETALLE Y MOVIMIENTOS (ENTREGA 3) ---
   const [cuentaSeleccionadaId, setCuentaSeleccionadaId] = useState<
@@ -261,19 +264,24 @@ export default function MisCuentasPage() {
           (inf) => {
             if (!activo) return;
             setInformeSyncPersonal(inf);
+            setErrorSyncInicio(null);
             if (inf.recibidos > 0) {
-              return leerDatos().then((datos) => {
-                if (!activo) return;
-                setResumen(datos.resumen);
-                setMonedas(datos.monedas);
-                setCategorias(datos.categorias);
-              });
+              return leerDatos()
+                .then((datos) => {
+                  if (!activo) return;
+                  setResumen(datos.resumen);
+                  setMonedas(datos.monedas);
+                  setCategorias(datos.categorias);
+                })
+                .catch((err: unknown) => {
+                  if (activo) setError(normalizarError(err));
+                });
             }
           },
         );
       })
-      .catch(() => {
-        // Sin conexión o sin Tauri: las cuentas personales siguen operando normalmente
+      .catch((err: unknown) => {
+        if (activo) setErrorSyncInicio(normalizarError(err));
       });
     return () => {
       activo = false;
@@ -1250,6 +1258,18 @@ export default function MisCuentasPage() {
       probandoServidor={probandoServidor}
       onProbarServidor={probarServidor}
     >
+      {errorSyncInicio && (
+        <div className="error-alert" role="alert">
+          <span>Sincronización al iniciar: {errorSyncInicio.mensaje}</span>{" "}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setErrorSyncInicio(null)}
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
       {contenidoPantalla}
     </AppShell>
   );

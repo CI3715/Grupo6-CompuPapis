@@ -1,40 +1,54 @@
+#[path = "infraestructura/autenticacion.rs"]
 mod autenticacion;
 mod diagnostico_libro;
 pub mod respaldo;
 pub mod sincronizacion;
 pub mod sincronizacion_personal;
+#[path = "infraestructura/social.rs"]
 mod social;
 use crate::domain::RegistrarMovimiento;
 pub mod domain;
+#[path = "infraestructura/sqlite_repo.rs"]
 pub mod sqlite_repo;
 pub mod tasas_monedas;
 
 #[cfg(test)]
-mod pruebas_entrega8;
+#[path = "pruebas/soporte/memoria_pruebas.rs"]
+mod memoria_pruebas;
+#[cfg(test)]
+#[path = "pruebas/respaldo_y_sincronizacion/mod.rs"]
+mod pruebas_respaldo_y_sincronizacion;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_integracion.rs"]
 mod pruebas_integracion;
 
 #[cfg(test)]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_patrimonio.rs"]
 mod pruebas_patrimonio;
 
 // Registra el módulo de pruebas de tasas y monedas para cargo test
 #[cfg(test)]
+#[path = "pruebas/sincronizacion_grupal/pruebas_sincronizacion.rs"]
 mod pruebas_sincronizacion;
 #[cfg(test)]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_tasas_cambio.rs"]
 mod pruebas_tasas_cambio;
 #[cfg(test)]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_tasas_monedas.rs"]
 mod pruebas_tasas_monedas;
 
 // Importa los tipos y casos de uso del dominio, incluyendo consulta de patrimonio
 use domain::{
     Categoria, Cuenta, DetalleCuenta, ErrorDominio, Moneda, ResumenCuentas, TasaCambio,
-    ejecutar_corregir_movimiento, ejecutar_crear_categoria, ejecutar_crear_cuenta,
-    ejecutar_listar_categorias, ejecutar_listar_cuentas, ejecutar_listar_monedas,
-    ejecutar_obtener_detalle_cuenta, ejecutar_obtener_moneda_base, ejecutar_registrar_movimiento,
+    ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_categoria_con_puertos,
+    ejecutar_crear_cuenta_con_puertos, ejecutar_listar_categorias, ejecutar_listar_cuentas,
+    ejecutar_listar_monedas, ejecutar_obtener_detalle_cuenta, ejecutar_obtener_moneda_base,
+    ejecutar_registrar_movimiento_con_puertos,
 };
 
 use sqlite_repo::RepositorioSqlite;
@@ -367,13 +381,15 @@ fn crear_cuenta(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_crear_cuenta(
+    ejecutar_crear_cuenta_con_puertos(
         &mut *repo,
         &nombre,
         &tipo,
         &moneda,
         &saldo_inicial,
         &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
     )
 }
 
@@ -408,7 +424,14 @@ fn crear_categoria(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_crear_categoria(&mut *repo, &nombre, &tipo, &state.dispositivo_id)
+    ejecutar_crear_categoria_con_puertos(
+        &mut *repo,
+        &nombre,
+        &tipo,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
 }
 
 #[tauri::command]
@@ -425,7 +448,7 @@ fn registrar_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_registrar_movimiento(
+    ejecutar_registrar_movimiento_con_puertos(
         &mut *repo,
         RegistrarMovimiento {
             cuenta_id: &cuenta_id,
@@ -436,6 +459,8 @@ fn registrar_movimiento(
             nota_opt: nota,
             dispositivo_id: &state.dispositivo_id,
         },
+        &RelojSistema,
+        &GeneradorUuid,
     )
 }
 
@@ -450,19 +475,21 @@ fn corregir_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_corregir_movimiento(
+    ejecutar_corregir_movimiento_con_puertos(
         &mut *repo,
         &cuenta_id,
         &movimiento_id,
         &monto_correcto,
         &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
     )
 }
 
 // --- COMANDOS ENTREGA 8: COPIA DE SEGURIDAD Y SINCRONIZACIÓN PERSONAL ---
 
-#[tauri::command]
-fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
+/// Construye la ruta sugerida para guardar una copia de seguridad.
+pub(crate) fn ruta_respaldo_sugerida_con_estado(state: &AppState, cifrado: bool) -> String {
     let fecha = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let ext = if cifrado { "ccbackup" } else { "ndjson" };
     state
@@ -474,8 +501,13 @@ fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
 }
 
 #[tauri::command]
-async fn exportar_copia_seguridad(
-    state: State<'_, AppState>,
+fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
+    ruta_respaldo_sugerida_con_estado(&state, cifrado)
+}
+
+/// Valida la ruta y exporta el libro local a disco con su advertencia.
+pub(crate) async fn exportar_copia_seguridad_con_estado(
+    state: &AppState,
     ruta: String,
     cifrado: bool,
     frase: Option<String>,
@@ -505,8 +537,27 @@ async fn exportar_copia_seguridad(
     .map_err(|_| ErrorDominio::nuevo("exportacion", "Error interno al exportar la copia."))?
 }
 
+/// Exporta el libro local a disco devolviendo el resumen con su advertencia.
+#[tauri::command]
+async fn exportar_copia_seguridad(
+    state: State<'_, AppState>,
+    ruta: String,
+    cifrado: bool,
+    frase: Option<String>,
+    confirmacion: Option<String>,
+) -> Result<respaldo::ResumenExportacion, ErrorDominio> {
+    exportar_copia_seguridad_con_estado(&state, ruta, cifrado, frase, confirmacion).await
+}
+
+/// Indica si el archivo de respaldo en disco tiene formato cifrado.
 #[tauri::command]
 fn verificar_archivo_cifrado(ruta: String) -> Result<bool, ErrorDominio> {
+    if ruta.trim().is_empty() {
+        return Err(ErrorDominio::nuevo(
+            "ruta",
+            "Indica la ruta del archivo de copia de seguridad a verificar.",
+        ));
+    }
     let bytes = std::fs::read(ruta.trim()).map_err(|_| {
         ErrorDominio::nuevo(
             "ruta",
@@ -516,9 +567,9 @@ fn verificar_archivo_cifrado(ruta: String) -> Result<bool, ErrorDominio> {
     Ok(respaldo::es_archivo_cifrado(&bytes))
 }
 
-#[tauri::command]
-async fn importar_copia_seguridad(
-    state: State<'_, AppState>,
+/// Valida la ruta e importa una copia de seguridad al libro local.
+pub(crate) async fn importar_copia_seguridad_con_estado(
+    state: &AppState,
     ruta: String,
     frase: Option<String>,
 ) -> Result<domain::ResultadoFusion, ErrorDominio> {
@@ -542,6 +593,15 @@ async fn importar_copia_seguridad(
     })
     .await
     .map_err(|_| ErrorDominio::nuevo("importacion", "Error interno al importar la copia."))?
+}
+
+#[tauri::command]
+async fn importar_copia_seguridad(
+    state: State<'_, AppState>,
+    ruta: String,
+    frase: Option<String>,
+) -> Result<domain::ResultadoFusion, ErrorDominio> {
+    importar_copia_seguridad_con_estado(&state, ruta, frase).await
 }
 
 #[tauri::command]

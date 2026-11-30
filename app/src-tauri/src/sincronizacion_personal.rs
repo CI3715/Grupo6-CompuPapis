@@ -4,7 +4,7 @@
 
 use crate::domain::{ErrorDominio, EventoRechazado, RepositorioEventos};
 use crate::respaldo::{
-    ParametrosKdf, cifrar_con_parametros, descifrar, escribir_archivo_atomico,
+    CifradorArgon2AesGcm, CifradorRespaldo, ParametrosKdf, escribir_archivo_atomico,
     parsear_eventos_ndjson, serializar_eventos_ndjson, validar_frase_minima,
 };
 use crate::sqlite_repo::RepositorioSqlite;
@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex};
 const SERVICIO_KEYRING: &str = "cuentas-claras-sync-personal";
 const CLAVE_CONFIG_SYNC: &str = "sync_personal_config";
 const CLAVE_ULTIMA_SYNC: &str = "sync_personal_ultima";
-const CLAVE_SECRETO_FRASE: &str = "frase_paso_sync";
-const CLAVE_SECRETO_GIT_TOKEN: &str = "git_credencial_token";
+pub const CLAVE_SECRETO_FRASE: &str = "frase_paso_sync";
+pub const CLAVE_SECRETO_GIT_TOKEN: &str = "git_credencial_token";
 const EXTENSION_LOTE: &str = ".ccsync";
 const MAX_REINTENTOS_PUBLICACION: usize = 5;
 
@@ -28,9 +28,13 @@ const MAX_REINTENTOS_PUBLICACION: usize = 5;
 // PUERTO DE ALMACÉN DE SECRETOS DEL SISTEMA OPERATIVO
 // =========================================================
 
+/// Puerto hexagonal para guardar, leer y eliminar secretos del usuario.
 pub trait AlmacenSecretos {
+    /// Guarda o sobrescribe un secreto asociado a la clave indicada.
     fn guardar(&self, clave: &str, valor: &str) -> Result<(), ErrorDominio>;
+    /// Lee un secreto existente o devuelve None si la clave no existe.
     fn leer(&self, clave: &str) -> Result<Option<String>, ErrorDominio>;
+    /// Elimina un secreto y no falla si la clave ya está ausente.
     fn eliminar(&self, clave: &str) -> Result<(), ErrorDominio>;
 }
 
@@ -137,59 +141,9 @@ impl AlmacenSecretos for AlmacenSecretosMemoria {
 // PUERTO TransporteSincronizacion (RNF-14, RNF-15)
 // =========================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct ReferenciaLote {
-    pub dispositivo_id: String,
-    pub nombre_archivo: String,
-}
-
-impl ReferenciaLote {
-    pub fn clave(&self) -> String {
-        format!("{}/{}", self.dispositivo_id, self.nombre_archivo)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResultadoPublicacion {
-    Publicado,
-    /// El remoto avanzó concurrentemente (Git): el motor debe volver al paso 1 y reintentar.
-    RemotoActualizado,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ErrorTransporte {
-    DestinoInaccesible(String),
-    CredencialesInvalidas,
-    ErrorOperacion(String),
-}
-
-impl ErrorTransporte {
-    pub fn a_error_dominio(&self) -> ErrorDominio {
-        match self {
-            Self::DestinoInaccesible(detalle) => ErrorDominio::nuevo("destino", detalle),
-            Self::CredencialesInvalidas => ErrorDominio::nuevo(
-                "credenciales",
-                "Las credenciales de Git fueron rechazadas. Actualízalas en la configuración de sincronización y vuelve a intentarlo.",
-            ),
-            Self::ErrorOperacion(msg) => ErrorDominio::nuevo("sincronizacion", msg),
-        }
-    }
-}
-
-/// Puerto hexagonal para destinos de sincronización personal (Git, Carpeta, Memoria).
-/// Agregar un destino nuevo solo requiere implementar este trait, sin tocar el dominio.
-pub trait TransporteSincronizacion {
-    fn preparar(&mut self) -> Result<(), ErrorTransporte>;
-    fn listar_lotes(&self) -> Result<Vec<ReferenciaLote>, ErrorTransporte>;
-    fn leer_lote(&self, lote: &ReferenciaLote) -> Result<Vec<u8>, ErrorTransporte>;
-    fn escribir_lote(
-        &mut self,
-        dispositivo_id: &str,
-        nombre_archivo: &str,
-        contenido: &[u8],
-    ) -> Result<(), ErrorTransporte>;
-    fn publicar(&mut self, mensaje: &str) -> Result<ResultadoPublicacion, ErrorTransporte>;
-}
+pub use cuentas_claras_aplicacion::transporte_sincronizacion::{
+    ErrorTransporte, ReferenciaLote, ResultadoPublicacion, TransporteSincronizacion,
+};
 
 fn validar_segmento_seguro(segmento: &str) -> Result<(), ErrorTransporte> {
     if segmento.is_empty()
@@ -943,6 +897,7 @@ pub fn validar_url_sin_credenciales(url: &str) -> Result<(), ErrorDominio> {
     Ok(())
 }
 
+/// Valida y guarda la configuración local y los secretos de sincronización.
 pub fn guardar_configuracion_sync(
     repo: &RepositorioSqlite,
     secretos: &dyn AlmacenSecretos,
@@ -1002,17 +957,26 @@ pub fn guardar_configuracion_sync(
     let json = serde_json::to_string(&limpia)
         .map_err(|_| ErrorDominio::nuevo("general", "No se pudo guardar la configuración."))?;
     repo.guardar_config_local(CLAVE_CONFIG_SYNC, &json)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "almacenamiento",
+                "No se pudo guardar la configuración local de sincronización.",
+            )
+        })?;
 
     obtener_estado_config_sync(repo, secretos)
 }
 
+/// Lee la configuración pública de sincronización almacenada en SQLite.
 pub fn obtener_configuracion_sync(
     repo: &RepositorioSqlite,
 ) -> Result<Option<ConfigSyncPersonal>, ErrorDominio> {
-    let raw = repo
-        .obtener_config_local(CLAVE_CONFIG_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+    let raw = repo.obtener_config_local(CLAVE_CONFIG_SYNC).map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo leer la configuración local de sincronización.",
+        )
+    })?;
     match raw {
         Some(texto) => {
             let cfg: ConfigSyncPersonal = serde_json::from_str(&texto).map_err(|_| {
@@ -1027,22 +991,41 @@ pub fn obtener_configuracion_sync(
     }
 }
 
+/// Consulta el estado de configuración y la presencia de secretos guardados.
 pub fn obtener_estado_config_sync(
     repo: &RepositorioSqlite,
     secretos: &dyn AlmacenSecretos,
 ) -> Result<EstadoConfigSyncPersonal, ErrorDominio> {
-    let dispositivo_id = repo
-        .dispositivo_id()
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+    let dispositivo_id = repo.dispositivo_id().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo leer la configuración local de sincronización.",
+        )
+    })?;
     let cfg = obtener_configuracion_sync(repo)?;
-    let ultima = repo
-        .obtener_config_local(CLAVE_ULTIMA_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    let tiene_frase = secretos.leer(CLAVE_SECRETO_FRASE).ok().flatten().is_some();
+    let ultima = repo.obtener_config_local(CLAVE_ULTIMA_SYNC).map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo leer la configuración local de sincronización.",
+        )
+    })?;
+    let tiene_frase = secretos
+        .leer(CLAVE_SECRETO_FRASE)
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "secretos",
+                "No se pudo consultar el almacén de secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+            )
+        })?
+        .is_some();
     let tiene_credencial_git = secretos
         .leer(CLAVE_SECRETO_GIT_TOKEN)
-        .ok()
-        .flatten()
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "secretos",
+                "No se pudo consultar el almacén de secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+            )
+        })?
         .is_some();
 
     Ok(EstadoConfigSyncPersonal {
@@ -1058,28 +1041,39 @@ pub fn obtener_estado_config_sync(
     })
 }
 
+/// Elimina los secretos del llavero y la configuración local de sincronización.
 pub fn limpiar_configuracion_sync(
     repo: &RepositorioSqlite,
     secretos: &dyn AlmacenSecretos,
 ) -> Result<(), ErrorDominio> {
-    repo.eliminar_config_local(CLAVE_CONFIG_SYNC)
-        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-    let _ = secretos.eliminar(CLAVE_SECRETO_FRASE);
-    let _ = secretos.eliminar(CLAVE_SECRETO_GIT_TOKEN);
+    secretos.eliminar(CLAVE_SECRETO_FRASE).map_err(|_| {
+        ErrorDominio::nuevo(
+            "secretos",
+            "No se pudieron eliminar los secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+        )
+    })?;
+    secretos.eliminar(CLAVE_SECRETO_GIT_TOKEN).map_err(|_| {
+        ErrorDominio::nuevo(
+            "secretos",
+            "No se pudieron eliminar los secretos del sistema operativo. Verifica que el llavero esté desbloqueado.",
+        )
+    })?;
+    repo.eliminar_config_local(CLAVE_CONFIG_SYNC).map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento",
+            "No se pudo eliminar la configuración local de sincronización.",
+        )
+    })?;
     Ok(())
 }
 
-/// Motor de sincronización de 4 pasos (Sección 2.5.3):
-/// 1. Traer lotes no leídos
-/// 2. Fusionar eventos descifrados (Sección 2.1)
-/// 3. Enviar únicamente los eventos locales que faltan en un lote cifrado nuevo (RNF-10)
-/// 4. Publicar (si el remoto cambió en Git, vuelve al paso 1 y reintenta)
-pub fn ejecutar_sincronizacion_personal(
+/// Sincroniza lotes cifrados en cuatro pasos usando el puerto de cifrado inyectado.
+pub fn ejecutar_sincronizacion_personal_con_cifrador(
     repo: &mut RepositorioSqlite,
     transporte: &mut dyn TransporteSincronizacion,
+    cifrador: &dyn CifradorRespaldo,
     destino_clave: &str,
     frase: &str,
-    params_kdf: ParametrosKdf,
 ) -> Result<InformeSyncPersonal, ErrorDominio> {
     validar_frase_minima(frase)?;
     let mi_dispositivo = repo
@@ -1117,7 +1111,7 @@ pub fn ejecutar_sincronizacion_personal(
             let bytes = transporte
                 .leer_lote(&lote)
                 .map_err(|e| e.a_error_dominio())?;
-            let plano_bytes = descifrar(&bytes, frase)?;
+            let plano_bytes = cifrador.descifrar(&bytes, frase)?;
             let plano_texto = String::from_utf8(plano_bytes).map_err(|_| {
                 ErrorDominio::nuevo("archivo", crate::respaldo::MENSAJE_FRASE_O_DANADO)
             })?;
@@ -1165,7 +1159,7 @@ pub fn ejecutar_sincronizacion_personal(
         if !faltantes.is_empty() {
             let ahora = Utc::now();
             let ndjson = serializar_eventos_ndjson(&faltantes, ahora)?;
-            let cifrado = cifrar_con_parametros(ndjson.as_bytes(), frase, params_kdf)?;
+            let cifrado = cifrador.cifrar(ndjson.as_bytes(), frase)?;
             let nombre_lote = format!(
                 "{}-{}{EXTENSION_LOTE}",
                 ahora.timestamp_millis(),
@@ -1233,6 +1227,24 @@ pub fn ejecutar_sincronizacion_personal(
         "destino",
         "No se pudo completar la publicación en el destino; se reintentará.",
     ))
+}
+
+/// Ejecuta el motor de sincronización delegando el cifrado al adaptador real.
+pub fn ejecutar_sincronizacion_personal(
+    repo: &mut RepositorioSqlite,
+    transporte: &mut dyn TransporteSincronizacion,
+    destino_clave: &str,
+    frase: &str,
+    params_kdf: ParametrosKdf,
+) -> Result<InformeSyncPersonal, ErrorDominio> {
+    let adaptador = CifradorArgon2AesGcm::con_parametros(params_kdf);
+    ejecutar_sincronizacion_personal_con_cifrador(
+        repo,
+        transporte,
+        &adaptador,
+        destino_clave,
+        frase,
+    )
 }
 
 /// Construye el transporte real (Carpeta o Git) a partir de la configuración guardada y ejecuta la sincronización.

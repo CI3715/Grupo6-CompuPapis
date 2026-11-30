@@ -333,7 +333,7 @@ solo INSERT para operaciones financieras y triggers contra UPDATE/DELETE.
 
 ### Regresiones de patrimonio y persistencia
 
-`app/src-tauri/src/pruebas_patrimonio.rs` añade seis pruebas al motor integrado:
+`app/src-tauri/src/pruebas/monedas_y_patrimonio/pruebas_patrimonio.rs` añade seis pruebas al motor integrado:
 
 | Prueba                                                                           | Resultado esperado                                                                                                                                                                         |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -414,7 +414,7 @@ cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings
 
 ### Control de idempotencia HTTP en `POST /grupos/{id}/gastos`
 
-Las pruebas automatizadas del servidor en `server/src/main.rs` y `server/src/gastos_db.rs` validan la lectura de `Idempotency-Key`, la huella determinística del gasto, la atomicidad en base de datos y las respuestas HTTP `201`, `200`, `409`, `404` uniforme, `400` y `401`.
+Las pruebas automatizadas del servidor en `server/src/pruebas/servidor.rs` y `server/src/infraestructura/gastos_db.rs` validan la lectura de `Idempotency-Key`, la huella determinística del gasto, la atomicidad en base de datos y las respuestas HTTP `201`, `200`, `409`, `404` uniforme, `400` y `401`.
 
 | Archivo / prueba | Qué comprueba | Requiere PostgreSQL |
 | --- | --- | --- |
@@ -425,9 +425,9 @@ Las pruebas automatizadas del servidor en `server/src/main.rs` y `server/src/gas
 | `server/src/main.rs`: `mapeo_resultado_gasto_responde_201_200_y_409` | Verifica el mapeo HTTP para creación (`201`), repetición (`200`) y conflicto (`409`). | No |
 | `server/src/main.rs`: `mapeo_error_gasto_mantiene_404_uniforme_y_400_entrega_6` | Confirma `404` uniforme y errores `400` de validación heredados de la Entrega 6. | No |
 | `server/src/main.rs`: `post_gastos_rechaza_credenciales_ausentes_invalidas_y_vencidas_con_401` | Envía peticiones HTTP al router y verifica `401` sin token, con token inválido y con token vencido. | No |
-| `server/src/gastos_db.rs`: `huella_ignora_formato_json_orden_y_decimales_equivalentes` | Confirma que orden de llaves JSON, espacios y decimales equivalentes producen la misma huella. | No |
-| `server/src/gastos_db.rs`: `huella_detecta_modificaciones_reales_para_conflicto_409` | Comprueba que modificar cualquier dato del gasto cambia la huella para disparar `409`. | No |
-| `server/src/gastos_db.rs`: `idempotencia_atomica_conflicto_y_concurrencia` | Valida rollback en errores, reintentos, conflicto y dos envíos concurrentes con la misma clave. | Sí (`E5_TEST_DATABASE_URL`) |
+| `server/src/infraestructura/gastos_db.rs`: `huella_ignora_formato_json_orden_y_decimales_equivalentes` | Confirma que orden de llaves JSON, espacios y decimales equivalentes producen la misma huella. | No |
+| `server/src/infraestructura/gastos_db.rs`: `huella_detecta_modificaciones_reales_para_conflicto_409` | Comprueba que modificar cualquier dato del gasto cambia la huella para disparar `409`. | No |
+| `server/src/infraestructura/gastos_db.rs`: `idempotencia_atomica_conflicto_y_concurrencia` | Valida rollback en errores, reintentos, conflicto y dos envíos concurrentes con la misma clave. | Sí (`E5_TEST_DATABASE_URL`) |
 | `server/src/main.rs`: `post_gastos_idempotencia_http_201_200_409_404_400_y_401` | Verifica extremo a extremo en `POST /grupos/{id}/gastos` los códigos `201`, `200`, `409`, `404` uniforme, `400` y `401` sin duplicar gastos ni eventos. | Sí (`E5_TEST_DATABASE_URL`) |
 
 Ejecutar las comprobaciones unitarias, de formato y de linter desde `server/`:
@@ -447,7 +447,7 @@ cargo test gastos_db::tests::idempotencia_atomica_conflicto_y_concurrencia -- --
 
 ### Consulta paginada de eventos en `GET /cambios`
 
-Las pruebas automatizadas del servidor en `server/src/main.rs` y `server/src/sincronizacion_db.rs` validan la autenticación JWT (`401`), la validación del cursor `desde` (`400`), el aislamiento de eventos por usuario (**INV-17**), la ausencia de datos del libro personal (**INV-16**), la paginación ordenada en lotes de máximo 100 eventos, las consultas sin eventos nuevos y el reinicio del cursor a cero.
+Las pruebas automatizadas del servidor en `server/src/pruebas/servidor.rs` y `server/src/infraestructura/sincronizacion_db.rs` validan la autenticación JWT (`401`), la validación del cursor `desde` (`400`), el aislamiento de eventos por usuario (**INV-17**), la ausencia de datos del libro personal (**INV-16**), la paginación ordenada en lotes de máximo 100 eventos, las consultas sin eventos nuevos y el reinicio del cursor a cero.
 
 | Archivo / prueba | Qué comprueba | Requiere PostgreSQL |
 | --- | --- | --- |
@@ -458,9 +458,9 @@ Las pruebas automatizadas del servidor en `server/src/main.rs` y `server/src/sin
 | `server/src/main.rs`: `get_cambios_rechaza_credenciales_ausentes_invalidas_y_vencidas_con_401` | Envía peticiones HTTP a `GET /cambios` y verifica `401` sin token, con token inválido y con token vencido. | No |
 | `server/src/main.rs`: `get_cambios_rechaza_cursor_invalido_con_400` | Envía peticiones HTTP autenticadas con cursores inválidos y verifica respuesta `400` (`cursor_invalido`). | No |
 | `server/src/main.rs`: `construir_respuesta_cambios_pagina_en_lotes_y_maneja_vacio_o_reinicio` | Comprueba el armado de lotes de 100 con `hay_mas`, segunda página final, consulta vacía y reinicio desde cero. | No |
-| `server/src/sincronizacion_db.rs`: `paginacion_vacia_conserva_cursor_recibido` | Confirma que un lote vacío mantiene `nuevo_cursor` igual al cursor recibido con `hay_mas = false`. | No |
-| `server/src/sincronizacion_db.rs`: `paginacion_con_cien_eventos_no_marca_hay_mas` | Verifica que exactamente 100 eventos devuelvan `hay_mas = false` y cursor `100`. | No |
-| `server/src/sincronizacion_db.rs`: `paginacion_con_mas_de_cien_recorta_y_marca_hay_mas` | Verifica el recorte a 100 eventos cuando llegan 101 filas, actualizando `nuevo_cursor` con `hay_mas = true`. | No |
+| `server/src/infraestructura/sincronizacion_db.rs`: `paginacion_vacia_conserva_cursor_recibido` | Confirma que un lote vacío mantiene `nuevo_cursor` igual al cursor recibido con `hay_mas = false`. | No |
+| `server/src/infraestructura/sincronizacion_db.rs`: `paginacion_con_cien_eventos_no_marca_hay_mas` | Verifica que exactamente 100 eventos devuelvan `hay_mas = false` y cursor `100`. | No |
+| `server/src/infraestructura/sincronizacion_db.rs`: `paginacion_con_mas_de_cien_recorta_y_marca_hay_mas` | Verifica el recorte a 100 eventos cuando llegan 101 filas, actualizando `nuevo_cursor` con `hay_mas = true`. | No |
 | `server/src/main.rs`: `get_cambios_aislamiento_paginacion_y_reinicio_con_postgres` | Comprueba extremo a extremo en `GET /cambios` los códigos `401`/`400`, el aislamiento **INV-17** (excluido y grupo ajeno), la paginación ordenada de 105 eventos, la consulta sin novedades y el reinicio a cero. | Sí (`E5_TEST_DATABASE_URL`) |
 
 Ejecutar las pruebas unitarias, formato y linter desde la raíz del repositorio:
@@ -469,3 +469,123 @@ Ejecutar las pruebas unitarias, formato y linter desde la raíz del repositorio:
 cargo fmt --manifest-path server/Cargo.toml -- --check
 cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path server/Cargo.toml
+```
+
+## Entrega 8: cifrado, respaldos y sincronización personal
+
+La suite automatizada de la Entrega 8 vive en [`app/src-tauri/src/pruebas_entrega8/`](../../app/src-tauri/src/pruebas_entrega8/) (y **no** en `app/src-tauri/tests/`), organizada en los submódulos `exportacion.rs`, `respaldo.rs`, `fusion.rs` y `sincronizacion.rs` registrados desde [`app/src-tauri/src/pruebas_entrega8.rs`](../../app/src-tauri/src/pruebas_entrega8.rs), y se complementa con `respaldo::tests` dentro de [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs).
+
+El módulo [`app/src-tauri/src/respaldo.rs`](../../app/src-tauri/src/respaldo.rs) define el puerto `CifradorRespaldo`, el encabezado binario en claro `EncabezadoCifrado` (77 bytes en big-endian), los errores tipados `ErrorCifrado`, las advertencias de exportación (`ADVERTENCIA_EXPORTACION_CIFRADA`, `ADVERTENCIA_EXPORTACION_SIN_CIFRAR`, `ResumenExportacion`, `ExportacionBytes`) y dos adaptadores públicos:
+
+- **`CifradorArgon2AesGcm` (adaptador real):** deriva claves con Argon2id (`ParametrosKdf`), cifra y autentica con AES-256-GCM usando los 77 bytes del encabezado binario como AAD y genera sal y nonce aleatorios únicos en cada cifrado.
+- **`CifradorMemoria` (adaptador falso en memoria):** implementación ligera para pruebas sin el costo de Argon2id que usa el mismo encabezado binario, valida longitud mínima de frase, oculta el texto plano mediante flujo SHA-256 y detecta alteraciones mediante etiqueta de integridad.
+
+### Pruebas de exportación NDJSON, advertencias y secretos (`pruebas_entrega8/exportacion.rs`)
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `exportar_libro_vacio` | Exporta un libro vacío sin cifrar y valida encabezado NDJSON con `cantidad_eventos == 0` sin mutar el libro. |
+| `exportar_conserva_eventos` | Exporta eventos en formato NDJSON (**RNF-04**) y comprueba integridad de campos y no mutación del libro. |
+| `reconstruir_saldo_exportado` | Ejecuta `tools/reconstruir_saldos.mjs` sobre el NDJSON exportado (**RNF-04**) y verifica coincidencia exacta del saldo (`176.67`) y de eventos (`4`). |
+| `importar_archivos_invalidos` | Rechaza identificador de formato inválido, versión no soportada (`99`), archivo incompleto, datos inválidos y JSON malformado sin trazas técnicas (**RNF-18**) ni alteraciones al libro destino. |
+| `exportar_importar_moneda_propia` | Exporta e importa un libro con moneda propia de 8 decimales, tasas y correcciones preservando el saldo exacto. |
+| `exportar_devuelve_advertencia_en_modo_sin_cifrar_y_cifrado` | Verifica la advertencia devuelta por `exportar_a_archivo` (incluyendo su serialización JSON como `ResumenExportacion`) y `exportar_bytes_con_advertencia` en ambos modos. |
+| `exportacion_sin_cifrar_no_incluye_secretos_ni_tokens` | Comprueba ausencia de frase de paso, token Git, usuario Git y token de sesión tanto en la exportación sin cifrar (`.ndjson`) como en los eventos persistidos del libro (**RF-INT-05**). |
+| `comandos_tauri_validan_ruta_vacia_y_sugieren_extension` | Comprueba rutas sugeridas (`.ccbackup` y `.ndjson`) y rechazo de rutas vacías o inexistentes en los comandos envoltorio Tauri sin trazas (**RNF-18**). |
+| `comandos_tauri_exportan_verifican_e_importan_sin_servidor` | Ejecuta el flujo completo sin servidor en modo claro y cifrado mediante `exportar_copia_seguridad`, `verificar_archivo_cifrado` e `importar_copia_seguridad`. |
+
+### Pruebas de contrato compartidas y privacidad (RF-INT-06)
+
+Las pruebas ubicadas en [`app/src-tauri/src/pruebas_entrega8/respaldo.rs`](../../app/src-tauri/src/pruebas_entrega8/respaldo.rs) ejecutan la función compartida `verificar_contrato_cifrador(&dyn CifradorRespaldo)` contra ambos adaptadores (`contrato_cifrador_real_argon2_aes_gcm` y `contrato_cifrador_falso_en_memoria`), comprobando:
+
+| Aspecto verificado | Evidencia esperada |
+| --- | --- |
+| Ciclo de ida y vuelta | Cifrar y descifrar recupera el contenido exacto en ambos adaptadores. |
+| Sal y nonce únicos | Dos cifrados del mismo contenido generan salidas, sales y nonces distintos. |
+| Privacidad en claro (**RF-INT-06**) | Ni la parte en claro del encabezado binario ni el cuerpo cifrado exponen nombres, montos, notas ni frase de paso. |
+| Validación de frase | Rechaza frases menores a 12 caracteres (`ErrorCifrado::FraseCorta`) y frases incorrectas (`ErrorCifrado::AutenticacionFallida`). |
+| Integridad y formato | Detecta bytes alterados en el cuerpo cifrado o en el encabezado binario, archivos truncados (`ErrorCifrado::FormatoInvalido`) y versiones no soportadas indicando versión encontrada y soportada (`ErrorCifrado::VersionNoSoportada`). |
+
+### Casos automatizados de cifrado de respaldo (`pruebas_entrega8/respaldo.rs`)
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `importar_cantidad_declarada_excesiva_rechaza_sin_reservar_memoria` | Rechaza un encabezado NDJSON con `cantidad_eventos` desmesurada antes de reservar memoria excesiva. |
+| `contrato_cifrador_real_argon2_aes_gcm` | Ejecuta el contrato completo de `CifradorRespaldo` sobre el adaptador real `CifradorArgon2AesGcm` (Argon2id + AES-256-GCM + AAD). |
+| `contrato_cifrador_falso_en_memoria` | Verifica el contrato de `CifradorRespaldo` sobre `CifradorMemoria` y valida exportación/importación completa mediante el puerto. |
+| `cifrado_ida_y_vuelta_con_parametros_de_produccion_y_sal_unica` | Cifra dos veces con parámetros estándar de producción (`ParametrosKdf::estandar()`), confirma salidas, sales y nonces distintos, ausencia de texto plano/frase y descifrado exacto de ambos resultados. |
+| `dos_exportaciones_del_mismo_libro_generan_sal_y_nonce_unicos` | Exporta el mismo libro dos veces con `exportar_bytes`, deserializa ambos encabezados en claro para verificar salidas, sales y nonces únicos, comprueba ausencia de secretos y valida la importación de ambas copias (incluyendo el adaptador real vía `CifradorRespaldo`). |
+| `cifrado_frase_incorrecta_y_archivo_alterado_fallan_sin_modificar_libro` | Verifica privacidad en claro y exige que frase incorrecta, alteración del ciphertext, alteración de parámetros KDF en el encabezado (AAD) y versión no soportada (`99`) fallen con mensaje en español sin trazas técnicas (**RNF-18**) y conservando intactos los eventos previos en SQLite tras cada intento. |
+| `cifrado_truncado_falla_con_mensaje_esperado_sin_modificar_libro` | Trunca el respaldo cifrado tanto en el prefijo/encabezado como en el bloque de datos cifrados, exigiendo el mensaje `"Frase de paso incorrecta o archivo dañado."` sin trazas técnicas ni cambios en SQLite. |
+| `cifrado_etiqueta_gcm_alterada_falla_sin_modificar_libro` | Altera bytes dentro de los últimos 16 bytes correspondientes a la etiqueta AES-GCM y comprueba rechazo con `"Frase de paso incorrecta o archivo dañado."`, sin trazas técnicas ni cambios en SQLite. |
+| `cifrado_formato_invalido_falla_sin_trazas_ni_modificar_libro` | Altera o reemplaza el identificador de formato binario (`FORMATO_CIFRADO`) en importación (con y sin frase) y en `descifrar`, comprobando rechazo claro sin trazas técnicas (**RNF-18**) y libro SQLite intacto. |
+| `importar_error_sqlite_oculta_trazas_y_conserva_libro` | Simula un fallo interno de SQLite mediante trigger al insertar eventos y verifica que `importar_bytes` oculte el error crudo de `rusqlite` (**RNF-18**) manteniendo intactos los eventos previos. |
+| `validar_frase_doble_rechaza_corta_y_confirmacion_distinta` | Comprueba el rechazo de `validar_frase_doble` ante frases con menos de 12 caracteres útiles (`"frase"`) y confirmaciones que no coinciden (`"confirmacion"`). |
+| `exportacion_cifrada_no_incluye_secretos_ni_frase` | Comprueba explícitamente que la exportación cifrada no contiene tokens Git simulados, tokens de sesión ni la frase de paso (**RF-INT-05**). |
+| `encabezado_cifrado_expone_solo_metadatos_criptograficos` | Inspecciona directamente `FORMATO_CIFRADO` y `EncabezadoCifrado` (`version`, `algoritmo_kdf`, `algoritmo_cifrado`, `parametros_kdf`, `sal`, `nonce`) y verifica que no exponen datos del libro (**RF-INT-06**). |
+| `exportacion_cifrada_no_muta_el_libro` | Verifica explícitamente que `repo.obtener_eventos()` permanece idéntico antes y después de exportar cifrado con `exportar_bytes` y `exportar_a_archivo` (**RF-INT-01**). |
+| `importacion_doble_respaldo_cifrado_es_idempotente` | Importa dos veces el mismo respaldo cifrado mediante `importar_bytes` y comprueba `nuevos == 0`, `ya_existian == 3`, cero duplicados y saldo exacto (**ESC-04**). |
+
+### Pruebas de fusión, idempotencia y conflictos (`pruebas_entrega8/fusion.rs`)
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `gastos_grupo_en_distintas_cuentas` | Comprueba la convergencia de gastos de grupo aplicados en cuentas distintas entre dispositivos y el rechazo ante conflicto de cuenta destino. |
+| `importacion_revierte_todo_si_sqlite_falla_a_mitad_del_lote` | Verifica la atomicidad transaccional de `importar_bytes` haciendo rollback completo si SQLite falla a mitad del lote. |
+| `importar_restaura_tasas_y_saldos_en_instalacion_nueva` | Restaura cuentas, movimientos y tasas de cambio en una instalación nueva y confirma idempotencia al reimportar. |
+| `importaciones_concurrentes_del_mismo_archivo_no_duplican` | Lanza dos importaciones simultáneas del mismo respaldo sobre la misma base y verifica ausencia de duplicados y saldo exacto. |
+| `fusion_idempotente_archivo_antiguo_no_borra_y_conflicto_se_rechaza` | Verifica que importar un archivo antiguo conserva eventos locales posteriores (**INV-14**) y que `fusionar_eventos` rechaza conflictos con `motivo`. |
+| `fusion_en_distinto_orden` | Fusiona eventos en órdenes inversos y comprueba convergencia determinista de saldos y patrimonio (**INV-13**). |
+| `gastos_de_grupo_descargados_en_dos_dispositivos_convergen_una_sola_vez` | Comprueba que la descarga independiente del mismo gasto de grupo en dos dispositivos converge sin duplicación al fusionar. |
+| `importar_archivo_con_conflicto_rechaza_con_motivo_sin_perder_locales` | Pasa un evento conflictivo junto a uno válido por `importar_bytes`, verificando `rechazados` (`evento_id`, `motivo`), preservación local y aplicación del evento válido. |
+| `fusionar_eventos_oculta_errores_internos_de_sqlite` | Simula un aborto de SQLite durante `fusionar_eventos` y verifica que no se expongan detalles internos de SQLite ni `rusqlite`. |
+
+### Pruebas de sincronización personal, contratos de transporte y privacidad (`pruebas_entrega8/sincronizacion.rs`)
+
+Las pruebas de contrato de [`app/src-tauri/src/pruebas_entrega8/sincronizacion.rs`](../../app/src-tauri/src/pruebas_entrega8/sincronizacion.rs) ejecutan `ejecutar_contrato_transporte` contra los tres adaptadores del puerto `TransporteSincronizacion` (**RNF-14**, **RNF-15**): `TransporteMemoria`, `TransporteCarpeta` y `TransporteGit`.
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `publicacion_fallida_no_marca_lote_local_como_leido` | Verifica que un fallo al publicar en el destino no marca lotes ni eventos locales como enviados y permite reintentar luego sin pérdida de datos. |
+| `contrato_transporte_memoria_ambos_ordenes_y_privacidad` | Ejecuta el contrato **RNF-14** sobre `TransporteMemoria` en ambos órdenes (convergencia Ejemplo 2.6, idempotencia, inmutabilidad de lotes) y confirma cifrado y privacidad en todos los bytes almacenados. |
+| `contrato_transporte_carpeta_compartida_ambos_ordenes_y_escritura_atomica` | Ejecuta el contrato **RNF-14** sobre `TransporteCarpeta` en ambos órdenes e ignora archivos temporales `.tmp-*` para garantizar escritura atómica. |
+| `contrato_transporte_git_real_ambos_ordenes_y_sin_credenciales_en_disco` | Ejecuta el contrato **RNF-14** sobre `TransporteGit` contra un repositorio `bare` local (sin y con `CredencialesGit`) comprobando lotes cifrados y ausencia de frase y credenciales en `.git/config`, URL remota, archivos `.ccsync` en disco, repositorio remoto y scripts temporales `GIT_ASKPASS`. |
+| `reintento_ante_remoto_actualizado_y_errores_sin_perdida_de_datos` | Comprueba mensajes claros ante destino inaccesible o credenciales rechazadas y reintento automático tras `RemotoActualizado` sin perder eventos. |
+| `git_conserva_carpeta_existente_que_no_es_repositorio` | Verifica que `TransporteGit::preparar()` falla sin borrar ni alterar una carpeta existente que no sea un repositorio Git. |
+| `secretos_no_se_guardan_en_sqlite_ni_en_url_git` | Rechaza URLs Git con credenciales incrustadas y comprueba que ni la frase de paso ni el token Git se guardan en `.sqlite` ni en los eventos persistidos del libro. |
+| `sincronizacion_incremental_solo_envia_eventos_faltantes_rnf10` | Verifica la incrementalidad (**RNF-10**): tras un lote inicial de 26 eventos, una segunda sincronización envía solo un lote con los 2 eventos nuevos. |
+| `validacion_de_transporte_rechaza_lotes_y_dispositivos_con_rutas_inseguras` | Rechaza rutas de dispositivo con traversal (`../`), lotes inexistentes y encabezados NDJSON con versión no soportada. |
+| `contrato_almacen_secretos_memoria` | Verifica guardar, leer, sobrescribir y eliminar frase de paso y token Git sobre `AlmacenSecretosMemoria`. |
+| `contrato_almacen_secretos_so` | Ejecuta el mismo contrato de `AlmacenSecretos` sobre el llavero real del sistema operativo (`#[ignore]`). |
+| `limpiar_configuracion_sync_elimina_config_local_y_secretos` | Confirma que `limpiar_configuracion_sync` borra configuración local y secretos de forma idempotente. |
+| `fallo_almacen_secretos_no_se_silencia_y_devuelve_mensaje_claro` | Comprueba que errores de `AlmacenSecretos` no se silencian y devuelven un mensaje claro sin trazas técnicas ni secretos (**RNF-18**). |
+
+### Casos automatizados de validación de frase de paso (`respaldo.rs`)
+
+| Prueba | Qué comprueba |
+| --- | --- |
+| `validar_frase_minima_rechaza_vacia` | Rechaza la frase vacía indicando el campo `"frase"` con mensaje legible y sin trazas técnicas. |
+| `validar_frase_minima_rechaza_solo_espacios_y_blancos` | Rechaza frases de 12 o más espacios y otros caracteres en blanco (`\t`, `\n`, `\r`) sobre el campo `"frase"`. |
+| `validar_frase_minima_rechaza_relleno_con_espacios` | Rechaza frases con menos de 12 caracteres útiles rellenas con espacios en los extremos (`"   abc123   "`, `"  12345678901  "`). |
+| `validar_frase_minima_rechaza_once_caracteres_ascii_y_unicode` | Rechaza frases de exactamente 11 caracteres tanto en ASCII como en Unicode multibyte (aunque superen 12 bytes UTF-8). |
+| `validar_frase_minima_acepta_doce_caracteres_ascii_y_unicode` | Acepta frases válidas de exactamente 12 caracteres útiles en ASCII y en Unicode multibyte. |
+| `validar_frase_doble_rechaza_frase_invalida_y_confirmacion_distinta` | Verifica que frases inválidas fallen en `"frase"`, que confirmaciones distintas o con un espacio extra fallen en `"confirmacion"`, y que la comparación exacta acepte coincidencias válidas en ASCII y Unicode. |
+
+Ejecutar las pruebas, formato y linter de la Entrega 8 desde la raíz del repositorio:
+
+```bash
+cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::exportacion
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::respaldo
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::fusion
+cargo test --manifest-path app/src-tauri/Cargo.toml pruebas_entrega8::sincronizacion
+cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
+```
+
+Para ejecutar opcionalmente la prueba del almacén de secretos contra el llavero activo del sistema operativo:
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so -- --ignored
+```

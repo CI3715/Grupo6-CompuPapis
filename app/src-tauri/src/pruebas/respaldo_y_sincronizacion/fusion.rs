@@ -92,6 +92,8 @@ fn gastos_grupo_en_distintas_cuentas() {
 
     assert_eq!(res_a.rechazados[0].evento_id, ev_a[3].id);
     assert_eq!(res_b.rechazados[0].evento_id, ev_b[3].id);
+    assert!(res_a.rechazados[0].motivo.contains("cuentas elegidas"));
+    assert!(res_b.rechazados[0].motivo.contains("cuentas elegidas"));
 
     assert_eq!(a.obtener_eventos().unwrap(), ev_a);
     assert_eq!(b.obtener_eventos().unwrap(), ev_b);
@@ -195,6 +197,116 @@ fn importaciones_concurrentes_del_mismo_archivo_no_duplican() {
             .saldo_actual,
         "151.67"
     );
+}
+
+#[test]
+fn importar_eventos_repetidos_en_un_archivo() {
+    let dir = DirTemp::nuevo("eventos_repetidos");
+    let mut origen = bd_en(dir.path(), "origen");
+    let mut destino = bd_en(dir.path(), "destino");
+
+    let cid = crear_cuenta_y_movimientos_base(&mut origen);
+    let antes = origen.obtener_eventos().unwrap();
+
+    let mut eventos = antes.clone();
+    let ev = antes[0].clone();
+    let mut distinto = ev.clone();
+
+    // Cambiamos los datos pero dejamos el mismo id
+    let mut datos: serde_json::Value = serde_json::from_str(&ev.datos_json).unwrap();
+    datos["nombre"] = serde_json::json!("Otra cuenta");
+    distinto.datos_json = datos.to_string();
+
+    eventos.push(ev.clone());
+    eventos.push(distinto);
+
+    let texto = crate::respaldo::serializar_eventos_ndjson(&eventos, ev.momento_registro).unwrap();
+
+    let res = importar_bytes(&mut destino, texto.as_bytes(), None).unwrap();
+
+    assert_eq!(res.nuevos, 3);
+    assert_eq!(res.ya_existian, 1);
+    assert_eq!(res.rechazados.len(), 1);
+    assert_eq!(res.rechazados[0].evento_id, ev.id);
+    assert!(!res.rechazados[0].motivo.is_empty());
+
+    let despues = destino.obtener_eventos().unwrap();
+    assert_eq!(despues.len(), antes.len());
+
+    // Vemos si quedaron los eventos originales
+    for e in &antes {
+        let guardado = despues.iter().find(|d| d.id == e.id).unwrap();
+        assert!(crate::domain::eventos_equivalentes(e, guardado));
+    }
+
+    let res = importar_bytes(&mut destino, texto.as_bytes(), None).unwrap();
+
+    assert_eq!(res.nuevos, 0);
+    assert_eq!(res.ya_existian, 4);
+    assert_eq!(res.rechazados.len(), 1);
+    assert_eq!(destino.obtener_eventos().unwrap(), despues);
+
+    let det = ejecutar_obtener_detalle_cuenta(&destino, &cid).unwrap();
+    assert_eq!(det.saldo_actual, "151.67");
+}
+
+#[test]
+fn importar_evento_invalido_al_final() {
+    let dir = DirTemp::nuevo("evento_invalido");
+    let mut origen = bd_en(dir.path(), "origen");
+    let mut destino = bd_en(dir.path(), "destino");
+
+    crear_cuenta_y_movimientos_base(&mut origen);
+
+    let disp = destino.dispositivo_id().unwrap();
+    let cuenta =
+        ejecutar_crear_cuenta(&mut destino, "Local", "efectivo", "USD", "50.00", &disp).unwrap();
+
+    let antes = destino.obtener_eventos().unwrap();
+
+    let (archivo, _, _) =
+        exportar_bytes(&origen, false, None, None, ParametrosKdf::para_pruebas()).unwrap();
+
+    let texto = String::from_utf8(archivo.clone()).unwrap();
+    let mut lineas: Vec<&str> = texto.lines().collect();
+    let ultimo: serde_json::Value = serde_json::from_str(lineas.pop().unwrap()).unwrap();
+
+    let cambios = [
+        ("id", "id-invalido"),
+        ("dispositivo_origen", ""),
+        ("momento_registro", "2026-11-21T12:00:00-04:00"),
+    ];
+
+    // Probamos cambiando un dato del ultimo evento
+    for (campo, valor) in cambios {
+        let mut dato = ultimo.clone();
+        dato[campo] = serde_json::json!(valor);
+
+        let texto = format!("{}\n{}\n", lineas.join("\n"), dato);
+
+        assert!(importar_bytes(&mut destino, texto.as_bytes(), None).is_err());
+        assert_eq!(destino.obtener_eventos().unwrap(), antes);
+    }
+
+    // Hacemos que el movimiento pertenezca a una cuenta que no existe
+    let mut dato = ultimo;
+    dato["datos"]["cuenta_id"] = serde_json::json!("00000000-0000-4000-8000-000000000001");
+
+    let texto = format!("{}\n{}\n", lineas.join("\n"), dato);
+
+    assert!(parsear_eventos_ndjson(&texto).is_ok());
+    assert!(importar_bytes(&mut destino, texto.as_bytes(), None).is_err());
+    assert_eq!(destino.obtener_eventos().unwrap(), antes);
+
+    let det = ejecutar_obtener_detalle_cuenta(&destino, cuenta.id()).unwrap();
+    assert_eq!(det.saldo_actual, "50.00");
+
+    // Probamos con el archivo original
+    let res = importar_bytes(&mut destino, &archivo, None).unwrap();
+
+    assert_eq!(res.nuevos, 3);
+    assert!(res.rechazados.is_empty());
+    assert_eq!(destino.obtener_eventos().unwrap().len(), antes.len() + 3);
 }
 
 #[test]
@@ -441,4 +553,113 @@ fn gastos_de_grupo_descargados_en_dos_dispositivos_convergen_una_sola_vez() {
     let det = ejecutar_obtener_detalle_cuenta(&disp1, &cid).unwrap();
     assert_eq!(det.saldo_actual, "166.67");
     assert_eq!(det.movimientos.len(), 1);
+}
+
+#[test]
+/// Comprueba el rechazo de un evento conflictivo con motivo mediante importar_bytes.
+fn importar_archivo_con_conflicto_rechaza_con_motivo_sin_perder_locales() {
+    let dir = DirTemp::nuevo("conflicto_extremo_a_extremo");
+    let mut origen = bd_en(dir.path(), "origen");
+    let cid = crear_cuenta_y_movimientos_base(&mut origen);
+
+    let (respaldo_base, _, _) =
+        exportar_bytes(&origen, false, None, None, ParametrosKdf::para_pruebas()).unwrap();
+    let mut destino = bd_en(dir.path(), "destino");
+    assert_eq!(
+        importar_bytes(&mut destino, &respaldo_base, None)
+            .unwrap()
+            .nuevos,
+        3
+    );
+
+    // Agrega un evento local en destino que debe conservarse tras la importación.
+    let disp_dest = destino.dispositivo_id().unwrap();
+    ejecutar_registrar_movimiento(
+        &mut destino,
+        RegistrarMovimiento {
+            cuenta_id: &cid,
+            tipo_str: "ingreso",
+            monto_str: "50.00",
+            fecha_str: "2026-11-22",
+            categoria_str: "Ventas",
+            nota_opt: None,
+            dispositivo_id: &disp_dest,
+        },
+    )
+    .unwrap();
+    let eventos_locales_antes = destino.obtener_eventos().unwrap();
+    assert_eq!(eventos_locales_antes.len(), 4);
+
+    // Crea un movimiento nuevo válido en origen y altera otro ya existente.
+    let disp_orig = origen.dispositivo_id().unwrap();
+    ejecutar_registrar_movimiento(
+        &mut origen,
+        RegistrarMovimiento {
+            cuenta_id: &cid,
+            tipo_str: "gasto",
+            monto_str: "10.00",
+            fecha_str: "2026-11-23",
+            categoria_str: "Transporte",
+            nota_opt: Some("Bus".into()),
+            dispositivo_id: &disp_orig,
+        },
+    )
+    .unwrap();
+
+    let mut eventos_origen = origen.obtener_eventos().unwrap();
+    let id_conflictivo = eventos_origen[1].id.clone();
+    eventos_origen[1].datos_json = eventos_origen[1].datos_json.replace("100.00", "999.99");
+
+    let ndjson =
+        crate::respaldo::serializar_eventos_ndjson(&eventos_origen, chrono::Utc::now()).unwrap();
+    let res = importar_bytes(&mut destino, ndjson.as_bytes(), None).unwrap();
+
+    assert_eq!(res.nuevos, 1);
+    assert_eq!(res.ya_existian, 2);
+    assert_eq!(res.rechazados.len(), 1);
+    assert_eq!(res.rechazados[0].evento_id, id_conflictivo);
+    assert_eq!(
+        res.rechazados[0].motivo,
+        "El identificador ya existe en el libro con un contenido distinto."
+    );
+
+    let eventos_destino = destino.obtener_eventos().unwrap();
+    assert_eq!(eventos_destino.len(), 5);
+    for ev_local in &eventos_locales_antes {
+        assert!(eventos_destino.contains(ev_local));
+    }
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&destino, &cid)
+            .unwrap()
+            .saldo_actual,
+        "191.67"
+    );
+}
+
+#[test]
+/// Comprueba que fusionar_eventos devuelva un error controlado ante fallos de SQLite.
+fn fusionar_eventos_oculta_errores_internos_de_sqlite() {
+    let dir = DirTemp::nuevo("fusion_error_sqlite");
+    let mut origen = bd_en(dir.path(), "origen");
+    crear_cuenta_y_movimientos_base(&mut origen);
+    let eventos = origen.obtener_eventos().unwrap();
+
+    let mut destino = bd_en(dir.path(), "destino");
+    let conn = rusqlite::Connection::open(dir.path().join("destino.sqlite")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fallo_fusion BEFORE INSERT ON eventos_libro
+         BEGIN SELECT RAISE(ABORT, 'fallo interno sqlite'); END;",
+    )
+    .unwrap();
+
+    let mensaje = destino
+        .fusionar_eventos(&eventos)
+        .expect_err("Debe fallar cuando SQLite aborta la inserción");
+    let en_minusculas = mensaje.to_lowercase();
+    assert!(!mensaje.trim().is_empty());
+    assert!(!en_minusculas.contains("sqlite"));
+    assert!(!en_minusculas.contains("rusqlite"));
+    assert!(!en_minusculas.contains("fallo interno"));
+    assert!(!en_minusculas.contains("abort"));
+    assert!(destino.obtener_eventos().unwrap().is_empty());
 }
