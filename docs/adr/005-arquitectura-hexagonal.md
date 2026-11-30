@@ -38,7 +38,7 @@ En el servidor (server/), cada área expone puertos explícitos (pub trait), cas
 - grupos: RepositorioGrupos y casos de uso de grupos, membresías y aislamiento.
 - gastos y sincronizacion: RepositorioGastos (con idempotencia) y RepositorioSincronizacion (GET /cambios), movidos fuera de server/src/main.rs, que queda dedicado al arranque y la composición de rutas.
 
-Los tipos y las reglas de identificación y orden de eventos están en el módulo `eventos` del dominio. Queda trabajo para dividir el resto del dominio y separar los casos de uso de respaldo y el motor de sincronización de sus adaptadores concretos.
+El dominio se organiza en los módulos `valores`, `eventos`, `proyeccion` y `patrimonio`. Los casos de uso de respaldo y del motor de sincronización están en el crate de aplicación, detrás de puertos; SQLite, cifrado, Git, carpeta y llavero se conectan como adaptadores externos.
 
 Resolución de gastos de grupo en cuentas distintas (ADR 016):
 

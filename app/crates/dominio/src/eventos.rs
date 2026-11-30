@@ -178,3 +178,17 @@ pub fn id_evento_gasto_grupo(evento_servidor_id: &str, cuenta_id: &str) -> Strin
         &format!("{cuenta_id}:{evento_servidor_id}"),
     )
 }
+
+pub fn momento_causal(
+    ahora: DateTime<Utc>,
+    eventos: &[EventoLibro],
+) -> Result<DateTime<Utc>, String> {
+    match eventos.iter().map(|e| e.momento_registro).max() {
+        Some(ultimo) if ahora <= ultimo => ultimo
+            .checked_add_signed(chrono::Duration::nanoseconds(1))
+            .ok_or_else(|| {
+                "No se puede asignar un momento posterior al último evento.".to_string()
+            }),
+        _ => Ok(ahora),
+    }
+}

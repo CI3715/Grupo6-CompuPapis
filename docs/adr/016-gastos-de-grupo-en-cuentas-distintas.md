@@ -25,7 +25,7 @@ Lo usan los dos caminos que crean el gasto: `aplicar_lote_cambios` (la cuenta ya
 
 ### 2. La proyección aplica un gasto una sola vez
 
-En `proyectar_libro` (`app/crates/dominio/src/lib.rs`), para cada `evento_servidor_id` solo suma la primera variante en el orden determinista (momento, dispositivo, id). Las siguientes se omiten **únicamente** si son idénticas salvo `cuenta_id`; si difieren en cualquier otro campo, el libro se considera inconsistente (`error_libro`), de modo que una diferencia real nunca se oculta. Los eventos omitidos siguen en el libro: no se borran ni se modifican. Ambos dispositivos terminan con el mismo conjunto de eventos y los mismos saldos.
+En `proyectar_libro` (`app/crates/dominio/src/proyeccion.rs`), para cada `evento_servidor_id` solo suma la primera variante en el orden determinista (momento, dispositivo, id). Las siguientes se omiten **únicamente** si son idénticas salvo `cuenta_id`; si difieren en cualquier otro campo, el libro se considera inconsistente (`error_libro`), de modo que una diferencia real nunca se oculta. Los eventos omitidos siguen en el libro: no se borran ni se modifican. Ambos dispositivos terminan con el mismo conjunto de eventos y los mismos saldos.
 
 ### 3. Evento de resolución `GastoDeGrupoCuentaResuelta`
 
@@ -85,7 +85,7 @@ Evitar conflictos nuevos no repara los existentes. En un libro con el conflicto,
 | Responsabilidad | Ubicación |
 | --- | --- |
 | Datos de la resolución, `id_evento_gasto_grupo`, `EventoRechazado` | `app/crates/dominio/src/eventos.rs` |
-| Validación del tipo y proyección (una aplicación por gasto, resoluciones) | `app/crates/dominio/src/lib.rs` |
+| Validación del tipo y proyección (una aplicación por gasto, resoluciones) | `app/crates/dominio/src/proyeccion.rs` |
 | Marca `resuelto` en el informe | `app/crates/aplicacion/src/fusion_eventos.rs` (`preparar_fusion`) |
 | Creación del gasto y operaciones de resolución | `app/src-tauri/src/infraestructura/sqlite_repo.rs` |
 | Comando Tauri | `app/src-tauri/src/lib.rs` |

@@ -1089,6 +1089,45 @@ impl crate::domain::GeneradorIdDominio for RepositorioSqlite {
     }
 }
 
+impl cuentas_claras_aplicacion::respaldo::RepositorioFusion for RepositorioSqlite {
+    fn fusionar_eventos(&mut self, entrantes: &[EventoLibro]) -> Result<ResultadoFusion, String> {
+        RepositorioSqlite::fusionar_eventos(self, entrantes)
+    }
+}
+
+impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizacionPersonal
+    for RepositorioSqlite
+{
+    fn dispositivo_id(&self) -> Result<String, String> {
+        RepositorioSqlite::dispositivo_id(self)
+    }
+    fn guardar_config_local(&self, clave: &str, valor: &str) -> Result<(), String> {
+        RepositorioSqlite::guardar_config_local(self, clave, valor)
+    }
+    fn obtener_config_local(&self, clave: &str) -> Result<Option<String>, String> {
+        RepositorioSqlite::obtener_config_local(self, clave)
+    }
+    fn eliminar_config_local(&self, clave: &str) -> Result<(), String> {
+        RepositorioSqlite::eliminar_config_local(self, clave)
+    }
+    fn lotes_leidos_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
+        RepositorioSqlite::lotes_leidos_destino(self, destino_clave)
+    }
+    fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
+        RepositorioSqlite::marcar_lote_leido(self, destino_clave, lote_clave)
+    }
+    fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
+        RepositorioSqlite::eventos_enviados_destino(self, destino_clave)
+    }
+    fn marcar_eventos_enviados(
+        &self,
+        destino_clave: &str,
+        evento_ids: &[String],
+    ) -> Result<(), String> {
+        RepositorioSqlite::marcar_eventos_enviados(self, destino_clave, evento_ids)
+    }
+}
+
 impl RepositorioEventos for RepositorioSqlite {
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
         let mut conn = self.abrir()?;

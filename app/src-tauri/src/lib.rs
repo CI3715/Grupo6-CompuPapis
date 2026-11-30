@@ -643,7 +643,7 @@ fn obtener_config_sync_personal(
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
     let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&state.dispositivo_id);
-    sincronizacion_personal::obtener_estado_config_sync(&repo, &secretos)
+    sincronizacion_personal::obtener_estado_config_sync(&*repo, &secretos)
 }
 
 #[tauri::command]
@@ -668,7 +668,7 @@ fn guardar_config_sync_personal(
         usuario_git,
     };
     sincronizacion_personal::guardar_configuracion_sync(
-        &repo,
+        &*repo,
         &secretos,
         &config,
         frase.as_deref(),
@@ -683,7 +683,7 @@ fn limpiar_config_sync_personal(state: State<'_, AppState>) -> Result<(), ErrorD
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
     let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&state.dispositivo_id);
-    sincronizacion_personal::limpiar_configuracion_sync(&repo, &secretos)
+    sincronizacion_personal::limpiar_configuracion_sync(&*repo, &secretos)
 }
 
 #[tauri::command]
