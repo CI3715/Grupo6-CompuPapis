@@ -1,4 +1,5 @@
 use super::*;
+use std::str::FromStr;
 
 // ==========================================
 // ERROR DE DOMINIO (RNF-18: Indica campo exacto)
@@ -420,3 +421,133 @@ impl Monto {
 // ==========================================
 // CUENTA Y CATEGORÍA (RF-LIB-01, RF-LIB-07)
 // ==========================================
+
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TipoCuenta {
+    #[serde(rename = "efectivo")]
+    Efectivo,
+    #[serde(rename = "banco")]
+    Banco,
+    #[serde(rename = "billetera digital")]
+    BilleteraDigital,
+}
+
+impl TipoCuenta {
+    pub fn desde_str(s: &str) -> Result<Self, ErrorDominio> {
+        match s.trim().to_lowercase().as_str() {
+            "efectivo" => Ok(TipoCuenta::Efectivo),
+            "banco" => Ok(TipoCuenta::Banco),
+            "billetera digital" | "billetera" => Ok(TipoCuenta::BilleteraDigital),
+            _ => Err(ErrorDominio::nuevo(
+                "tipo",
+                "El tipo de cuenta debe ser efectivo, banco o billetera digital.",
+            )),
+        }
+    }
+}
+
+/// La moneda es privada y no hay una operación para cambiarla (INV-18).
+/// ```compile_fail
+/// use cuentas_claras_dominio::Cuenta;
+/// fn cambiar_moneda(cuenta: &mut Cuenta) {
+///     cuenta.moneda = "EUR".to_string();
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Cuenta {
+    id: String,
+    nombre: String,
+    tipo: TipoCuenta,
+    moneda: String,
+    saldo: Monto,
+}
+
+impl Cuenta {
+    pub(crate) fn nueva(
+        id: String,
+        nombre: String,
+        tipo: TipoCuenta,
+        moneda: String,
+        saldo: Monto,
+    ) -> Self {
+        Self {
+            id,
+            nombre,
+            tipo,
+            moneda,
+            saldo,
+        }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn nombre(&self) -> &str {
+        &self.nombre
+    }
+    pub fn tipo(&self) -> &TipoCuenta {
+        &self.tipo
+    }
+    pub fn moneda(&self) -> &str {
+        &self.moneda
+    }
+    pub fn saldo(&self) -> &Monto {
+        &self.saldo
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TipoMovimiento {
+    #[serde(rename = "ingreso")]
+    Ingreso,
+    #[serde(rename = "gasto")]
+    Gasto,
+}
+
+impl TipoMovimiento {
+    pub fn desde_str(s: &str) -> Result<Self, ErrorDominio> {
+        match s.trim().to_lowercase().as_str() {
+            "ingreso" => Ok(TipoMovimiento::Ingreso),
+            "gasto" => Ok(TipoMovimiento::Gasto),
+            _ => Err(ErrorDominio::nuevo(
+                "tipo",
+                "El tipo de movimiento debe ser ingreso o gasto.",
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Categoria {
+    pub nombre: String,
+    pub tipo: TipoMovimiento,
+}
+
+pub fn categorias_de_fabrica() -> Vec<Categoria> {
+    let gastos = [
+        "Alimentación",
+        "Transporte",
+        "Servicios",
+        "Salud",
+        "Educación",
+        "Entretenimiento",
+        "Otros gastos",
+    ];
+    let ingresos = ["Salario", "Ventas", "Regalos", "Otros ingresos"];
+
+    let mut lista = Vec::new();
+    for g in gastos {
+        lista.push(Categoria {
+            nombre: g.to_string(),
+            tipo: TipoMovimiento::Gasto,
+        });
+    }
+    for i in ingresos {
+        lista.push(Categoria {
+            nombre: i.to_string(),
+            tipo: TipoMovimiento::Ingreso,
+        });
+    }
+    lista
+}
+
