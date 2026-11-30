@@ -33,12 +33,23 @@ Se elige **AES-256-GCM** (`ring::aead::AES_256_GCM`) con:
 - **Limpieza en memoria**: las claves derivadas de 32 bytes se envuelven en `zeroize::Zeroizing` para borrarlas al salir de ámbito.
 
 ### 3. Almacén de secretos del sistema operativo
-La frase de paso de sincronización y el token/contraseña de Git se almacenan exclusivamente mediante el crate `keyring` en el almacén nativo del sistema operativo:
-- **Linux**: Secret Service (D-Bus / GNOME Keyring / KWallet)
-- **macOS**: Keychain
-- **Windows**: Windows Credential Manager
+El manejo de credenciales sensibles se encapsula detrás del puerto hexagonal `AlmacenSecretos` (`trait`) en `app/src-tauri/src/sincronizacion_personal.rs`, cuyo contrato define tres operaciones:
+- **`guardar(clave, valor)`**: almacena o sobrescribe el secreto asociado a la clave indicada.
+- **`leer(clave)`**: devuelve `Ok(Some(valor))` si existe, u `Ok(None)` cuando la clave no está registrada.
+- **`eliminar(clave)`**: borra el secreto de forma idempotente (si la clave está ausente, devuelve `Ok(())`).
 
-Para el transporte Git, las credenciales se inyectan únicamente en tiempo de ejecución mediante un script temporal efímero `GIT_ASKPASS` (permisos `0700` en Unix) y variables de entorno del proceso hijo que se eliminan inmediatamente al terminar cada operación, evitando escribir secretos en `.git/config` o en la URL remota.
+Implementaciones del puerto:
+- **`AlmacenSecretosSo`**: adaptador real respaldado por el crate `keyring` con un nombre de servicio aislado por instancia/dispositivo mediante SHA-256 (`cuentas-claras-sync-personal-<hash>`), usando el almacén nativo de cada plataforma:
+  - **Linux**: Secret Service (D-Bus / GNOME Keyring / KWallet)
+  - **macOS**: Keychain
+  - **Windows**: Windows Credential Manager
+- **`AlmacenSecretosMemoria`**: adaptador falso en memoria (`Arc<Mutex<HashMap<String, String>>>`) para pruebas unitarias y de integración sin depender del llavero del sistema operativo.
+
+Claves almacenadas y garantías de seguridad (RF-INT-05, RNF-06, RNF-18):
+- **Claves exclusivas**: únicamente se almacenan `frase_paso_sync` (frase de paso de cifrado) y `git_credencial_token` (token o contraseña de Git). Ninguno de estos valores se persiste en texto plano en SQLite, en archivos exportados ni en el destino o configuración de Git.
+- **Ausencia y errores del llavero**: `AlmacenSecretosSo` traduce `keyring::Error::NoEntry` a `Ok(None)` en `leer` y a `Ok(())` en `eliminar`. Tanto `obtener_estado_config_sync` como `limpiar_configuracion_sync` propagan cualquier fallo real del almacén de secretos sin silenciarlo, devolviendo mensajes claros en español sin trazas técnicas de `keyring`/D-Bus ni valores secretos (RNF-18).
+- **Transporte Git efímero**: las credenciales recuperadas se inyectan únicamente en memoria/entorno durante cada comando mediante un script temporal efímero `GIT_ASKPASS` (permisos `0700` en Unix) que se elimina inmediatamente al finalizar, evitando escribir secretos en `.git/config` o en la URL remota.
+- **Pruebas de contrato compartidas**: en `app/src-tauri/src/pruebas_entrega8/sincronizacion.rs`, la función reutilizable `ejecutar_contrato_almacen_secretos` verifica ausencia inicial, lectura/escritura, sobrescritura y borrado idempotente sobre `AlmacenSecretosMemoria` (activa por defecto) y sobre `AlmacenSecretosSo` (marcada con `#[ignore]` para ejecución local con llavero activo).
 
 ### 4. Encapsulación hexagonal (puerto y adaptadores)
 El cifrado autenticado de respaldos y lotes se encapsula en `app/src-tauri/src/respaldo.rs` detrás del puerto `CifradorRespaldo` (`trait`):
