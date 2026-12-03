@@ -35,8 +35,12 @@ export interface ErrorDominio {
 }
 
 export interface Categoria {
+  id?: string;
   nombre: string;
   tipo: "ingreso" | "gasto";
+  padreId?: string | null;
+  nombrePadre?: string | null;
+  archivada?: boolean;
 }
 
 export interface Movimiento {
@@ -177,4 +181,37 @@ export interface InformeSyncPersonal {
   yaExistian: number;
   rechazados: EventoRechazado[];
   ultimaSincronizacion: string;
+}
+
+// --- Entrega 9: Sugerencias automáticas y categoría por grupo ---
+export type OrigenSugerencia =
+  "historial_exacto" | "historial_palabras" | "diccionario";
+
+export interface SugerenciaCategoria {
+  /** Valor de la categoría (nombre o ruta "Padre › Subcategoría"). */
+  categoriaValor: string;
+  /** Etiqueta legible para mostrar en la interfaz. */
+  etiqueta: string;
+  /** Nombre de la categoría padre cuando se sugiere una subcategoría. */
+  categoriaPadre?: string | null;
+  /** Motivo claro que explica por qué se propuso esa categoría. */
+  motivo: string;
+  origen: OrigenSugerencia;
+}
+
+export interface MovimientoHistorialSugerencia {
+  nota: string;
+  categoriaValor: string;
+  categoriaEtiqueta: string;
+  fecha: string;
+  orden: number;
+}
+
+export interface ConfigCategoriaGrupo {
+  grupoId: string;
+  /** Etiqueta efectiva mostrada al usuario ("Otros gastos" cuando no hay elección). */
+  categoriaMostrada: string;
+  /** Valor elegido por el usuario, o null si usa el valor por defecto. */
+  categoriaElegida: string | null;
+  esPorDefecto: boolean;
 }
