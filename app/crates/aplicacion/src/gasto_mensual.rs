@@ -3,12 +3,12 @@
 use chrono::Local;
 use cuentas_claras_dominio::{
     CategoriaJerarquica, ErrorDominio, ErrorGastoMensual, EventoLibro, GastoVigenteLibro,
-    MesPresupuesto, Moneda, PresupuestoMensual, Reloj, RepositorioEventos, ResumenGastoMensual,
-    TasaAplicadaGasto, TasaCambio, buscar_moneda_en, calcular_porcentaje_consumido,
-    calcular_resumen_gasto_mensual, ejecutar_listar_monedas, ejecutar_listar_tasas,
-    ejecutar_obtener_moneda_base, extraer_gastos_vigentes_del_libro,
-    filtrar_gastos_de_categoria_en_mes, ids_categoria_con_subcategorias, proyectar_categorias,
-    proyectar_presupuestos_en_mes, supera_umbral,
+    MesPresupuesto, Moneda, PresupuestoMensual, Reloj, RepositorioEventos,
+    ResultadoAvancePresupuesto, ResumenGastoMensual, TasaAplicadaGasto, TasaCambio,
+    buscar_moneda_en, calcular_resumen_gasto_mensual, ejecutar_listar_monedas,
+    ejecutar_listar_tasas, ejecutar_obtener_moneda_base, evaluar_avance_presupuesto,
+    extraer_gastos_vigentes_del_libro, filtrar_gastos_de_categoria_en_mes,
+    ids_categoria_con_subcategorias, proyectar_categorias, proyectar_presupuestos_en_mes,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -54,15 +54,13 @@ impl RepositorioValoracionesGasto for SinPersistenciaValoraciones {
     }
 }
 
-/// Vista mensual del presupuesto con su gasto acumulado y porcentaje de avance.
+/// Vista mensual del presupuesto con su gasto acumulado y resultado de avance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AvancePresupuestoMensual {
     pub presupuesto: PresupuestoMensual,
     pub gasto: ResumenGastoMensual,
-    pub porcentaje_exacto: Option<String>,
-    pub alcanzo_umbral: Option<bool>,
-    pub excedido: Option<bool>,
+    pub resultado: ResultadoAvancePresupuesto,
 }
 
 /// Calcula el mes calendario indicado o el mes actual desde el reloj.
@@ -241,28 +239,13 @@ pub fn consultar_avance_presupuestos_mes_con_valoraciones<
             valoraciones,
         )?;
 
-        let (porcentaje_exacto, alcanzo_umbral, excedido) = if gasto.tasas_faltantes.is_empty()
-            && let Some(total) = &gasto.total_en_base
-        {
-            let porcentaje =
-                calcular_porcentaje_consumido(total.cantidad(), presupuesto.monto.cantidad())?;
-            let alerta = supera_umbral(porcentaje, presupuesto.umbral_aviso);
-            let paso_limite = supera_umbral(porcentaje, 100);
-            (
-                Some(porcentaje.to_string()),
-                Some(alerta),
-                Some(paso_limite),
-            )
-        } else {
-            (None, None, None)
-        };
+        // Delega la clasificación exacta y el manejo de tasas faltantes al dominio.
+        let resultado = evaluar_avance_presupuesto(&presupuesto, &gasto, &moneda_presupuesto)?;
 
         avances.push(AvancePresupuestoMensual {
             presupuesto,
             gasto,
-            porcentaje_exacto,
-            alcanzo_umbral,
-            excedido,
+            resultado,
         });
     }
 
