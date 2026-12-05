@@ -7,6 +7,21 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+/// Categoría que se usa en los gastos de grupo cuando el usuario no eligió ninguna.
+pub const CATEGORIA_GRUPO_POR_DEFECTO: &str = "Otros gastos";
+
+/// Tablas con una copia por usuario (aislamiento local). Toda tabla nueva con datos
+/// personales debe estar aquí: `sql()`, `preparar_usuario` y `vincular_datos_anteriores`
+/// la leen de esta lista.
+const TABLAS_POR_USUARIO: [&str; 6] = [
+    "cuentas_grupos",
+    "monedas_grupos",
+    "pendientes_aplicar",
+    "cola_gastos",
+    "estado_sincronizacion",
+    "categorias_grupos",
+];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PendienteAplicarDb {
     pub id: String,
@@ -102,8 +117,17 @@ impl RepositorioSqlite {
 
         conn.execute(
             "CREATE TABLE IF NOT EXISTS monedas_grupos (
-            grupo_id TEXT PRIMARY KEY, moneda TEXT NOT NULL
-        )",
+                grupo_id TEXT PRIMARY KEY, moneda TEXT NOT NULL
+            )",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS categorias_grupos (
+                grupo_id TEXT PRIMARY KEY,
+                categoria TEXT NOT NULL
+            )",
             [],
         )
         .map_err(|e| e.to_string())?;
@@ -387,13 +411,7 @@ impl RepositorioSqlite {
     fn sql(&self, texto: &str) -> String {
         let mut resultado = texto.to_owned();
         if let Some(usuario) = &self.usuario {
-            for tabla in [
-                "cuentas_grupos",
-                "monedas_grupos",
-                "pendientes_aplicar",
-                "cola_gastos",
-                "estado_sincronizacion",
-            ] {
+            for tabla in TABLAS_POR_USUARIO {
                 resultado = resultado.replace(tabla, &format!("{tabla}_{usuario}"));
             }
         }
@@ -409,7 +427,7 @@ impl RepositorioSqlite {
         let usuario = id.simple().to_string();
         let conn = self.abrir()?;
         let legado: i64 = conn.query_row(
-            "SELECT (SELECT COUNT(*) FROM cuentas_grupos) + (SELECT COUNT(*) FROM monedas_grupos) + (SELECT COUNT(*) FROM pendientes_aplicar) + (SELECT COUNT(*) FROM cola_gastos) + (SELECT COUNT(*) FROM estado_sincronizacion)",
+            "SELECT (SELECT COUNT(*) FROM cuentas_grupos) + (SELECT COUNT(*) FROM monedas_grupos) + (SELECT COUNT(*) FROM pendientes_aplicar) + (SELECT COUNT(*) FROM cola_gastos) + (SELECT COUNT(*) FROM estado_sincronizacion) + (SELECT COUNT(*) FROM categorias_grupos)",
             [], |row| row.get(0),
         ).map_err(|e| e.to_string())?;
         if legado > 0 && !permitir_legado {
@@ -419,13 +437,7 @@ impl RepositorioSqlite {
             ruta_db: self.ruta_db.clone(),
             usuario: Some(usuario),
         };
-        for tabla in [
-            "cuentas_grupos",
-            "monedas_grupos",
-            "pendientes_aplicar",
-            "cola_gastos",
-            "estado_sincronizacion",
-        ] {
+        for tabla in TABLAS_POR_USUARIO {
             let original: String = conn
                 .query_row(
                     "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1",
@@ -444,13 +456,7 @@ impl RepositorioSqlite {
         let destino = self.preparar_usuario(usuario_id, true)?;
         let mut conn = self.abrir()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        for tabla in [
-            "cuentas_grupos",
-            "monedas_grupos",
-            "pendientes_aplicar",
-            "cola_gastos",
-            "estado_sincronizacion",
-        ] {
+        for tabla in TABLAS_POR_USUARIO {
             let nombre_destino = destino.sql(tabla);
             let existentes: i64 = tx
                 .query_row(
@@ -623,6 +629,67 @@ impl RepositorioSqlite {
         } else {
             Ok(None)
         }
+    }
+
+    /// Nombre vigente de una categoría de GASTO (los gastos de grupo siempre son gastos).
+    /// Aquí se engancha el archivado: una categoría archivada debe devolver `None`.
+    fn categoria_gasto_vigente(&self, nombre: &str) -> Result<Option<String>, String> {
+        let buscado = nombre.trim().to_lowercase();
+        if buscado.is_empty() {
+            return Ok(None);
+        }
+        let categorias = crate::domain::ejecutar_listar_categorias(self).map_err(|e| e.mensaje)?;
+        Ok(categorias
+            .into_iter()
+            .find(|c| {
+                c.tipo == crate::domain::TipoMovimiento::Gasto && c.nombre.to_lowercase() == buscado
+            })
+            .map(|c| c.nombre))
+    }
+
+    /// Categoría elegida por el usuario para el grupo; `None` si no eligió ninguna.
+    pub fn obtener_categoria_grupo(&self, grupo_id: &str) -> Result<Option<String>, String> {
+        use rusqlite::OptionalExtension;
+        self.abrir()?
+            .query_row(
+                &self.sql("SELECT categoria FROM categorias_grupos WHERE grupo_id = ?1"),
+                [grupo_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    /// Guarda la categoría personal del grupo. Solo se aplica a las partes futuras:
+    /// no modifica ningún evento ya guardado en el libro.
+    pub fn elegir_categoria_grupo(&self, grupo_id: &str, categoria: &str) -> Result<(), String> {
+        if grupo_id.trim().is_empty() {
+            return Err("Los datos del grupo son inválidos.".into());
+        }
+        let oficial = self
+            .categoria_gasto_vigente(categoria)?
+            .ok_or("La categoría elegida no existe o no es una categoría de gastos.")?;
+        self.abrir()?
+            .execute(
+                &self.sql(
+                    "INSERT INTO categorias_grupos (grupo_id, categoria) VALUES (?1, ?2)
+                     ON CONFLICT(grupo_id) DO UPDATE SET categoria = excluded.categoria",
+                ),
+                params![grupo_id, oficial],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Categoría que llevará la próxima parte del grupo: la elegida si sigue vigente;
+    /// si no hay selección o dejó de estar disponible, «Otros gastos».
+    pub fn categoria_efectiva_grupo(&self, grupo_id: &str) -> Result<String, String> {
+        if let Some(elegida) = self.obtener_categoria_grupo(grupo_id)?
+            && let Some(vigente) = self.categoria_gasto_vigente(&elegida)?
+        {
+            return Ok(vigente);
+        }
+        Ok(CATEGORIA_GRUPO_POR_DEFECTO.to_string())
     }
 
     pub fn elegir_cuenta_grupo(
@@ -2000,5 +2067,115 @@ pub mod entrega7_local {
             drop(repo);
             let _ = std::fs::remove_file(ruta);
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_categoria_grupo {
+    use super::*;
+    use crate::domain::ejecutar_crear_categoria;
+
+    fn bd_temporal() -> (RepositorioSqlite, PathBuf) {
+        let ruta = std::env::temp_dir().join(format!("cat_grupo_{}.sqlite", uuid::Uuid::new_v4()));
+        (RepositorioSqlite::inicializar(ruta.clone()).unwrap(), ruta)
+    }
+
+    #[test]
+    fn sin_seleccion_se_usa_otros_gastos() {
+        let (repo, ruta) = bd_temporal();
+        let repo = repo
+            .para_usuario(&uuid::Uuid::new_v4().to_string())
+            .unwrap();
+        assert_eq!(repo.obtener_categoria_grupo("grupo").unwrap(), None);
+        assert_eq!(
+            repo.categoria_efectiva_grupo("grupo").unwrap(),
+            "Otros gastos"
+        );
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn elegir_guarda_el_nombre_oficial_y_cambiar_reemplaza() {
+        let (repo, ruta) = bd_temporal();
+        let repo = repo
+            .para_usuario(&uuid::Uuid::new_v4().to_string())
+            .unwrap();
+        repo.elegir_categoria_grupo("grupo", "  transporte ")
+            .unwrap();
+        assert_eq!(
+            repo.categoria_efectiva_grupo("grupo").unwrap(),
+            "Transporte"
+        );
+        repo.elegir_categoria_grupo("grupo", "Salud").unwrap();
+        assert_eq!(
+            repo.obtener_categoria_grupo("grupo").unwrap().as_deref(),
+            Some("Salud")
+        );
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn rechaza_categorias_inexistentes_de_ingreso_o_vacias() {
+        let (repo, ruta) = bd_temporal();
+        let repo = repo
+            .para_usuario(&uuid::Uuid::new_v4().to_string())
+            .unwrap();
+        assert!(repo.elegir_categoria_grupo("grupo", "No existe").is_err());
+        assert!(repo.elegir_categoria_grupo("grupo", "Salario").is_err()); // ingreso
+        assert!(repo.elegir_categoria_grupo("grupo", "   ").is_err());
+        assert!(repo.elegir_categoria_grupo("  ", "Salud").is_err());
+        assert_eq!(
+            repo.categoria_efectiva_grupo("grupo").unwrap(),
+            "Otros gastos"
+        );
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn acepta_categorias_personalizadas_de_gasto() {
+        let (mut repo, ruta) = bd_temporal();
+        ejecutar_crear_categoria(&mut repo, "Mascotas", "gasto", "test").unwrap();
+        let repo = repo
+            .para_usuario(&uuid::Uuid::new_v4().to_string())
+            .unwrap();
+        repo.elegir_categoria_grupo("grupo", "mascotas").unwrap();
+        assert_eq!(repo.categoria_efectiva_grupo("grupo").unwrap(), "Mascotas");
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn usuarios_distintos_no_comparten_la_categoria_del_grupo() {
+        let (repo, ruta) = bd_temporal();
+        let ana = repo
+            .para_usuario(&uuid::Uuid::new_v4().to_string())
+            .unwrap();
+        let beto = repo
+            .para_usuario(&uuid::Uuid::new_v4().to_string())
+            .unwrap();
+        ana.elegir_categoria_grupo("grupo", "Transporte").unwrap();
+        assert_eq!(ana.categoria_efectiva_grupo("grupo").unwrap(), "Transporte");
+        assert_eq!(beto.obtener_categoria_grupo("grupo").unwrap(), None);
+        assert_eq!(
+            beto.categoria_efectiva_grupo("grupo").unwrap(),
+            "Otros gastos"
+        );
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn la_eleccion_sin_usuario_se_conserva_y_se_vincula_sin_perderse() {
+        let (repo, ruta) = bd_temporal();
+        repo.elegir_categoria_grupo("grupo", "Salud").unwrap();
+        let usuario = uuid::Uuid::new_v4().to_string();
+        let err = repo.para_usuario(&usuario).err().unwrap();
+        assert!(err.contains("sin usuario identificado"));
+        repo.vincular_datos_anteriores(&usuario).unwrap();
+        assert_eq!(repo.obtener_categoria_grupo("grupo").unwrap(), None);
+        let propio = repo.para_usuario(&usuario).unwrap();
+        assert_eq!(
+            propio.obtener_categoria_grupo("grupo").unwrap().as_deref(),
+            Some("Salud")
+        );
+        let _ = std::fs::remove_file(ruta);
     }
 }
