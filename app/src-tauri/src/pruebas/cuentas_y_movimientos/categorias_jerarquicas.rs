@@ -254,3 +254,100 @@ fn movimiento_historico_por_nombre_refleja_renombre_sin_reescritura() {
             .is_err()
     );
 }
+
+#[test]
+fn categoria_vacia_se_elimina_sin_borrar_sus_eventos() {
+    let mut repo = RepositorioEnMemoria::default();
+    let padre = crear(&mut repo, "Trabajo", "gasto", None);
+    let hija = crear(&mut repo, "Materiales", "gasto", Some(&padre.id));
+    let antes = repo.obtener_eventos().unwrap();
+    eliminar_categoria_jerarquica(&mut repo, &padre.id, "d", &RelojSistema, &GeneradorUuid)
+        .unwrap();
+    let despues = repo.obtener_eventos().unwrap();
+    assert!(despues.starts_with(&antes));
+    let categorias = listar_categorias_jerarquicas(&repo).unwrap();
+    assert!(
+        !categorias
+            .iter()
+            .any(|c| c.id == padre.id || c.id == hija.id)
+    );
+}
+
+#[test]
+fn ruta_plana_anterior_no_admite_duplicados_por_acento() {
+    let mut repo = RepositorioEnMemoria::default();
+    ejecutar_crear_categoria(&mut repo, "Óptica", "gasto", "d").unwrap();
+    assert!(ejecutar_crear_categoria(&mut repo, "OPTICA", "gasto", "d").is_err());
+}
+
+#[test]
+fn sincronizacion_de_categorias_preserva_ids_y_nombres_en_dos_libros() {
+    use crate::sincronizacion_personal::{
+        TransporteMemoria, ejecutar_sincronizacion_personal_con_cifrador,
+    };
+    let dir = std::env::temp_dir().join(format!("cc-categorias-sync-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut a = RepositorioSqlite::inicializar(dir.join("a.sqlite")).unwrap();
+    let mut b = RepositorioSqlite::inicializar(dir.join("b.sqlite")).unwrap();
+    let mut transporte_a = TransporteMemoria::nuevo();
+    let mut transporte_b = transporte_a.clone();
+    let cifrador = crate::respaldo::CifradorMemoria::nuevo();
+    let frase = "frase-de-prueba-segura";
+    let padre = crear(&mut a, "Compras", "gasto", None);
+    let hija = crear(&mut a, "Restaurantes", "gasto", Some(&padre.id));
+    ejecutar_sincronizacion_personal_con_cifrador(
+        &mut a,
+        &mut transporte_a,
+        &cifrador,
+        "destino",
+        frase,
+    )
+    .unwrap();
+    ejecutar_sincronizacion_personal_con_cifrador(
+        &mut b,
+        &mut transporte_b,
+        &cifrador,
+        "destino",
+        frase,
+    )
+    .unwrap();
+    renombrar_categoria_jerarquica(
+        &mut b,
+        &hija.id,
+        "Comida fuera",
+        "b",
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    ejecutar_sincronizacion_personal_con_cifrador(
+        &mut b,
+        &mut transporte_b,
+        &cifrador,
+        "destino",
+        frase,
+    )
+    .unwrap();
+    ejecutar_sincronizacion_personal_con_cifrador(
+        &mut a,
+        &mut transporte_a,
+        &cifrador,
+        "destino",
+        frase,
+    )
+    .unwrap();
+    assert_eq!(
+        listar_categorias_jerarquicas(&a).unwrap(),
+        listar_categorias_jerarquicas(&b).unwrap()
+    );
+    let informe = ejecutar_sincronizacion_personal_con_cifrador(
+        &mut a,
+        &mut transporte_a,
+        &cifrador,
+        "destino",
+        frase,
+    )
+    .unwrap();
+    assert_eq!((informe.enviados, informe.recibidos), (0, 0));
+    std::fs::remove_dir_all(dir).unwrap();
+}
