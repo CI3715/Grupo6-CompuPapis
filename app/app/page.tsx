@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/app/AppShell";
+import PantallaCategorias from "@/app/categorias";
 import PantallaPatrimonio from "@/app/patrimonio";
 import PantallaRespaldo from "@/app/respaldo";
 import DiagnosticoLibro from "@/app/diagnostico-libro";
@@ -526,6 +527,8 @@ export default function MisCuentasPage() {
         onIr={() => irAPantalla("patrimonio")}
       />
     );
+  } else if (pantalla === "categorias") {
+    contenidoPantalla = <PantallaCategorias />;
   } else if (pantalla === "respaldo") {
     contenidoPantalla = (
       <PantallaRespaldo

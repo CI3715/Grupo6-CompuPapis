@@ -483,7 +483,7 @@ textarea {
   background-color: var(--bg-card);
   border-top: 1px solid var(--border-subtle);
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
   flex-shrink: 0;
   box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
@@ -1853,6 +1853,16 @@ textarea {
 @media (max-width: 360px) {
   .subtotals-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .bottom-nav-icon {
+    padding: 4px 8px;
+  }
+
+  .bottom-nav-label {
+    font-size: 10px;
   }
 }
 

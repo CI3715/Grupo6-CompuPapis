@@ -86,7 +86,7 @@ export interface DetalleCuenta {
 }
 
 export type Pantalla =
-  "cuentas" | "patrimonio" | "tasas" | "social" | "respaldo";
+  "cuentas" | "categorias" | "patrimonio" | "tasas" | "social" | "respaldo";
 
 export interface Tasa {
   id: string;
