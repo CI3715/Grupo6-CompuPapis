@@ -12,8 +12,16 @@ import PantallaSocial from "@/app/social";
 import PantallaTasas from "@/app/tasas";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
+import {
+  buscarCategoriaActiva,
+  nombreCategoriaActiva,
+  opcionesActivas,
+  primeraCategoriaId,
+  rutaCategoriaActiva,
+} from "@/lib/opcionesCategoria";
 import type {
   Categoria,
+  CategoriaNodo,
   DetalleCuenta,
   ErrorDominio,
   EstadoConfigSyncPersonal,
@@ -93,11 +101,29 @@ interface EvaluacionMovimiento {
   saldoResultante: string;
 }
 
+// TEMPORAL: mientras no exista "listar_categorias_gestion" se usa la lista plana actual
+// (sin subcategorías y con ids provisionales).
+async function leerNodosCategorias(): Promise<CategoriaNodo[]> {
+  try {
+    return await invoke<CategoriaNodo[]>("listar_categorias_gestion");
+  } catch {
+    const planas = await invoke<Categoria[]>("listar_categorias");
+    return planas.map((c) => ({
+      id: `${c.tipo}:${c.nombre}`,
+      nombre: c.nombre,
+      tipo: c.tipo,
+      padreId: null,
+      archivada: false,
+      hermanaDuplicada: false,
+    }));
+  }
+}
+
 async function leerDatos() {
   const [resumen, monedas, categorias] = await Promise.all([
     invoke<ResumenCuentas>("listar_cuentas"),
     invoke<Moneda[]>("listar_monedas"),
-    invoke<Categoria[]>("listar_categorias"),
+    leerNodosCategorias(),
   ]);
   return { resumen, monedas, categorias };
 }
@@ -145,7 +171,7 @@ export default function MisCuentasPage() {
     subtotales: [],
   });
   const [monedas, setMonedas] = useState<Moneda[]>([]);
-  const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [categorias, setCategorias] = useState<CategoriaNodo[]>([]);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
 
   const [nombre, setNombre] = useState("");
@@ -354,17 +380,18 @@ export default function MisCuentasPage() {
 
   // --- MANEJADORES DE MOVIMIENTOS Y CATEGORÍAS ---
   const abrirFormularioMovimiento = async (tipoMov: "gasto" | "ingreso") => {
+    let nodos: CategoriaNodo[];
     try {
       setFechaMovimiento(await invoke<string>("fecha_local_actual"));
+      nodos = await leerNodosCategorias();
     } catch (err: unknown) {
       setErrorMovimiento(normalizarError(err));
       return;
     }
+    setCategorias(nodos);
     setTipoMovimiento(tipoMov);
     setMontoMovimiento("");
-
-    const primeraCat = categorias.find((c) => c.tipo === tipoMov)?.nombre ?? "";
-    setCategoriaMovimiento(primeraCat);
+    setCategoriaMovimiento(primeraCategoriaId(nodos, tipoMov));
     setNotaMovimiento("");
     setErrorMovimiento(null);
     setAdvertenciaSaldoNegativo(false);
@@ -372,16 +399,18 @@ export default function MisCuentasPage() {
     setMostrarFormMovimiento(true);
   };
 
-  const manejarCrearCategoria = async () => {
+      const manejarCrearCategoria = async () => {
     setErrorMovimiento(null);
     try {
       const nueva = await invoke<Categoria>("crear_categoria", {
         nombre: nombreNuevaCategoria,
         tipo: tipoMovimiento,
       });
-      const resCategorias = await invoke<Categoria[]>("listar_categorias");
-      setCategorias(resCategorias);
-      setCategoriaMovimiento(nueva.nombre);
+      const nodos = await leerNodosCategorias();
+      setCategorias(nodos);
+      setCategoriaMovimiento(
+        buscarCategoriaActiva(nodos, tipoMovimiento, nueva.nombre) ?? "",
+      );
       setNombreNuevaCategoria("");
       setMostrarNuevaCategoria(false);
     } catch (err: unknown) {
@@ -416,7 +445,8 @@ export default function MisCuentasPage() {
         tipo: tipoMovimiento,
         monto: montoMovimiento,
         fecha: fechaMovimiento,
-        categoria: categoriaMovimiento,
+        categoria: nombreCategoriaActiva(categorias, categoriaMovimiento) ?? "",
+        categoriaId: categoriaMovimiento || null,
         nota: notaMovimiento || null,
       });
       setDetalleCuenta(nuevoDetalle);
@@ -463,9 +493,8 @@ export default function MisCuentasPage() {
   const cuentaSeleccionada = resumen.cuentas.find(
     (c) => c.id === cuentaSeleccionadaId,
   );
-  const categoriasFiltradas = categorias.filter(
-    (c) => c.tipo === tipoMovimiento,
-  );
+  const gruposCategoria = opcionesActivas(categorias, tipoMovimiento);
+  const rutaCategoria = rutaCategoriaActiva(categorias, categoriaMovimiento);
 
   const irAPantalla = (destino: Pantalla) => {
     setPantalla(destino);
@@ -720,10 +749,9 @@ export default function MisCuentasPage() {
                     onChange={(e) => {
                       const nuevoTipo = e.target.value as "gasto" | "ingreso";
                       setTipoMovimiento(nuevoTipo);
-                      const primera =
-                        categorias.find((c) => c.tipo === nuevoTipo)?.nombre ??
-                        "";
-                      setCategoriaMovimiento(primera);
+                      setCategoriaMovimiento(
+                        primeraCategoriaId(categorias, nuevoTipo),
+                      );
                       setAdvertenciaSaldoNegativo(false);
                     }}
                     className="form-control"
@@ -788,15 +816,31 @@ export default function MisCuentasPage() {
                     className={`form-control ${errorMovimiento?.campo === "categoria" ? "input-error" : ""}`}
                   >
                     <option value="">Seleccione categoría...</option>
-                    {categoriasFiltradas.map((cat) => (
-                      <option
-                        key={`${cat.tipo}-${cat.nombre}`}
-                        value={cat.nombre}
-                      >
-                        {cat.nombre}
-                      </option>
-                    ))}
+                    {gruposCategoria.map(({ categoria, subcategorias }) =>
+                      subcategorias.length === 0 ? (
+                        <option key={categoria.id} value={categoria.id}>
+                          {categoria.nombre}
+                        </option>
+                      ) : (
+                        <optgroup key={categoria.id} label={categoria.nombre}>
+                          <option value={categoria.id}>
+                            {categoria.nombre} (general)
+                          </option>
+                          {subcategorias.map((sub) => (
+                            <option key={sub.id} value={sub.id}>
+                              {sub.nombre}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ),
+                    )}
                   </select>
+                  
+                {rutaCategoria && (
+                  <span className="field-hint">
+                    Categoría elegida: {rutaCategoria}
+                  </span>
+                )}
 
                   {mostrarNuevaCategoria && (
                     <div className="inline-input-row">

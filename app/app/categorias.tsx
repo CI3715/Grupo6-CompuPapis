@@ -13,9 +13,6 @@ import type {
 } from "@/lib/tipos";
 import { normalizarError } from "@/lib/utilidades";
 
-// TEMPORAL: pon true para probar todos los flujos sin backend (datos en memoria).
-const MOSTRAR_EJEMPLO = true;
-
 const nodo = (
   id: string,
   nombre: string,
@@ -30,97 +27,11 @@ const nodo = (
   hermanaDuplicada: false,
 });
 
-let ejemploDatos: CategoriaNodo[] = [
-  nodo("g1", "Alimentación", "gasto", null),
-  nodo("g1a", "Mercado", "gasto", "g1"),
-  nodo("g1b", "Restaurantes", "gasto", "g1"),
-  nodo("g1c", "Mercado", "gasto", "g1"), // duplicada (como tras una sincronización)
-  nodo("g2", "Transporte", "gasto", null),
-  nodo("g3", "Otros gastos", "gasto", null),
-  { ...nodo("g4", "Gimnasio", "gasto", null), archivada: true },
-  { ...nodo("g2a", "Taxi", "gasto", "g2"), archivada: true },
-  nodo("i1", "Salario", "ingreso", null),
-  nodo("i1a", "Bono", "ingreso", "i1"),
-  { ...nodo("i2", "Freelance antiguo", "ingreso", null), archivada: true },
-];
-
-// TEMPORAL: imita el cálculo que luego hará Rust. Solo cuentan las activas del mismo nivel.
-function recalcularDuplicadas(lista: CategoriaNodo[]): CategoriaNodo[] {
-  return lista.map((n) => ({
-    ...n,
-    hermanaDuplicada:
-      !n.archivada &&
-      lista.some(
-        (o) =>
-          o.id !== n.id &&
-          !o.archivada &&
-          o.tipo === n.tipo &&
-          o.padreId === n.padreId &&
-          o.nombre.trim().toLowerCase() === n.nombre.trim().toLowerCase(),
-      ),
-  }));
-}
-
-// TEMPORAL: imita las reglas que luego aplicará el núcleo Rust.
-// Rechaza eliminar: categorías con subcategorías, y «Restaurantes» y «Transporte» (con movimientos).
-function simularComando(comando: string, args: Record<string, unknown>): void {
-  const falla = (campo: string, mensaje: string): never => {
-    throw { campo, mensaje };
-  };
-  const nombreLimpio = String(args.nombre ?? "").trim();
-  const validarNombre = (tipo: TipoCategoria, padreId: string | null, idPropio?: string) => {
-    if (!nombreLimpio) falla("nombre", "El nombre no puede estar vacío.");
-    const repetido = ejemploDatos.some(
-      (n) =>
-        n.id !== idPropio &&
-        !n.archivada &&
-        n.tipo === tipo &&
-        n.padreId === padreId &&
-        n.nombre.toLowerCase() === nombreLimpio.toLowerCase(),
-    );
-    if (repetido) falla("nombre", "Ya existe una categoría con ese nombre en este nivel.");
-  };
-  const buscar = (id: unknown) => ejemploDatos.find((n) => n.id === id);
-
-  if (comando === "crear_categoria") {
-    const tipo = args.tipo as TipoCategoria;
-    validarNombre(tipo, null);
-    ejemploDatos.push(nodo(`n${Date.now()}`, nombreLimpio, tipo, null));
-  } else if (comando === "crear_subcategoria") {
-    const padre = buscar(args.padreId);
-    if (!padre) return falla("categoria", "La categoría padre no existe.");
-    validarNombre(padre.tipo, padre.id);
-    ejemploDatos.push(nodo(`n${Date.now()}`, nombreLimpio, padre.tipo, padre.id));
-  } else if (comando === "renombrar_categoria") {
-    const n = buscar(args.categoriaId);
-    if (!n) return falla("categoria", "La categoría no existe.");
-    validarNombre(n.tipo, n.padreId, n.id);
-    n.nombre = nombreLimpio;
-  } else if (comando === "archivar_categoria") {
-    ejemploDatos = ejemploDatos.map((n) =>
-      n.id === args.categoriaId || n.padreId === args.categoriaId
-        ? { ...n, archivada: true }
-        : n,
-    );
-  } else if (comando === "eliminar_categoria") {
-    const n = buscar(args.categoriaId);
-    if (!n) return falla("categoria", "La categoría no existe.");
-    if (ejemploDatos.some((h) => h.padreId === n.id))
-      falla("categoria", "Tiene subcategorías.");
-    if (n.id === "g1b" || n.id === "g2")
-      falla("categoria", "Tiene movimientos registrados.");
-    ejemploDatos = ejemploDatos.filter((x) => x.id !== n.id);
-  }
-}
 
 async function ejecutar(
   comando: string,
   args: Record<string, unknown>,
 ): Promise<void> {
-  if (MOSTRAR_EJEMPLO) {
-    simularComando(comando, args);
-    return;
-  }
   await invoke(comando, args);
 }
 
@@ -130,7 +41,6 @@ function desdeCategoriasPlanas(lista: Categoria[]): CategoriaNodo[] {
 }
 
 async function leerCategorias(): Promise<CategoriaNodo[]> {
-    if (MOSTRAR_EJEMPLO) return recalcularDuplicadas(ejemploDatos);
   try {
     return await invoke<CategoriaNodo[]>("listar_categorias_gestion");
   } catch {
