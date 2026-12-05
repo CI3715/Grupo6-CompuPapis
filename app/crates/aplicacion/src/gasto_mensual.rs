@@ -272,8 +272,8 @@ mod tests {
     };
     use chrono::{DateTime, Utc};
     use cuentas_claras_dominio::{
-        DatosGastoDeGrupoAplicado, DatosMovimientoRegistrado, GeneradorId, Monto,
-        RegistrarMovimiento, TipoMovimiento, catalogo_monedas,
+        DatosGastoDeGrupoAplicado, DatosMovimientoRegistrado, EstadoPresupuesto, GeneradorId,
+        Monto, RegistrarMovimiento, SubtotalMoneda, TipoMovimiento, catalogo_monedas,
         ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_cuenta_con_puertos,
         ejecutar_registrar_movimiento_con_puertos, id_categoria_historica,
         id_derivado_evento_servidor, id_evento_gasto_grupo,
@@ -1054,13 +1054,29 @@ mod tests {
 
         let avance = &avances[0];
         assert_eq!(avance.gasto.total_en_base, None);
-        assert_eq!(avance.porcentaje_exacto, None);
-        assert_eq!(avance.alcanzo_umbral, None);
-        assert_eq!(avance.excedido, None);
-        assert_eq!(avance.gasto.tasas_faltantes.len(), 1);
-        assert_eq!(avance.gasto.tasas_faltantes[0].origen, "EUR");
-        assert_eq!(avance.gasto.tasas_faltantes[0].destino, "USD");
-        assert_eq!(avance.gasto.tasas_faltantes[0].fecha, "2026-11-08");
+        assert_eq!(avance.gasto.total_exacto_en_base, None);
+        match &avance.resultado {
+            ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+                tasas_faltantes,
+                subtotales_por_moneda,
+            } => {
+                assert_eq!(tasas_faltantes.len(), 1);
+                assert_eq!(tasas_faltantes[0].origen, "EUR");
+                assert_eq!(tasas_faltantes[0].destino, "USD");
+                assert_eq!(tasas_faltantes[0].fecha, "2026-11-08");
+                assert_eq!(
+                    subtotales_por_moneda,
+                    &[SubtotalMoneda {
+                        codigo: "EUR".to_string(),
+                        simbolo: "€".to_string(),
+                        subtotal: "40.00".to_string(),
+                    }]
+                );
+            }
+            ResultadoAvancePresupuesto::Calculado { .. } => {
+                panic!("Se esperaba resultado pendiente cuando falta la tasa.");
+            }
+        }
     }
 
     #[test]
@@ -1201,34 +1217,59 @@ mod tests {
         };
 
         let abajo = buscar(&cat_bajo.id);
-        assert_eq!(abajo.porcentaje_exacto.as_deref(), Some("79.99"));
-        assert_eq!(abajo.alcanzo_umbral, Some(false));
-        assert_eq!(abajo.excedido, Some(false));
+        assert_eq!(
+            abajo.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("79.99", "USD"),
+                porcentaje_mostrado: 80,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
 
         let exacto = buscar(&cat_exacto.id);
-        assert_eq!(exacto.porcentaje_exacto.as_deref(), Some("80.00"));
-        assert_eq!(exacto.alcanzo_umbral, Some(true));
-        assert_eq!(exacto.excedido, Some(false));
+        assert_eq!(
+            exacto.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("80.00", "USD"),
+                porcentaje_mostrado: 80,
+                estado: EstadoPresupuesto::CercaDelLimite,
+                monto_excedido: None,
+            }
+        );
 
         let arriba = buscar(&cat_arriba.id);
-        assert_eq!(arriba.porcentaje_exacto.as_deref(), Some("80.01"));
-        assert_eq!(arriba.alcanzo_umbral, Some(true));
-        assert_eq!(arriba.excedido, Some(false));
+        assert_eq!(
+            arriba.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("80.01", "USD"),
+                porcentaje_mostrado: 80,
+                estado: EstadoPresupuesto::CercaDelLimite,
+                monto_excedido: None,
+            }
+        );
 
+        // Igual al límite sigue en CercaDelLimite sin excedente.
         let cien = buscar(&cat_cien.id);
-        assert_eq!(cien.porcentaje_exacto.as_deref(), Some("100.00"));
-        assert_eq!(cien.alcanzo_umbral, Some(true));
-        assert_eq!(cien.excedido, Some(true));
+        assert_eq!(
+            cien.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("100.00", "USD"),
+                porcentaje_mostrado: 100,
+                estado: EstadoPresupuesto::CercaDelLimite,
+                monto_excedido: None,
+            }
+        );
 
         let fraccion = buscar(&cat_frac.id);
-        assert_eq!(fraccion.alcanzo_umbral, Some(false));
-        assert_eq!(fraccion.excedido, Some(false));
-        assert!(
-            fraccion
-                .porcentaje_exacto
-                .as_deref()
-                .unwrap()
-                .starts_with("79.9966")
+        assert_eq!(
+            fraccion.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("239.99", "USD"),
+                porcentaje_mostrado: 80,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
         );
     }
 
@@ -1244,5 +1285,421 @@ mod tests {
         let err_avance =
             consultar_avance_presupuestos_mes(&repo, Some("2026-13"), &reloj).unwrap_err();
         assert_eq!(err_avance.campo, "mes");
+    }
+
+    #[test]
+    fn multiples_tasas_faltantes_deduplicadas_y_subtotales_sin_consolidar() {
+        let mut repo = RepoMemoria::default();
+        let reloj = RelojEditable::nuevo("2026-11-25T12:00:00Z");
+        let ids = IdsSecuenciales::default();
+
+        let cta_usd = crear_cuenta(&mut repo, "Dólares", "USD", &reloj, &ids);
+        let cta_eur = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
+        let cta_usdt = crear_cuenta(&mut repo, "Tether", "USDT", &reloj, &ids);
+        let cat = crear_categoria_jerarquica(
+            &mut repo, "Viajes", "gasto", None, "disp-1", &reloj, &ids,
+        )
+        .unwrap();
+        definir_presupuesto(
+            &mut repo,
+            &cat.id,
+            "500",
+            "USD",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        registrar_movimiento(
+            &mut repo,
+            &cta_usd,
+            "gasto",
+            "50.00",
+            "2026-11-05",
+            &cat.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta_eur,
+            "gasto",
+            "20.00",
+            "2026-11-10",
+            &cat.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta_eur,
+            "gasto",
+            "35.50",
+            "2026-11-10",
+            &cat.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta_usdt,
+            "gasto",
+            "15.25",
+            "2026-11-12",
+            &cat.id,
+            &reloj,
+        );
+
+        let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+        assert_eq!(avances.len(), 1);
+
+        match &avances[0].resultado {
+            ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+                tasas_faltantes,
+                subtotales_por_moneda,
+            } => {
+                assert_eq!(tasas_faltantes.len(), 2);
+                assert_eq!(tasas_faltantes[0].origen, "EUR");
+                assert_eq!(tasas_faltantes[0].destino, "USD");
+                assert_eq!(tasas_faltantes[0].fecha, "2026-11-10");
+                assert_eq!(tasas_faltantes[1].origen, "USDT");
+                assert_eq!(tasas_faltantes[1].destino, "USD");
+                assert_eq!(tasas_faltantes[1].fecha, "2026-11-12");
+
+                for aviso in tasas_faltantes {
+                    assert!(aviso.mensaje.contains("Falta una tasa"));
+                    assert!(!aviso.mensaje.contains("Err"));
+                    assert!(!aviso.mensaje.contains("panic"));
+                    assert!(!aviso.mensaje.contains("::"));
+                }
+
+                assert_eq!(
+                    subtotales_por_moneda,
+                    &[
+                        SubtotalMoneda {
+                            codigo: "EUR".to_string(),
+                            simbolo: "€".to_string(),
+                            subtotal: "55.50".to_string(),
+                        },
+                        SubtotalMoneda {
+                            codigo: "USD".to_string(),
+                            simbolo: "$".to_string(),
+                            subtotal: "50.00".to_string(),
+                        },
+                        SubtotalMoneda {
+                            codigo: "USDT".to_string(),
+                            simbolo: "USDT".to_string(),
+                            subtotal: "15.25".to_string(),
+                        },
+                    ]
+                );
+            }
+            ResultadoAvancePresupuesto::Calculado { .. } => {
+                panic!("Se esperaba resultado pendiente cuando faltan tasas.");
+            }
+        }
+    }
+
+    #[test]
+    fn aislamiento_entre_presupuestos_del_mismo_mes_con_y_sin_tasa() {
+        let mut repo = RepoMemoria::default();
+        let reloj = RelojEditable::nuevo("2026-11-25T12:00:00Z");
+        let ids = IdsSecuenciales::default();
+
+        let cta_usd = crear_cuenta(&mut repo, "Dólares", "USD", &reloj, &ids);
+        let cta_eur = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
+        let cat_pendiente = crear_categoria_jerarquica(
+            &mut repo,
+            "Sin tasa",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+        let cat_calculada = crear_categoria_jerarquica(
+            &mut repo,
+            "Con tasa",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        for cat_id in [&cat_pendiente.id, &cat_calculada.id] {
+            definir_presupuesto(
+                &mut repo,
+                cat_id,
+                "200",
+                "USD",
+                Some(80),
+                "disp-1",
+                &reloj,
+                &ids,
+            )
+            .unwrap();
+        }
+
+        registrar_movimiento(
+            &mut repo,
+            &cta_eur,
+            "gasto",
+            "40.00",
+            "2026-11-10",
+            &cat_pendiente.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta_usd,
+            "gasto",
+            "50.00",
+            "2026-11-10",
+            &cat_calculada.id,
+            &reloj,
+        );
+
+        let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+        assert_eq!(avances.len(), 2);
+
+        let pendiente = avances
+            .iter()
+            .find(|a| a.presupuesto.categoria_id == cat_pendiente.id)
+            .unwrap();
+        assert!(matches!(
+            pendiente.resultado,
+            ResultadoAvancePresupuesto::PendientePorTasasFaltantes { .. }
+        ));
+
+        let calculada = avances
+            .iter()
+            .find(|a| a.presupuesto.categoria_id == cat_calculada.id)
+            .unwrap();
+        assert_eq!(
+            calculada.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("50.00", "USD"),
+                porcentaje_mostrado: 25,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
+    }
+
+    #[test]
+    fn escenario_progresivo_especificacion_en_bolivares() {
+        let mut repo = RepoMemoria::default();
+        let reloj = RelojEditable::nuevo("2026-11-25T12:00:00Z");
+        let ids = IdsSecuenciales::default();
+
+        ejecutar_cambiar_moneda_base(&mut repo, "VES", "disp-1", &reloj, &ids).unwrap();
+        let cta_ves = crear_cuenta(&mut repo, "Bolívares", "VES", &reloj, &ids);
+        let cat = crear_categoria_jerarquica(
+            &mut repo,
+            "Mercado",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+        definir_presupuesto(
+            &mut repo,
+            &cat.id,
+            "60000.00",
+            "VES",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        // Paso 1: 20.000,00 -> 33 % EnOrden.
+        registrar_movimiento(
+            &mut repo,
+            &cta_ves,
+            "gasto",
+            "20000.00",
+            "2026-11-02",
+            &cat.id,
+            &reloj,
+        );
+        let paso_1 = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+        assert_eq!(
+            paso_1[0].resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("20000.00", "VES"),
+                porcentaje_mostrado: 33,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
+
+        // Paso 2: acumulado 46.610,00 -> 78 % EnOrden.
+        registrar_movimiento(
+            &mut repo,
+            &cta_ves,
+            "gasto",
+            "26610.00",
+            "2026-11-08",
+            &cat.id,
+            &reloj,
+        );
+        let paso_2 = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+        assert_eq!(
+            paso_2[0].resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("46610.00", "VES"),
+                porcentaje_mostrado: 78,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
+
+        // Paso 3: acumulado 51.610,00 -> 86 % CercaDelLimite.
+        registrar_movimiento(
+            &mut repo,
+            &cta_ves,
+            "gasto",
+            "5000.00",
+            "2026-11-14",
+            &cat.id,
+            &reloj,
+        );
+        let paso_3 = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+        assert_eq!(
+            paso_3[0].resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("51610.00", "VES"),
+                porcentaje_mostrado: 86,
+                estado: EstadoPresupuesto::CercaDelLimite,
+                monto_excedido: None,
+            }
+        );
+
+        // Paso 4: acumulado 60.610,00 -> 101 % Excedido por 610,00 VES.
+        registrar_movimiento(
+            &mut repo,
+            &cta_ves,
+            "gasto",
+            "9000.00",
+            "2026-11-20",
+            &cat.id,
+            &reloj,
+        );
+        let paso_4 = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+        assert_eq!(
+            paso_4[0].resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("60610.00", "VES"),
+                porcentaje_mostrado: 101,
+                estado: EstadoPresupuesto::Excedido,
+                monto_excedido: Some(monto_desde_str("610.00", "VES")),
+            }
+        );
+    }
+
+    #[test]
+    fn casos_borde_redondeo_de_presentacion_en_aplicacion() {
+        let mut repo = RepoMemoria::default();
+        let reloj = RelojEditable::nuevo("2026-11-25T12:00:00Z");
+        let ids = IdsSecuenciales::default();
+
+        let cta = crear_cuenta(&mut repo, "Efectivo", "USD", &reloj, &ids);
+        let cat_umbral = crear_categoria_jerarquica(
+            &mut repo,
+            "Casi umbral",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+        let cat_exceso = crear_categoria_jerarquica(
+            &mut repo,
+            "Exceso minimo",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        definir_presupuesto(
+            &mut repo,
+            &cat_umbral.id,
+            "1000.00",
+            "USD",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+        definir_presupuesto(
+            &mut repo,
+            &cat_exceso.id,
+            "60000.00",
+            "USD",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "799.60",
+            "2026-11-05",
+            &cat_umbral.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "60000.01",
+            "2026-11-06",
+            &cat_exceso.id,
+            &reloj,
+        );
+
+        let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+        let umbral = avances
+            .iter()
+            .find(|a| a.presupuesto.categoria_id == cat_umbral.id)
+            .unwrap();
+        assert_eq!(
+            umbral.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("799.60", "USD"),
+                porcentaje_mostrado: 80,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
+
+        let exceso = avances
+            .iter()
+            .find(|a| a.presupuesto.categoria_id == cat_exceso.id)
+            .unwrap();
+        assert_eq!(
+            exceso.resultado,
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: monto_desde_str("60000.01", "USD"),
+                porcentaje_mostrado: 100,
+                estado: EstadoPresupuesto::Excedido,
+                monto_excedido: Some(monto_desde_str("0.01", "USD")),
+            }
+        );
     }
 }
