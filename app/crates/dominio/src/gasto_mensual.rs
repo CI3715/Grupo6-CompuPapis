@@ -2,12 +2,12 @@
 use crate::{
     CategoriaJerarquica, DatosGastoDeGrupoAplicado, DatosMovimientoCorregido,
     DatosMovimientoRegistrado, ErrorDominio, EventoLibro, MesPresupuesto, Moneda, Monto,
-    SubtotalMoneda, TasaCambio, TipoMovimiento, buscar_moneda_en, convertir_monto_a_base,
-    error_libro, formatear_aviso_tasa_faltante, id_categoria_historica,
+    PresupuestoMensual, SubtotalMoneda, TasaCambio, TipoMovimiento, buscar_moneda_en,
+    convertir_monto_a_base, error_libro, formatear_aviso_tasa_faltante, id_categoria_historica,
     ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
 };
 use chrono::{Local, NaiveDate};
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
@@ -186,6 +186,36 @@ pub struct ResumenGastoMensual {
     pub cantidad_gastos: usize,
     pub tasas_faltantes: Vec<TasaFaltanteGasto>,
     pub detalle: Vec<GastoValorado>,
+}
+
+/// Estado del consumo de un presupuesto mensual frente a su umbral y límite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstadoPresupuesto {
+    EnOrden,
+    CercaDelLimite,
+    Excedido,
+}
+
+/// Resultado excluyente del avance presupuestario: calculado o pendiente por tasas faltantes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum ResultadoAvancePresupuesto {
+    Calculado {
+        #[serde(rename = "gastadoEnBase")]
+        gastado_en_base: Monto,
+        #[serde(rename = "porcentajeMostrado")]
+        porcentaje_mostrado: u32,
+        estado: EstadoPresupuesto,
+        #[serde(rename = "montoExcedido")]
+        monto_excedido: Option<Monto>,
+    },
+    PendientePorTasasFaltantes {
+        #[serde(rename = "tasasFaltantes")]
+        tasas_faltantes: Vec<TasaFaltanteGasto>,
+        #[serde(rename = "subtotalesPorMoneda")]
+        subtotales_por_moneda: Vec<SubtotalMoneda>,
+    },
 }
 
 /// Valora un gasto vigente en la moneda base usando tasa conservada o histórica.
@@ -397,6 +427,100 @@ pub fn calcular_porcentaje_consumido(
 /// Indica si el porcentaje exacto alcanza o supera el umbral indicado.
 pub fn supera_umbral(porcentaje_exacto: Decimal, umbral: u8) -> bool {
     porcentaje_exacto >= Decimal::from(umbral)
+}
+
+/// Clasifica el estado exacto del presupuesto comparando en decimal sin dividir ni redondear.
+pub fn clasificar_estado_presupuesto(
+    gastado_exacto: Decimal,
+    limite: Decimal,
+    umbral: u8,
+) -> Result<EstadoPresupuesto, ErrorGastoMensual> {
+    if limite <= Decimal::ZERO {
+        return Err(ErrorGastoMensual::DesbordamientoDecimal);
+    }
+
+    if gastado_exacto > limite {
+        return Ok(EstadoPresupuesto::Excedido);
+    }
+
+    // Multiplica en cruz para comparar el umbral sin introducir divisiones.
+    let gastado_por_100 = match gastado_exacto.checked_mul(Decimal::from(100)) {
+        Some(valor) => valor,
+        None => return Err(ErrorGastoMensual::DesbordamientoDecimal),
+    };
+    let limite_por_umbral = match limite.checked_mul(Decimal::from(umbral)) {
+        Some(valor) => valor,
+        None => return Err(ErrorGastoMensual::DesbordamientoDecimal),
+    };
+
+    if gastado_por_100 < limite_por_umbral {
+        Ok(EstadoPresupuesto::EnOrden)
+    } else {
+        Ok(EstadoPresupuesto::CercaDelLimite)
+    }
+}
+
+/// Calcula y redondea el porcentaje consumido a un entero sin usar flotantes.
+pub fn redondear_porcentaje_para_mostrar(
+    gastado_exacto: Decimal,
+    limite: Decimal,
+) -> Result<u32, ErrorGastoMensual> {
+    let porcentaje = calcular_porcentaje_consumido(gastado_exacto, limite)?;
+    // Redondea únicamente para mostrar en pantalla usando estrategia estándar.
+    let redondeado =
+        porcentaje.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
+
+    match u32::try_from(redondeado) {
+        Ok(valor) => Ok(valor),
+        Err(_) => Err(ErrorGastoMensual::DesbordamientoDecimal),
+    }
+}
+
+/// Evalúa el avance mensual de un presupuesto devolviendo cálculo exacto o tasas faltantes.
+pub fn evaluar_avance_presupuesto(
+    presupuesto: &PresupuestoMensual,
+    resumen: &ResumenGastoMensual,
+    moneda_presupuesto: &Moneda,
+) -> Result<ResultadoAvancePresupuesto, ErrorGastoMensual> {
+    // Impide devolver porcentaje o estado cuando falte alguna tasa.
+    let gastado_exacto = match resumen.total_exacto_en_base {
+        Some(valor) if resumen.tasas_faltantes.is_empty() => valor,
+        _ => {
+            return Ok(ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+                tasas_faltantes: resumen.tasas_faltantes.clone(),
+                subtotales_por_moneda: resumen.subtotales_por_moneda.clone(),
+            });
+        }
+    };
+
+    let limite = presupuesto.monto.cantidad();
+    let estado = clasificar_estado_presupuesto(gastado_exacto, limite, presupuesto.umbral_aviso)?;
+    let porcentaje_mostrado = redondear_porcentaje_para_mostrar(gastado_exacto, limite)?;
+
+    let gastado_en_base = Monto {
+        cantidad: gastado_exacto.round_dp(moneda_presupuesto.decimales),
+        moneda: moneda_presupuesto.codigo.clone(),
+    };
+
+    let monto_excedido = if estado == EstadoPresupuesto::Excedido {
+        let excedente = match gastado_exacto.checked_sub(limite) {
+            Some(valor) => valor,
+            None => return Err(ErrorGastoMensual::DesbordamientoDecimal),
+        };
+        Some(Monto {
+            cantidad: excedente.round_dp(moneda_presupuesto.decimales),
+            moneda: moneda_presupuesto.codigo.clone(),
+        })
+    } else {
+        None
+    };
+
+    Ok(ResultadoAvancePresupuesto::Calculado {
+        gastado_en_base,
+        porcentaje_mostrado,
+        estado,
+        monto_excedido,
+    })
 }
 
 /// Registro de un gasto vigente del libro con su fecha, categoría, moneda y monto actual.
@@ -1469,6 +1593,219 @@ mod tests {
                 simbolo: "€".to_string(),
                 subtotal: "2.00".to_string(),
             }]
+        );
+    }
+
+    fn presupuesto_prueba(
+        categoria_id: &str,
+        monto: &str,
+        moneda: &str,
+        umbral_aviso: u8,
+    ) -> PresupuestoMensual {
+        PresupuestoMensual {
+            categoria_id: categoria_id.to_string(),
+            categoria_nombre: "Alimentación".to_string(),
+            monto: Monto::nuevo(monto.parse::<Decimal>().unwrap(), moneda).unwrap(),
+            umbral_aviso,
+            vigente_desde: "2026-03".to_string(),
+        }
+    }
+
+    fn resumen_con_total_exacto(
+        categoria_id: &str,
+        moneda: &Moneda,
+        total_exacto: Decimal,
+    ) -> ResumenGastoMensual {
+        ResumenGastoMensual {
+            categoria_id: categoria_id.to_string(),
+            categoria_nombre: "Alimentación".to_string(),
+            mes: "2026-03".to_string(),
+            moneda_base: moneda.codigo.clone(),
+            total_en_base: Some(Monto {
+                cantidad: total_exacto.round_dp(moneda.decimales),
+                moneda: moneda.codigo.clone(),
+            }),
+            total_exacto_en_base: Some(total_exacto),
+            subtotales_por_moneda: Vec::new(),
+            cantidad_gastos: 1,
+            tasas_faltantes: Vec::new(),
+            detalle: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn evalua_cuatro_casos_especificacion_presupuesto() {
+        let ves = moneda_prueba("VES", "Bolívar", "Bs.", 2);
+        let presupuesto = presupuesto_prueba("cat-comida", "60000.00", "VES", 80);
+
+        let caso_33 = resumen_con_total_exacto("cat-comida", &ves, "20000.00".parse().unwrap());
+        assert_eq!(
+            evaluar_avance_presupuesto(&presupuesto, &caso_33, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("20000.00".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 33,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
+
+        let caso_78 = resumen_con_total_exacto("cat-comida", &ves, "46610.00".parse().unwrap());
+        assert_eq!(
+            evaluar_avance_presupuesto(&presupuesto, &caso_78, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("46610.00".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 78,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
+
+        let caso_86 = resumen_con_total_exacto("cat-comida", &ves, "51610.00".parse().unwrap());
+        assert_eq!(
+            evaluar_avance_presupuesto(&presupuesto, &caso_86, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("51610.00".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 86,
+                estado: EstadoPresupuesto::CercaDelLimite,
+                monto_excedido: None,
+            }
+        );
+
+        let caso_101 = resumen_con_total_exacto("cat-comida", &ves, "60610.00".parse().unwrap());
+        assert_eq!(
+            evaluar_avance_presupuesto(&presupuesto, &caso_101, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("60610.00".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 101,
+                estado: EstadoPresupuesto::Excedido,
+                monto_excedido: Some(Monto::nuevo("610.00".parse().unwrap(), "VES").unwrap()),
+            }
+        );
+    }
+
+    #[test]
+    fn casos_borde_clasificacion_exacta_y_redondeo_presupuesto() {
+        let ves = moneda_prueba("VES", "Bolívar", "Bs.", 2);
+        let eur = moneda_prueba("EUR", "Euro", "€", 2);
+
+        // Borde 1: 799.60 / 1000.00 -> porcentaje mostrado 80, pero estado exacto EnOrden.
+        let p_1000 = presupuesto_prueba("cat-comida", "1000.00", "VES", 80);
+        let r_borde_1 = resumen_con_total_exacto("cat-comida", &ves, "799.60".parse().unwrap());
+        assert_eq!(
+            evaluar_avance_presupuesto(&p_1000, &r_borde_1, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("799.60".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 80,
+                estado: EstadoPresupuesto::EnOrden,
+                monto_excedido: None,
+            }
+        );
+
+        // Borde 2: 60000.01 / 60000.00 -> porcentaje mostrado 100, pero estado Excedido.
+        let p_60000 = presupuesto_prueba("cat-comida", "60000.00", "VES", 80);
+        let r_borde_2 = resumen_con_total_exacto("cat-comida", &ves, "60000.01".parse().unwrap());
+        assert_eq!(
+            evaluar_avance_presupuesto(&p_60000, &r_borde_2, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("60000.01".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 100,
+                estado: EstadoPresupuesto::Excedido,
+                monto_excedido: Some(Monto::nuevo("0.01".parse().unwrap(), "VES").unwrap()),
+            }
+        );
+
+        // Borde 3: 100.00 / 100.00 -> igual al límite sigue siendo CercaDelLimite.
+        let p_100 = presupuesto_prueba("cat-comida", "100.00", "VES", 80);
+        let r_borde_3 = resumen_con_total_exacto("cat-comida", &ves, "100.00".parse().unwrap());
+        assert_eq!(
+            evaluar_avance_presupuesto(&p_100, &r_borde_3, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("100.00".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 100,
+                estado: EstadoPresupuesto::CercaDelLimite,
+                monto_excedido: None,
+            }
+        );
+
+        // Borde 4: total exacto 60000.004 por tasa inversa sigue siendo Excedido antes de redondear.
+        let cat = categoria_prueba(
+            "cat-comida",
+            "Alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            false,
+        );
+        let monedas = vec![ves.clone(), eur];
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let tasas = vec![tasa_prueba("t-inv", "VES", "EUR", "3.00", "2026-03-01")];
+        let gastos = vec![gasto_moneda_prueba(
+            "m-inv",
+            (2026, 3, 5),
+            "cat-comida",
+            "EUR",
+            "180000.012",
+        )];
+        let resumen_inv = calcular_resumen_gasto_mensual(
+            &cat,
+            mes,
+            &ves,
+            &monedas,
+            &gastos,
+            &tasas,
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            resumen_inv.total_exacto_en_base,
+            Some("60000.004".parse::<Decimal>().unwrap())
+        );
+        assert_eq!(
+            evaluar_avance_presupuesto(&p_60000, &resumen_inv, &ves).unwrap(),
+            ResultadoAvancePresupuesto::Calculado {
+                gastado_en_base: Monto::nuevo("60000.00".parse().unwrap(), "VES").unwrap(),
+                porcentaje_mostrado: 100,
+                estado: EstadoPresupuesto::Excedido,
+                monto_excedido: Some(Monto::nuevo("0.00".parse().unwrap(), "VES").unwrap()),
+            }
+        );
+    }
+
+    #[test]
+    fn evalua_presupuesto_pendiente_cuando_faltan_tasas() {
+        let cat = categoria_prueba(
+            "cat-comida",
+            "Alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            false,
+        );
+        let usd = moneda_prueba("USD", "Dólar", "$", 2);
+        let eur = moneda_prueba("EUR", "Euro", "€", 2);
+        let monedas = vec![usd.clone(), eur];
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let gastos = vec![
+            gasto_moneda_prueba("m-1", (2026, 3, 5), "cat-comida", "USD", "15.00"),
+            gasto_moneda_prueba("m-2", (2026, 3, 10), "cat-comida", "EUR", "25.00"),
+        ];
+        let resumen = calcular_resumen_gasto_mensual(
+            &cat,
+            mes,
+            &usd,
+            &monedas,
+            &gastos,
+            &[],
+            &HashMap::new(),
+        )
+        .unwrap();
+        let presupuesto = presupuesto_prueba("cat-comida", "100.00", "USD", 80);
+
+        let resultado = evaluar_avance_presupuesto(&presupuesto, &resumen, &usd).unwrap();
+        assert_eq!(
+            resultado,
+            ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+                tasas_faltantes: resumen.tasas_faltantes,
+                subtotales_por_moneda: resumen.subtotales_por_moneda,
+            }
         );
     }
 }
