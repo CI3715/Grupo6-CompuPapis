@@ -32,6 +32,10 @@ mod pruebas_presupuestos;
 mod pruebas_gasto_mensual;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/informe_y_avisos.rs"]
+mod pruebas_informe_y_avisos;
+
+#[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
@@ -60,7 +64,6 @@ use domain::{
     ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_categoria_con_puertos,
     ejecutar_crear_cuenta_con_puertos, ejecutar_listar_categorias, ejecutar_listar_cuentas,
     ejecutar_listar_monedas, ejecutar_obtener_detalle_cuenta, ejecutar_obtener_moneda_base,
-    ejecutar_registrar_movimiento_con_puertos,
 };
 
 use sqlite_repo::RepositorioSqlite;
@@ -657,6 +660,27 @@ fn consultar_avance_presupuestos(
     )
 }
 
+/// Consulta el informe jerárquico de gastos por categoría para un rango y cuenta opcional.
+#[tauri::command]
+fn consultar_informe_gastos_por_categoria(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<domain::InformeGastosPorCategoria, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::informe_gastos::consultar_informe_gastos_por_categoria(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        &RelojSistema,
+    )
+}
+
 #[tauri::command]
 fn registrar_movimiento(
     state: State<'_, AppState>,
@@ -666,12 +690,13 @@ fn registrar_movimiento(
     fecha: String,
     categoria: String,
     nota: Option<String>,
-) -> Result<DetalleCuenta, ErrorDominio> {
+) -> Result<cuentas_claras_aplicacion::avisos_presupuesto::ResultadoRegistroMovimiento, ErrorDominio>
+{
     let mut repo = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_registrar_movimiento_con_puertos(
+    cuentas_claras_aplicacion::avisos_presupuesto::registrar_movimiento_con_avisos(
         &mut *repo,
         RegistrarMovimiento {
             cuenta_id: &cuenta_id,
@@ -1014,6 +1039,7 @@ pub fn run() {
             quitar_presupuesto,
             consultar_gasto_mensual_categoria,
             consultar_avance_presupuestos,
+            consultar_informe_gastos_por_categoria,
             registrar_movimiento,
             corregir_movimiento,
             sincronizacion::sincronizar,
