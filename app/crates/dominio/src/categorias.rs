@@ -101,6 +101,40 @@ pub fn proyectar_categorias(
                     });
                 }
             }
+            "MovimientoRegistrado" => {
+                let cat = crate::proyeccion::categoria_movimiento_historico(
+                    &ev.datos_json,
+                )?;
+
+                if let Some(cat) = cat {
+                    if cat.nombre.trim().is_empty() {
+                        return Err(invalido());
+                    }
+
+                    let id = id_categoria_historica(&cat.nombre, &cat.tipo);
+                    let mut existe = false;
+
+                    for c in &categorias {
+                        if c.id == id {
+                            existe = true;
+                            break;
+                        }
+                    }
+
+                    // Recuperamos la categoria si no estaba en el libro
+                    if !existe {
+                        categorias.push(CategoriaJerarquica {
+                            id,
+                            nombre: cat.nombre,
+                            tipo: cat.tipo,
+                            padre_id: None,
+                            archivada: false,
+                            eliminada: false,
+                            duplicada: false,
+                        });
+                    }
+                }
+            }
             "CategoriaJerarquicaCreada" => {
                 let d: CategoriaCreadaV2 =
                     serde_json::from_str(&ev.datos_json).map_err(|_| invalido())?;
