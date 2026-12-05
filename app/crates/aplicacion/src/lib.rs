@@ -1,4 +1,5 @@
 //! Casos de uso independientes de Tauri y de la persistencia concreta.
+pub mod avisos_presupuesto;
 pub mod categorias;
 pub mod fusion_eventos;
 pub mod gasto_mensual;
