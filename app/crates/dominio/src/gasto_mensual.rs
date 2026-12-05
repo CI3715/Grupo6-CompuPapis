@@ -1,14 +1,14 @@
-//! Extractor y filtros mensuales de gastos vigentes del libro por categoría.
+//! Extractor, filtros y valoración mensual de gastos vigentes del libro por categoría.
 use crate::{
     CategoriaJerarquica, DatosGastoDeGrupoAplicado, DatosMovimientoCorregido,
-    DatosMovimientoRegistrado, ErrorDominio, EventoLibro, MesPresupuesto, TipoMovimiento,
-    error_libro, id_categoria_historica, ordenar_eventos_determinista, proyectar_libro,
-    sumar_exacto,
+    DatosMovimientoRegistrado, ErrorDominio, EventoLibro, MesPresupuesto, Moneda, Monto,
+    TasaCambio, TipoMovimiento, convertir_monto_a_base, error_libro, formatear_aviso_tasa_faltante,
+    id_categoria_historica, ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
 };
 use chrono::{Local, NaiveDate};
 use rust_decimal::Decimal;
-use serde::Deserialize;
-use std::collections::HashSet;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
 /// Errores posibles al validar o consultar gastos mensuales por categoría.
@@ -133,6 +133,224 @@ pub fn filtrar_gastos_de_categoria_en_mes(
     }
 
     filtrados
+}
+
+/// Tasa de cambio aplicada para valorar un gasto en la moneda base.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasaAplicadaGasto {
+    pub tasa_id: String,
+    pub origen: String,
+    pub destino: String,
+    pub valor: Decimal,
+    pub fecha: String,
+    pub inversa: bool,
+}
+
+/// Aviso de tasa de cambio faltante para valorar un gasto del mes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasaFaltanteGasto {
+    pub origen: String,
+    pub destino: String,
+    pub fecha: String,
+    pub mensaje: String,
+}
+
+/// Detalle de un gasto vigente valorado en la moneda base del libro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GastoValorado {
+    pub movimiento_id: String,
+    pub fecha: String,
+    pub categoria_id: String,
+    pub monto_original: Monto,
+    pub monto_en_base: Decimal,
+    pub tasa_aplicada: Option<TasaAplicadaGasto>,
+    pub es_gasto_de_grupo: bool,
+}
+
+/// Resumen mensual de gastos de una categoría con total y tasas faltantes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumenGastoMensual {
+    pub categoria_id: String,
+    pub categoria_nombre: String,
+    pub mes: String,
+    pub moneda_base: String,
+    pub total_en_base: Option<Monto>,
+    pub cantidad_gastos: usize,
+    pub tasas_faltantes: Vec<TasaFaltanteGasto>,
+    pub detalle: Vec<GastoValorado>,
+}
+
+/// Valora un gasto vigente en la moneda base usando tasa conservada o histórica.
+pub fn valorar_gasto_en_fecha(
+    gasto: &GastoVigenteLibro,
+    moneda_base: &str,
+    tasas: &[TasaCambio],
+    tasa_conservada: Option<&TasaAplicadaGasto>,
+) -> Result<GastoValorado, ErrorGastoMensual> {
+    let origen = gasto.moneda.trim().to_uppercase();
+    let base = moneda_base.trim().to_uppercase();
+    let fecha_texto = gasto.fecha.format("%Y-%m-%d").to_string();
+
+    let (monto_en_base, tasa_aplicada) = if origen == base {
+        (gasto.monto_vigente, None)
+    } else if let Some(tasa) = tasa_conservada {
+        // Reutiliza la tasa ya fijada para evitar recalcular con tasas posteriores.
+        if tasa.valor <= Decimal::ZERO {
+            return Err(ErrorGastoMensual::DesbordamientoDecimal);
+        }
+        let convertido = if tasa.inversa {
+            gasto.monto_vigente.checked_div(tasa.valor)
+        } else {
+            gasto.monto_vigente.checked_mul(tasa.valor)
+        };
+        let monto = match convertido {
+            Some(valor) => valor,
+            None => return Err(ErrorGastoMensual::DesbordamientoDecimal),
+        };
+        (monto, Some(tasa.clone()))
+    } else {
+        match convertir_monto_a_base(
+            gasto.monto_vigente,
+            &gasto.moneda,
+            moneda_base,
+            gasto.fecha,
+            tasas,
+        ) {
+            Ok((convertido, tasa_opt, inversa)) => {
+                let aplicada = match tasa_opt {
+                    Some(t) => Some(TasaAplicadaGasto {
+                        tasa_id: t.id,
+                        origen: t.origen,
+                        destino: t.destino,
+                        valor: t.valor,
+                        fecha: t.fecha,
+                        inversa,
+                    }),
+                    None => None,
+                };
+                (convertido, aplicada)
+            }
+            Err(err) => {
+                if err.campo == "tasa" {
+                    return Err(ErrorGastoMensual::TasaFaltante {
+                        origen,
+                        destino: base,
+                        fecha: fecha_texto,
+                    });
+                }
+                return Err(ErrorGastoMensual::DesbordamientoDecimal);
+            }
+        }
+    };
+
+    let monto_original = Monto {
+        cantidad: gasto.monto_vigente,
+        moneda: gasto.moneda.clone(),
+    };
+
+    Ok(GastoValorado {
+        movimiento_id: gasto.movimiento_id.clone(),
+        fecha: fecha_texto,
+        categoria_id: gasto.categoria_id.clone(),
+        monto_original,
+        monto_en_base,
+        tasa_aplicada,
+        es_gasto_de_grupo: gasto.es_gasto_de_grupo,
+    })
+}
+
+/// Calcula el resumen mensual en moneda base acumulando el total sin redondeo intermedio.
+pub fn calcular_resumen_gasto_mensual(
+    categoria: &CategoriaJerarquica,
+    mes: MesPresupuesto,
+    moneda_base: &Moneda,
+    gastos_mes: &[GastoVigenteLibro],
+    tasas: &[TasaCambio],
+    tasas_conservadas: &HashMap<String, TasaAplicadaGasto>,
+) -> Result<ResumenGastoMensual, ErrorGastoMensual> {
+    let mut total = Decimal::ZERO;
+    let mut detalle = Vec::new();
+    let mut tasas_faltantes = Vec::new();
+    let mut faltantes_vistos: HashSet<(String, String, String)> = HashSet::new();
+
+    for gasto in gastos_mes {
+        let conservada = tasas_conservadas.get(&gasto.movimiento_id);
+        match valorar_gasto_en_fecha(gasto, &moneda_base.codigo, tasas, conservada) {
+            Ok(valorado) => {
+                total = sumar_exacto(total, valorado.monto_en_base)
+                    .map_err(|_| ErrorGastoMensual::DesbordamientoDecimal)?;
+                detalle.push(valorado);
+            }
+            Err(ErrorGastoMensual::TasaFaltante {
+                origen,
+                destino,
+                fecha,
+            }) => {
+                // Evita avisos repetidos cuando varios gastos comparten moneda y fecha sin tasa.
+                let clave = (origen.clone(), destino.clone(), fecha.clone());
+                if faltantes_vistos.insert(clave) {
+                    let mensaje = formatear_aviso_tasa_faltante(&origen, &destino, gasto.fecha);
+                    tasas_faltantes.push(TasaFaltanteGasto {
+                        origen,
+                        destino,
+                        fecha,
+                        mensaje,
+                    });
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+
+    let total_en_base = if tasas_faltantes.is_empty() {
+        // Redondea una sola vez al construir el monto final en moneda base.
+        Some(Monto {
+            cantidad: total.round_dp(moneda_base.decimales),
+            moneda: moneda_base.codigo.clone(),
+        })
+    } else {
+        None
+    };
+
+    Ok(ResumenGastoMensual {
+        categoria_id: categoria.id.clone(),
+        categoria_nombre: categoria.nombre.clone(),
+        mes: mes.como_texto(),
+        moneda_base: moneda_base.codigo.clone(),
+        total_en_base,
+        cantidad_gastos: gastos_mes.len(),
+        tasas_faltantes,
+        detalle,
+    })
+}
+
+/// Calcula el porcentaje exacto consumido respecto al límite presupuestado en decimal.
+pub fn calcular_porcentaje_consumido(
+    gastado: Decimal,
+    limite: Decimal,
+) -> Result<Decimal, ErrorGastoMensual> {
+    if limite == Decimal::ZERO {
+        return Err(ErrorGastoMensual::DesbordamientoDecimal);
+    }
+
+    let numerador = match gastado.checked_mul(Decimal::from(100)) {
+        Some(valor) => valor,
+        None => return Err(ErrorGastoMensual::DesbordamientoDecimal),
+    };
+
+    match numerador.checked_div(limite) {
+        Some(porcentaje) => Ok(porcentaje),
+        None => Err(ErrorGastoMensual::DesbordamientoDecimal),
+    }
+}
+
+/// Indica si el porcentaje exacto alcanza o supera el umbral indicado.
+pub fn supera_umbral(porcentaje_exacto: Decimal, umbral: u8) -> bool {
+    porcentaje_exacto >= Decimal::from(umbral)
 }
 
 /// Registro de un gasto vigente del libro con su fecha, categoría, moneda y monto actual.
@@ -830,5 +1048,192 @@ mod tests {
 
         let err_monto: ErrorDominio = ErrorGastoMensual::DesbordamientoDecimal.into();
         assert_eq!(err_monto.campo, "monto");
+    }
+
+    fn moneda_prueba(codigo: &str, nombre: &str, simbolo: &str, decimales: u32) -> Moneda {
+        Moneda {
+            codigo: codigo.to_string(),
+            nombre: nombre.to_string(),
+            simbolo: simbolo.to_string(),
+            decimales,
+        }
+    }
+
+    fn tasa_prueba(id: &str, origen: &str, destino: &str, valor: &str, fecha: &str) -> TasaCambio {
+        TasaCambio {
+            id: id.to_string(),
+            origen: origen.to_string(),
+            destino: destino.to_string(),
+            valor: valor.parse().unwrap(),
+            fecha: fecha.to_string(),
+            fuente: "BCV".to_string(),
+        }
+    }
+
+    fn gasto_moneda_prueba(
+        mov_id: &str,
+        fecha: (i32, u32, u32),
+        categoria_id: &str,
+        moneda: &str,
+        monto: &str,
+    ) -> GastoVigenteLibro {
+        GastoVigenteLibro {
+            movimiento_id: mov_id.to_string(),
+            fecha: NaiveDate::from_ymd_opt(fecha.0, fecha.1, fecha.2).unwrap(),
+            categoria_id: categoria_id.to_string(),
+            moneda: moneda.to_string(),
+            monto_vigente: monto.parse().unwrap(),
+            es_gasto_de_grupo: false,
+        }
+    }
+
+    #[test]
+    fn caso_referencia_gasto_usa_tasa_en_su_fecha_y_no_cambia_con_tasa_posterior() {
+        let cat = categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false);
+        let ves = moneda_prueba("VES", "Bolívar", "Bs", 2);
+        let mes = MesPresupuesto::desde_str("2026-11").unwrap();
+        let gasto = gasto_moneda_prueba("m-ref", (2026, 11, 10), "cat-comida", "USD", "30.00");
+
+        let tasas_iniciales = vec![tasa_prueba("t-1", "USD", "VES", "887.00", "2026-11-01")];
+        let valorado_1 = valorar_gasto_en_fecha(&gasto, "VES", &tasas_iniciales, None).unwrap();
+        assert_eq!(valorado_1.monto_en_base, "26610.00".parse::<Decimal>().unwrap());
+
+        let tasas_con_posterior = vec![
+            tasa_prueba("t-1", "USD", "VES", "887.00", "2026-11-01"),
+            tasa_prueba("t-2", "USD", "VES", "900.00", "2026-11-20"),
+        ];
+        let resumen = calcular_resumen_gasto_mensual(
+            &cat,
+            mes,
+            &ves,
+            &[gasto],
+            &tasas_con_posterior,
+            &HashMap::new(),
+        )
+        .unwrap();
+
+        assert_eq!(resumen.cantidad_gastos, 1);
+        assert!(resumen.tasas_faltantes.is_empty());
+        assert_eq!(
+            resumen.total_en_base.unwrap().cantidad(),
+            "26610.00".parse::<Decimal>().unwrap()
+        );
+        assert_eq!(
+            resumen.detalle[0].monto_en_base,
+            "26610.00".parse::<Decimal>().unwrap()
+        );
+    }
+
+    #[test]
+    fn valora_gasto_con_tasa_inversa_y_con_tasa_conservada() {
+        let gasto_eur = gasto_moneda_prueba("m-eur", (2026, 3, 10), "cat-1", "EUR", "50.00");
+        let tasas = vec![tasa_prueba("t-inv", "USD", "EUR", "0.80", "2026-03-01")];
+
+        let valorado_inv = valorar_gasto_en_fecha(&gasto_eur, "USD", &tasas, None).unwrap();
+        assert_eq!(valorado_inv.monto_en_base, "62.50".parse::<Decimal>().unwrap());
+        assert!(valorado_inv.tasa_aplicada.as_ref().unwrap().inversa);
+
+        let tasa_fija = TasaAplicadaGasto {
+            tasa_id: "t-fija".to_string(),
+            origen: "EUR".to_string(),
+            destino: "USD".to_string(),
+            valor: "1.15".parse().unwrap(),
+            fecha: "2026-03-05".to_string(),
+            inversa: false,
+        };
+        let valorado_fijo =
+            valorar_gasto_en_fecha(&gasto_eur, "USD", &[], Some(&tasa_fija)).unwrap();
+        assert_eq!(valorado_fijo.monto_en_base, "57.50".parse::<Decimal>().unwrap());
+        assert_eq!(valorado_fijo.tasa_aplicada, Some(tasa_fija));
+    }
+
+    #[test]
+    fn acumula_multiples_monedas_y_redondea_solo_al_final() {
+        let cat = categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false);
+        let usd = moneda_prueba("USD", "Dólar", "$", 2);
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let tasas = vec![tasa_prueba("t-1", "USD", "EUR", "3.00", "2026-03-01")];
+
+        let gastos = vec![
+            gasto_moneda_prueba("m-1", (2026, 3, 2), "cat-comida", "EUR", "1.00"),
+            gasto_moneda_prueba("m-2", (2026, 3, 3), "cat-comida", "EUR", "1.00"),
+            gasto_moneda_prueba("m-3", (2026, 3, 4), "cat-comida", "EUR", "1.00"),
+            gasto_moneda_prueba("m-4", (2026, 3, 5), "cat-comida", "USD", "10.00"),
+        ];
+
+        let resumen =
+            calcular_resumen_gasto_mensual(&cat, mes, &usd, &gastos, &tasas, &HashMap::new())
+                .unwrap();
+
+        assert_eq!(resumen.cantidad_gastos, 4);
+        assert_eq!(
+            resumen.total_en_base.unwrap().cantidad(),
+            "11.00".parse::<Decimal>().unwrap()
+        );
+    }
+
+    #[test]
+    fn reporta_tasas_faltantes_deduplicadas_sin_inventar_total() {
+        let cat = categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false);
+        let usd = moneda_prueba("USD", "Dólar", "$", 2);
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let fecha_sin_tasa = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+
+        let gastos = vec![
+            gasto_moneda_prueba("m-usd", (2026, 3, 5), "cat-comida", "USD", "15.00"),
+            gasto_moneda_prueba("m-eur-1", (2026, 3, 10), "cat-comida", "EUR", "20.00"),
+            gasto_moneda_prueba("m-eur-2", (2026, 3, 10), "cat-comida", "EUR", "30.00"),
+        ];
+
+        let resumen =
+            calcular_resumen_gasto_mensual(&cat, mes, &usd, &gastos, &[], &HashMap::new()).unwrap();
+
+        assert_eq!(resumen.total_en_base, None);
+        assert_eq!(resumen.cantidad_gastos, 3);
+        assert_eq!(resumen.detalle.len(), 1);
+        assert_eq!(resumen.tasas_faltantes.len(), 1);
+        assert_eq!(
+            resumen.tasas_faltantes[0],
+            TasaFaltanteGasto {
+                origen: "EUR".to_string(),
+                destino: "USD".to_string(),
+                fecha: "2026-03-10".to_string(),
+                mensaje: formatear_aviso_tasa_faltante("EUR", "USD", fecha_sin_tasa),
+            }
+        );
+    }
+
+    #[test]
+    fn calcula_porcentaje_exacto_y_evalua_umbrales() {
+        let p_casi = calcular_porcentaje_consumido(
+            "79.999".parse::<Decimal>().unwrap(),
+            "100.00".parse::<Decimal>().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(p_casi, "79.999".parse::<Decimal>().unwrap());
+        assert!(!supera_umbral(p_casi, 80));
+
+        let p_exacto = calcular_porcentaje_consumido(
+            "80.00".parse::<Decimal>().unwrap(),
+            "100.00".parse::<Decimal>().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(p_exacto, "80".parse::<Decimal>().unwrap());
+        assert!(supera_umbral(p_exacto, 80));
+
+        let p_exceso = calcular_porcentaje_consumido(
+            "125.00".parse::<Decimal>().unwrap(),
+            "100.00".parse::<Decimal>().unwrap(),
+        )
+        .unwrap();
+        assert!(supera_umbral(p_exceso, 100));
+
+        assert_eq!(
+            calcular_porcentaje_consumido(
+                "10.00".parse::<Decimal>().unwrap(),
+                Decimal::ZERO,
+            ),
+            Err(ErrorGastoMensual::DesbordamientoDecimal)
+        );
     }
 }
