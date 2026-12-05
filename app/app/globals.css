@@ -1722,6 +1722,10 @@ textarea {
   border-color: var(--success-border);
 }
 
+.categoria-error {
+  color: var(--error-text);
+}
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
