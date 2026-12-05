@@ -39,6 +39,27 @@ export interface Categoria {
   tipo: "ingreso" | "gasto";
 }
 
+// --- Entrega 9: categorías y subcategorías ---
+
+export type TipoCategoria = "ingreso" | "gasto";
+
+// Una fila del árbol de categorías (lista plana; la jerarquía se arma con padreId).
+// La interfaz solo presenta: el núcleo Rust decide cuándo hay hermanas duplicadas.
+export interface CategoriaNodo {
+  id: string;
+  nombre: string;
+  tipo: TipoCategoria;
+  padreId: string | null; // null = categoría; con valor = subcategoría
+  archivada: boolean;
+  hermanaDuplicada: boolean; // otra hermana activa tiene el mismo nombre
+}
+
+// Categoría con sus subcategorías, ya agrupada para pintarla en dos niveles.
+export interface CategoriaConHijas {
+  categoria: CategoriaNodo;
+  subcategorias: CategoriaNodo[];
+}
+
 export interface Movimiento {
   id: string;
   fecha: string;
