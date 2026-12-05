@@ -36,6 +36,10 @@ mod pruebas_gasto_mensual;
 mod pruebas_informe_y_avisos;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/entrega9_cierre.rs"]
+mod pruebas_entrega9_cierre;
+
+#[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
