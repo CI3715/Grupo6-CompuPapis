@@ -3,6 +3,7 @@ pub mod avisos_presupuesto;
 pub mod categorias;
 pub mod fusion_eventos;
 pub mod gasto_mensual;
+pub mod informe_gastos;
 pub mod presupuestos;
 pub mod respaldo;
 pub mod sincronizacion_personal;
