@@ -3,10 +3,11 @@
 use crate::GeneradorUuid;
 use crate::diagnostico_libro::diagnosticar;
 use crate::domain::{
-    DatosGastoDeGrupoAplicado, DatosMovimientoRegistrado, EventoLibro, Monto, RegistrarMovimiento,
-    Reloj, RepositorioEventos, TipoMovimiento, ejecutar_corregir_movimiento_con_puertos,
-    ejecutar_crear_cuenta_con_puertos, ejecutar_registrar_movimiento_con_puertos,
-    id_categoria_historica, id_derivado_evento_servidor, id_evento_gasto_grupo,
+    DatosGastoDeGrupoAplicado, DatosMovimientoRegistrado, EstadoPresupuesto, EventoLibro, Monto,
+    RegistrarMovimiento, Reloj, RepositorioEventos, ResultadoAvancePresupuesto, TipoMovimiento,
+    ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_cuenta_con_puertos,
+    ejecutar_registrar_movimiento_con_puertos, id_categoria_historica, id_derivado_evento_servidor,
+    id_evento_gasto_grupo,
 };
 use crate::respaldo::{ParametrosKdf, exportar_bytes, importar_bytes};
 use crate::sqlite_repo::RepositorioSqlite;
@@ -238,9 +239,15 @@ fn sqlite_flujo_completo_valoracion_correccion_gasto_grupo_y_avance() {
 
     let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
     assert_eq!(avances.len(), 1);
-    assert_eq!(avances[0].porcentaje_exacto.as_deref(), Some("91.525"));
-    assert_eq!(avances[0].alcanzo_umbral, Some(true));
-    assert_eq!(avances[0].excedido, Some(false));
+    assert!(matches!(
+        &avances[0].resultado,
+        ResultadoAvancePresupuesto::Calculado {
+            porcentaje_mostrado: 92,
+            estado: EstadoPresupuesto::CercaDelLimite,
+            monto_excedido: None,
+            ..
+        }
+    ));
 
     drop(repo);
     let reabierto = RepositorioSqlite::inicializar(ruta_db).unwrap();
@@ -456,5 +463,133 @@ fn sqlite_exportacion_importacion_ndjson_y_diagnostico_con_gastos_de_grupo() {
 
     drop(origen);
     drop(destino);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn sqlite_contrato_json_avance_presupuesto_pendiente_y_excedido() {
+    let dir = crear_directorio_temporal("contrato-json");
+    let ruta_db = dir.join("contrato.sqlite");
+    let mut repo = RepositorioSqlite::inicializar(ruta_db).unwrap();
+    let reloj = RelojPrueba::nuevo("2026-11-25T12:00:00Z");
+
+    let cta_usd = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Dólares",
+        "efectivo",
+        "USD",
+        "100000",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cta_eur = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Euros",
+        "efectivo",
+        "EUR",
+        "500",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let cat_pendiente = crear_categoria_jerarquica(
+        &mut repo,
+        "Importados",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cat_excedida = crear_categoria_jerarquica(
+        &mut repo,
+        "Hogar",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    definir_presupuesto(
+        &mut repo,
+        &cat_pendiente.id,
+        "100.00",
+        "USD",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    definir_presupuesto(
+        &mut repo,
+        &cat_excedida.id,
+        "60000.00",
+        "USD",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Registra un gasto sin tasa y otro que excede el presupuesto por 0.01.
+    registrar_gasto_sqlite(
+        &mut repo,
+        cta_eur.id(),
+        "40.00",
+        "2026-11-08",
+        &cat_pendiente.id,
+        &reloj,
+    );
+    registrar_gasto_sqlite(
+        &mut repo,
+        cta_usd.id(),
+        "60000.01",
+        "2026-11-10",
+        &cat_excedida.id,
+        &reloj,
+    );
+
+    let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+    let json = serde_json::to_value(&avances).unwrap();
+    let lista = json.as_array().unwrap();
+    assert_eq!(lista.len(), 2);
+
+    let mut visto_pendiente = false;
+    let mut visto_excedido = false;
+
+    for item in lista {
+        let cat_id = item["presupuesto"]["categoriaId"].as_str().unwrap();
+        let resultado = &item["resultado"];
+
+        if cat_id == cat_pendiente.id {
+            visto_pendiente = true;
+            assert_eq!(resultado["tipo"], "pendiente_por_tasas_faltantes");
+            assert!(resultado.get("porcentajeMostrado").is_none());
+            assert!(resultado.get("estado").is_none());
+            assert!(resultado.get("montoExcedido").is_none());
+            assert!(resultado.get("tasasFaltantes").is_some());
+            assert!(resultado.get("subtotalesPorMoneda").is_some());
+        } else if cat_id == cat_excedida.id {
+            visto_excedido = true;
+            assert_eq!(resultado["tipo"], "calculado");
+            assert_eq!(resultado["porcentajeMostrado"], 100);
+            assert_eq!(resultado["estado"], "excedido");
+            assert_eq!(resultado["montoExcedido"]["cantidad"], "0.01");
+        }
+    }
+
+    assert!(visto_pendiente);
+    assert!(visto_excedido);
+
+    drop(repo);
     std::fs::remove_dir_all(&dir).unwrap();
 }
