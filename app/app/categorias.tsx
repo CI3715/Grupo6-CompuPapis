@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { agruparActivas, contarSubcategorias } from "@/lib/categorias";
+import { agruparActivas, contarDuplicadas, contarSubcategorias, listarArchivadas, type CategoriaArchivada, } from "@/lib/categorias";
 import type {
   Categoria,
   CategoriaConHijas,
@@ -14,7 +14,7 @@ import type {
 import { normalizarError } from "@/lib/utilidades";
 
 // TEMPORAL: pon true para probar todos los flujos sin backend (datos en memoria).
-const MOSTRAR_EJEMPLO = false;
+const MOSTRAR_EJEMPLO = true;
 
 const nodo = (
   id: string,
@@ -34,11 +34,32 @@ let ejemploDatos: CategoriaNodo[] = [
   nodo("g1", "Alimentación", "gasto", null),
   nodo("g1a", "Mercado", "gasto", "g1"),
   nodo("g1b", "Restaurantes", "gasto", "g1"),
+  nodo("g1c", "Mercado", "gasto", "g1"), // duplicada (como tras una sincronización)
   nodo("g2", "Transporte", "gasto", null),
   nodo("g3", "Otros gastos", "gasto", null),
+  { ...nodo("g4", "Gimnasio", "gasto", null), archivada: true },
+  { ...nodo("g2a", "Taxi", "gasto", "g2"), archivada: true },
   nodo("i1", "Salario", "ingreso", null),
   nodo("i1a", "Bono", "ingreso", "i1"),
+  { ...nodo("i2", "Freelance antiguo", "ingreso", null), archivada: true },
 ];
+
+// TEMPORAL: imita el cálculo que luego hará Rust. Solo cuentan las activas del mismo nivel.
+function recalcularDuplicadas(lista: CategoriaNodo[]): CategoriaNodo[] {
+  return lista.map((n) => ({
+    ...n,
+    hermanaDuplicada:
+      !n.archivada &&
+      lista.some(
+        (o) =>
+          o.id !== n.id &&
+          !o.archivada &&
+          o.tipo === n.tipo &&
+          o.padreId === n.padreId &&
+          o.nombre.trim().toLowerCase() === n.nombre.trim().toLowerCase(),
+      ),
+  }));
+}
 
 // TEMPORAL: imita las reglas que luego aplicará el núcleo Rust.
 // Rechaza eliminar: categorías con subcategorías, y «Restaurantes» y «Transporte» (con movimientos).
@@ -109,7 +130,7 @@ function desdeCategoriasPlanas(lista: Categoria[]): CategoriaNodo[] {
 }
 
 async function leerCategorias(): Promise<CategoriaNodo[]> {
-  if (MOSTRAR_EJEMPLO) return ejemploDatos.map((n) => ({ ...n }));
+    if (MOSTRAR_EJEMPLO) return recalcularDuplicadas(ejemploDatos);
   try {
     return await invoke<CategoriaNodo[]>("listar_categorias_gestion");
   } catch {
@@ -207,15 +228,24 @@ function FilaCategoria({
             </>
           ) : (
             <>
-              <div className="account-name-row">
+                            <div className="account-name-row">
                 <span className="account-name">{n.nombre}</span>
                 {!esSub && (
                   <span className={`badge ${esGasto ? "badge-gasto" : "badge-ingreso"}`}>
                     {esGasto ? "Gasto" : "Ingreso"}
                   </span>
                 )}
+                {n.hermanaDuplicada && (
+                  <span className="badge badge-duplicada">Nombre duplicado</span>
+                )}
               </div>
               <span className="account-meta text-normal">{meta}</span>
+              {n.hermanaDuplicada && (
+                <span className="field-hint">
+                  Otra hermana tiene este mismo nombre. Renombra o archiva una
+                  de las dos.
+                </span>
+              )}
             </>
           )}
         </div>
@@ -321,6 +351,50 @@ function BloqueTipo({
                 </div>
               )}
             </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BloqueArchivadas({ archivadas }: { archivadas: CategoriaArchivada[] }) {
+  return (
+    <section className="section-block" aria-label="Categorías archivadas">
+      <div className="section-header-bar">
+        <h2 className="section-title">Archivadas ({archivadas.length})</h2>
+      </div>
+      <p className="form-subtitle">
+        Ya no se ofrecen al registrar movimientos nuevos. Los movimientos
+        anteriores conservan su categoría.
+      </p>
+
+      {archivadas.length === 0 ? (
+        <div className="empty-state">
+          <p className="empty-title">No hay categorías archivadas</p>
+          <p className="empty-description">
+            Cuando archives una categoría o subcategoría, aparecerá aquí.
+          </p>
+        </div>
+      ) : (
+        <div className="accounts-list">
+          {archivadas.map(({ nodo: n, padreNombre }) => (
+            <article key={n.id} className="account-card account-card-archivada">
+              <div className="account-card-info">
+                <div className="account-name-row">
+                  <span className="account-name">{n.nombre}</span>
+                  <span className={`badge ${n.tipo === "gasto" ? "badge-gasto" : "badge-ingreso"}`}>
+                    {n.tipo === "gasto" ? "Gasto" : "Ingreso"}
+                  </span>
+                  <span className="badge">Archivada</span>
+                </div>
+                <span className="account-meta text-normal">
+                  {padreNombre === null
+                    ? "Categoría"
+                    : `Subcategoría de ${padreNombre}`}
+                </span>
+              </div>
+            </article>
           ))}
         </div>
       )}
@@ -494,7 +568,11 @@ export default function PantallaCategorias() {
   const ingresos = agruparActivas(nodos, "ingreso");
   const totalCategorias = gastos.length + ingresos.length;
   const totalSub = contarSubcategorias(gastos) + contarSubcategorias(ingresos);
-
+  const archivadas = [
+    ...listarArchivadas(nodos, "gasto"),
+    ...listarArchivadas(nodos, "ingreso"),
+  ];
+  const duplicadas = contarDuplicadas(nodos);
   return (
     <main className="page-view">
       <section className="hero-card" aria-label="Resumen de categorías">
@@ -649,11 +727,29 @@ export default function PantallaCategorias() {
         </section>
       )}
 
-      {!cargando && !error && (
-        <div className="categorias-columnas">
-          <BloqueTipo tipo="gasto" grupos={gastos} acciones={acciones} />
-          <BloqueTipo tipo="ingreso" grupos={ingresos} acciones={acciones} />
+            {!cargando && !error && duplicadas > 0 && (
+        <div className="warning-alert" role="status">
+          <strong>
+            {duplicadas === 1
+              ? "Hay 1 categoría con nombre duplicado. "
+              : `Hay ${duplicadas} categorías con nombre duplicado. `}
+          </strong>
+          <span>
+            Pueden aparecer al sincronizar dos dispositivos que crearon la misma
+            categoría. Están señaladas abajo: renombra o archiva una de cada
+            par.
+          </span>
         </div>
+      )}
+
+      {!cargando && !error && (
+        <>
+          <div className="categorias-columnas">
+            <BloqueTipo tipo="gasto" grupos={gastos} acciones={acciones} />
+            <BloqueTipo tipo="ingreso" grupos={ingresos} acciones={acciones} />
+          </div>
+          <BloqueArchivadas archivadas={archivadas} />
+        </>
       )}
     </main>
   );

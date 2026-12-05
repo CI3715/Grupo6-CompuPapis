@@ -1726,6 +1726,17 @@ textarea {
   color: var(--error-text);
 }
 
+.badge-duplicada {
+  background-color: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: #fde68a;
+}
+
+.account-card-archivada {
+  background-color: var(--bg-subtle);
+  opacity: 0.85;
+}
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
