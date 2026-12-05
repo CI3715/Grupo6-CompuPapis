@@ -174,6 +174,9 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos).is_ok(),
         "TasaEliminada" => serde_json::from_str::<DatosTasaEliminada>(datos).is_ok(),
         "MonedaBaseCambiada" => serde_json::from_str::<DatosMonedaBaseCambiada>(datos).is_ok(),
+        "PresupuestoDefinido" => serde_json::from_str::<DatosPresupuestoDefinido>(datos).is_ok(),
+        "PresupuestoCambiado" => serde_json::from_str::<DatosPresupuestoCambiado>(datos).is_ok(),
+        "PresupuestoQuitado" => serde_json::from_str::<DatosPresupuestoQuitado>(datos).is_ok(),
         _ => false,
     }
 }
@@ -613,6 +616,39 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 // Los eventos llegan en orden determinista: la última resolución gana.
                 resoluciones.insert(r.evento_servidor_id, r.cuenta_id);
             }
+            "PresupuestoDefinido" => {
+                let d: DatosPresupuestoDefinido =
+                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                validar_evento_presupuesto_activo(
+                    &d.categoria_id,
+                    &d.mes_vigencia,
+                    d.umbral_aviso,
+                    &d.monto,
+                    &arbol_categorias,
+                    &moneda_base,
+                    &monedas,
+                )?;
+            }
+            "PresupuestoCambiado" => {
+                let d: DatosPresupuestoCambiado =
+                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                validar_evento_presupuesto_activo(
+                    &d.categoria_id,
+                    &d.mes_vigencia,
+                    d.umbral_aviso,
+                    &d.monto,
+                    &arbol_categorias,
+                    &moneda_base,
+                    &monedas,
+                )?;
+            }
+            "PresupuestoQuitado" => {
+                let d: DatosPresupuestoQuitado =
+                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                validar_categoria_gasto_historica(&d.categoria_id, &arbol_categorias)
+                    .map_err(|_| error_libro())?;
+                MesPresupuesto::desde_str(&d.mes_vigencia).map_err(|_| error_libro())?;
+            }
             _ => return Err(error_libro()),
         }
     }
@@ -705,5 +741,28 @@ pub(crate) fn validar_efecto_subtotal(
             }
         })?;
     sumar_exacto(subtotal, efecto)?;
+    Ok(())
+}
+
+/// Valida categoría, mes, umbral y moneda base activa de un evento de presupuesto.
+fn validar_evento_presupuesto_activo(
+    categoria_id: &str,
+    mes_vigencia: &str,
+    umbral_aviso: u8,
+    monto: &Monto,
+    categorias: &[CategoriaJerarquica],
+    moneda_base: &str,
+    monedas: &[Moneda],
+) -> Result<(), ErrorDominio> {
+    validar_categoria_gasto_historica(categoria_id, categorias).map_err(|_| error_libro())?;
+    MesPresupuesto::desde_str(mes_vigencia).map_err(|_| error_libro())?;
+    validar_umbral_aviso(Some(umbral_aviso)).map_err(|_| error_libro())?;
+    validar_monto_presupuesto(
+        &monto.cantidad().to_string(),
+        monto.moneda(),
+        moneda_base,
+        monedas,
+    )
+    .map_err(|_| error_libro())?;
     Ok(())
 }
