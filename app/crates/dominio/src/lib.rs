@@ -9,6 +9,9 @@ pub use valores::*;
 mod categorias;
 pub use categorias::*;
 
+mod presupuestos;
+pub use presupuestos::*;
+
 mod eventos;
 pub use eventos::*;
 
