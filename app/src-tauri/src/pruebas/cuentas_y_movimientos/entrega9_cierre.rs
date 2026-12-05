@@ -1,6 +1,11 @@
-//! Pruebas de cierre para comandos Tauri de la Entrega 9 y sus contratos de respuesta.
+//! Pruebas de cierre para comandos Tauri y escenario completo de la Entrega 9.
 
-use crate::domain::{ErrorDominio, Reloj};
+use crate::GeneradorUuid;
+use crate::domain::{
+    ErrorDominio, EstadoPresupuesto, Monto, RegistrarMovimiento, Reloj,
+    ResultadoAvancePresupuesto, TipoAvisoPresupuesto, TipoMovimiento,
+    ejecutar_crear_cuenta_con_puertos, id_categoria_historica,
+};
 use crate::sqlite_repo::RepositorioSqlite;
 use crate::{
     AppState, cambiar_presupuesto, consultar_avance_presupuestos, consultar_gasto_mensual_categoria,
@@ -8,18 +13,27 @@ use crate::{
     definir_presupuesto, listar_presupuestos, quitar_presupuesto, registrar_movimiento,
 };
 use chrono::{DateTime, Local, Utc};
+use cuentas_claras_aplicacion::avisos_presupuesto::{
+    ResultadoRegistroMovimiento, registrar_movimiento_con_avisos,
+};
+use cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica as crear_categoria_jerarquica_app;
+use cuentas_claras_aplicacion::gasto_mensual::consultar_avance_presupuestos_mes;
+use cuentas_claras_aplicacion::informe_gastos::consultar_informe_gastos_por_categoria as consultar_informe_gastos_app;
+use cuentas_claras_aplicacion::presupuestos::definir_presupuesto as definir_presupuesto_app;
+use cuentas_claras_aplicacion::tasas_monedas::{
+    ejecutar_cambiar_moneda_base, ejecutar_registrar_tasa,
+};
+use rust_decimal::Decimal;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 
-/// Reloj editable en memoria para controlar fechas en pruebas futuras.
-#[allow(dead_code)]
+/// Reloj editable en memoria para controlar fechas en pruebas.
 struct RelojEditablePrueba {
     actual: DateTime<Utc>,
 }
 
-#[allow(dead_code)]
 impl RelojEditablePrueba {
     /// Crea un reloj editable a partir de una fecha RFC 3339.
     fn nuevo(rfc3339: &str) -> Self {
@@ -398,4 +412,315 @@ fn comandos_tauri_entrega9_flujo_basico_y_errores_claros() {
 
     drop(app);
     let _ = std::fs::remove_dir_all(&dir_temp);
+}
+
+/// Construye un monto en bolívares a partir de una cadena decimal.
+fn monto_ves(valor: &str) -> Monto {
+    Monto::nuevo(valor.parse::<Decimal>().unwrap(), "VES").unwrap()
+}
+
+/// Registra un gasto en SQLite y devuelve detalle junto con avisos de presupuesto.
+fn registrar_gasto_en_sqlite(
+    repo: &mut RepositorioSqlite,
+    cuenta_id: &str,
+    monto_str: &str,
+    fecha_str: &str,
+    categoria_id: &str,
+    nota: Option<&str>,
+    reloj: &impl Reloj,
+) -> ResultadoRegistroMovimiento {
+    registrar_movimiento_con_avisos(
+        repo,
+        RegistrarMovimiento {
+            cuenta_id,
+            tipo_str: "gasto",
+            monto_str,
+            fecha_str,
+            categoria_str: categoria_id,
+            nota_opt: nota.map(str::to_string),
+            dispositivo_id: "disp-a",
+        },
+        reloj,
+        &GeneradorUuid,
+    )
+    .unwrap()
+}
+
+/// Verifica el avance presupuestario calculado en noviembre de 2026 para la categoría única.
+fn verificar_avance_ves(
+    repo: &RepositorioSqlite,
+    reloj: &impl Reloj,
+    gastado_esperado: &str,
+    porcentaje_esperado: u32,
+    estado_esperado: EstadoPresupuesto,
+    excedido_esperado: Option<&str>,
+) {
+    let avances = consultar_avance_presupuestos_mes(repo, Some("2026-11"), reloj).unwrap();
+    assert_eq!(avances.len(), 1);
+
+    match &avances[0].resultado {
+        ResultadoAvancePresupuesto::Calculado {
+            gastado_en_base,
+            porcentaje_mostrado,
+            estado,
+            monto_excedido,
+        } => {
+            assert_eq!(gastado_en_base, &monto_ves(gastado_esperado));
+            assert_eq!(*porcentaje_mostrado, porcentaje_esperado);
+            assert_eq!(*estado, estado_esperado);
+            assert_eq!(*monto_excedido, excedido_esperado.map(monto_ves));
+        }
+        ResultadoAvancePresupuesto::PendientePorTasasFaltantes { .. } => {
+            panic!("El avance del presupuesto no debería quedar pendiente por tasas faltantes");
+        }
+    }
+}
+
+#[test]
+/// Verifica de extremo a extremo sobre SQLite la secuencia completa del ejemplo §2.2.4.
+fn sqlite_ejemplo_completo_enunciado_entrega9() {
+    let dir = std::env::temp_dir().join(format!("cc-entrega9-ejemplo-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ruta_db = dir.join("ejemplo_entrega9.sqlite");
+    let mut repo = RepositorioSqlite::inicializar(ruta_db.clone()).unwrap();
+    let mut reloj = RelojEditablePrueba::nuevo("2026-11-01T12:00:00Z");
+
+    // Configuración inicial: moneda base VES, cuentas, tasa BCV y subcategorías.
+    ejecutar_cambiar_moneda_base(&mut repo, "VES", "disp-a", &reloj, &GeneradorUuid).unwrap();
+    let cta_ves = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Bolívares",
+        "efectivo",
+        "VES",
+        "100000.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cta_usd = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Dólares",
+        "efectivo",
+        "USD",
+        "500.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    ejecutar_registrar_tasa(
+        &mut repo,
+        "USD",
+        "VES",
+        "887.00",
+        "2026-11-01",
+        "BCV",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Usa la categoría de fábrica Alimentación como padre para las subcategorías.
+    let cat_alimentacion_id = id_categoria_historica("Alimentación", &TipoMovimiento::Gasto);
+    let sub_mercado = crear_categoria_jerarquica_app(
+        &mut repo,
+        "Mercado",
+        "gasto",
+        Some(&cat_alimentacion_id),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let sub_restaurantes = crear_categoria_jerarquica_app(
+        &mut repo,
+        "Restaurantes",
+        "gasto",
+        Some(&cat_alimentacion_id),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let sub_delivery = crear_categoria_jerarquica_app(
+        &mut repo,
+        "Delivery",
+        "gasto",
+        Some(&cat_alimentacion_id),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    definir_presupuesto_app(
+        &mut repo,
+        &cat_alimentacion_id,
+        "60000.00",
+        "VES",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Paso 1 (2026-11-03): gasto en Mercado por 20000.00 VES.
+    reloj.fijar("2026-11-03T12:00:00Z");
+    let res_1 = registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_ves.id(),
+        "20000.00",
+        "2026-11-03",
+        &sub_mercado.id,
+        None,
+        &reloj,
+    );
+    assert!(res_1.avisos_presupuesto.is_empty());
+    assert_eq!(res_1.detalle.movimientos.len(), 1);
+    verificar_avance_ves(&repo, &reloj, "20000.00", 33, EstadoPresupuesto::EnOrden, None);
+
+    // Paso 2 (2026-11-10): gasto en Restaurantes por 30.00 USD (26610.00 VES).
+    reloj.fijar("2026-11-10T12:00:00Z");
+    let res_2 = registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_usd.id(),
+        "30.00",
+        "2026-11-10",
+        &sub_restaurantes.id,
+        Some("Pizza"),
+        &reloj,
+    );
+    assert!(res_2.avisos_presupuesto.is_empty());
+    assert_eq!(res_2.detalle.movimientos.len(), 1);
+    verificar_avance_ves(&repo, &reloj, "46610.00", 78, EstadoPresupuesto::EnOrden, None);
+
+    // Paso 3 (2026-11-15): gasto en Delivery por 5000.00 VES cruza el umbral.
+    reloj.fijar("2026-11-15T12:00:00Z");
+    let res_3 = registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_ves.id(),
+        "5000.00",
+        "2026-11-15",
+        &sub_delivery.id,
+        None,
+        &reloj,
+    );
+    assert_eq!(res_3.detalle.movimientos.len(), 2);
+    assert_eq!(res_3.avisos_presupuesto.len(), 1);
+    assert_eq!(
+        res_3.avisos_presupuesto[0].tipo,
+        TipoAvisoPresupuesto::CercaDelLimite
+    );
+    assert_eq!(res_3.avisos_presupuesto[0].porcentaje_mostrado, 86);
+    assert_eq!(res_3.avisos_presupuesto[0].monto_excedido, None);
+    verificar_avance_ves(
+        &repo,
+        &reloj,
+        "51610.00",
+        86,
+        EstadoPresupuesto::CercaDelLimite,
+        None,
+    );
+
+    // Paso 4 (2026-11-22): gasto en Mercado por 9000.00 VES excede sin bloquear.
+    reloj.fijar("2026-11-22T12:00:00Z");
+    let res_4 = registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_ves.id(),
+        "9000.00",
+        "2026-11-22",
+        &sub_mercado.id,
+        None,
+        &reloj,
+    );
+    assert_eq!(res_4.detalle.movimientos.len(), 3);
+    assert_eq!(res_4.avisos_presupuesto.len(), 1);
+    assert_eq!(
+        res_4.avisos_presupuesto[0].tipo,
+        TipoAvisoPresupuesto::Excedido
+    );
+    assert_eq!(res_4.avisos_presupuesto[0].porcentaje_mostrado, 101);
+    assert_eq!(
+        res_4.avisos_presupuesto[0].monto_excedido,
+        Some(monto_ves("610.00"))
+    );
+    verificar_avance_ves(
+        &repo,
+        &reloj,
+        "60610.00",
+        101,
+        EstadoPresupuesto::Excedido,
+        Some("610.00"),
+    );
+
+    // Paso 5: registra tasa posterior del 20/11 y reabre SQLite para validar persistencia.
+    ejecutar_registrar_tasa(
+        &mut repo,
+        "USD",
+        "VES",
+        "900.00",
+        "2026-11-20",
+        "BCV",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    drop(repo);
+    let reabierto = RepositorioSqlite::inicializar(ruta_db).unwrap();
+
+    verificar_avance_ves(
+        &reabierto,
+        &reloj,
+        "60610.00",
+        101,
+        EstadoPresupuesto::Excedido,
+        Some("610.00"),
+    );
+
+    let informe = consultar_informe_gastos_app(
+        &reabierto,
+        Some("2026-11-01"),
+        Some("2026-11-30"),
+        None,
+        &reloj,
+    )
+    .unwrap();
+    assert_eq!(informe.moneda_base, "VES");
+    assert!(informe.presupuestos_aplicables);
+    assert_eq!(informe.cantidad_gastos, 4);
+    assert_eq!(
+        informe.total_general_en_base,
+        Some(monto_ves("60610.00"))
+    );
+    assert_eq!(informe.categorias.len(), 1);
+
+    let fila_alimentacion = &informe.categorias[0];
+    assert_eq!(fila_alimentacion.categoria_id, cat_alimentacion_id);
+    assert_eq!(
+        fila_alimentacion.total_en_base,
+        Some(monto_ves("60610.00"))
+    );
+    assert_eq!(fila_alimentacion.subcategorias.len(), 3);
+
+    // Verifica que el gasto del 10/11 conserve su valoración histórica de 887.00 VES.
+    let total_sub = |sub_id: &str| {
+        fila_alimentacion
+            .subcategorias
+            .iter()
+            .find(|s| s.categoria_id == sub_id)
+            .unwrap()
+            .total_en_base
+            .clone()
+    };
+    assert_eq!(total_sub(&sub_restaurantes.id), Some(monto_ves("26610.00")));
+    assert_eq!(total_sub(&sub_mercado.id), Some(monto_ves("29000.00")));
+    assert_eq!(total_sub(&sub_delivery.id), Some(monto_ves("5000.00")));
+
+    drop(reabierto);
+    let _ = std::fs::remove_dir_all(&dir);
 }
