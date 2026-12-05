@@ -527,6 +527,92 @@ fn eliminar_categoria_jerarquica(
     )
 }
 
+/// Lista los presupuestos vigentes para el mes indicado o el actual.
+#[tauri::command]
+fn listar_presupuestos(
+    state: State<'_, AppState>,
+    mes: Option<String>,
+) -> Result<Vec<domain::PresupuestoMensual>, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::presupuestos::listar_presupuestos_mes(
+        &*repo,
+        mes.as_deref(),
+        &RelojSistema,
+    )
+}
+
+/// Define un presupuesto mensual para una categoría de gasto activa.
+#[tauri::command]
+fn definir_presupuesto(
+    state: State<'_, AppState>,
+    categoria_id: String,
+    monto: String,
+    moneda: String,
+    umbral_aviso: Option<u8>,
+) -> Result<domain::PresupuestoMensual, ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::presupuestos::definir_presupuesto(
+        &mut *repo,
+        &categoria_id,
+        &monto,
+        &moneda,
+        umbral_aviso,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+/// Actualiza el monto o umbral de un presupuesto vigente desde el mes actual.
+#[tauri::command]
+fn cambiar_presupuesto(
+    state: State<'_, AppState>,
+    categoria_id: String,
+    monto: String,
+    moneda: String,
+    umbral_aviso: Option<u8>,
+) -> Result<domain::PresupuestoMensual, ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::presupuestos::cambiar_presupuesto(
+        &mut *repo,
+        &categoria_id,
+        &monto,
+        &moneda,
+        umbral_aviso,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+/// Retira la vigencia de un presupuesto desde el mes actual sin borrar historial.
+#[tauri::command]
+fn quitar_presupuesto(
+    state: State<'_, AppState>,
+    categoria_id: String,
+) -> Result<(), ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::presupuestos::quitar_presupuesto(
+        &mut *repo,
+        &categoria_id,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
 #[tauri::command]
 fn registrar_movimiento(
     state: State<'_, AppState>,
@@ -878,6 +964,10 @@ pub fn run() {
             renombrar_categoria_jerarquica,
             archivar_categoria_jerarquica,
             eliminar_categoria_jerarquica,
+            listar_presupuestos,
+            definir_presupuesto,
+            cambiar_presupuesto,
+            quitar_presupuesto,
             registrar_movimiento,
             corregir_movimiento,
             sincronizacion::sincronizar,
