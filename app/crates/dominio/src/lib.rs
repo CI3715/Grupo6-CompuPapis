@@ -15,6 +15,9 @@ pub use presupuestos::*;
 mod eventos;
 pub use eventos::*;
 
+mod gasto_mensual;
+pub use gasto_mensual::*;
+
 mod proyeccion;
 pub use proyeccion::*;
 pub(crate) use proyeccion::{
