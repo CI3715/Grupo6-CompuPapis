@@ -2,13 +2,14 @@
 use crate::{
     CategoriaJerarquica, DatosGastoDeGrupoAplicado, DatosMovimientoCorregido,
     DatosMovimientoRegistrado, ErrorDominio, EventoLibro, MesPresupuesto, Moneda, Monto,
-    TasaCambio, TipoMovimiento, convertir_monto_a_base, error_libro, formatear_aviso_tasa_faltante,
-    id_categoria_historica, ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
+    SubtotalMoneda, TasaCambio, TipoMovimiento, buscar_moneda_en, convertir_monto_a_base,
+    error_libro, formatear_aviso_tasa_faltante, id_categoria_historica,
+    ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
 };
 use chrono::{Local, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
 
 /// Errores posibles al validar o consultar gastos mensuales por categoría.
@@ -170,7 +171,7 @@ pub struct GastoValorado {
     pub es_gasto_de_grupo: bool,
 }
 
-/// Resumen mensual de gastos de una categoría con total y tasas faltantes.
+/// Resumen mensual de gastos con total en base, subtotales por moneda y tasas faltantes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumenGastoMensual {
@@ -179,6 +180,9 @@ pub struct ResumenGastoMensual {
     pub mes: String,
     pub moneda_base: String,
     pub total_en_base: Option<Monto>,
+    #[serde(skip)]
+    pub total_exacto_en_base: Option<Decimal>,
+    pub subtotales_por_moneda: Vec<SubtotalMoneda>,
     pub cantidad_gastos: usize,
     pub tasas_faltantes: Vec<TasaFaltanteGasto>,
     pub detalle: Vec<GastoValorado>,
@@ -263,11 +267,12 @@ pub fn valorar_gasto_en_fecha(
     })
 }
 
-/// Calcula el resumen mensual en moneda base acumulando el total sin redondeo intermedio.
+/// Calcula el resumen mensual con total exacto, subtotales por moneda y tasas faltantes ordenadas.
 pub fn calcular_resumen_gasto_mensual(
     categoria: &CategoriaJerarquica,
     mes: MesPresupuesto,
     moneda_base: &Moneda,
+    monedas: &[Moneda],
     gastos_mes: &[GastoVigenteLibro],
     tasas: &[TasaCambio],
     tasas_conservadas: &HashMap<String, TasaAplicadaGasto>,
@@ -276,8 +281,17 @@ pub fn calcular_resumen_gasto_mensual(
     let mut detalle = Vec::new();
     let mut tasas_faltantes = Vec::new();
     let mut faltantes_vistos: HashSet<(String, String, String)> = HashSet::new();
+    let mut mapa_subtotales: BTreeMap<String, Decimal> = BTreeMap::new();
 
     for gasto in gastos_mes {
+        // Acumula el subtotal exacto por moneda antes de convertir a base.
+        let codigo_moneda = gasto.moneda.trim().to_uppercase();
+        let acumulado = mapa_subtotales
+            .entry(codigo_moneda)
+            .or_insert(Decimal::ZERO);
+        *acumulado = sumar_exacto(*acumulado, gasto.monto_vigente)
+            .map_err(|_| ErrorGastoMensual::DesbordamientoDecimal)?;
+
         let conservada = tasas_conservadas.get(&gasto.movimiento_id);
         match valorar_gasto_en_fecha(gasto, &moneda_base.codigo, tasas, conservada) {
             Ok(valorado) => {
@@ -306,14 +320,44 @@ pub fn calcular_resumen_gasto_mensual(
         }
     }
 
-    let total_en_base = if tasas_faltantes.is_empty() {
-        // Redondea una sola vez al construir el monto final en moneda base.
-        Some(Monto {
+    // Ordena las tasas faltantes para garantizar respuestas siempre reproducibles.
+    tasas_faltantes.sort_by(|a, b| {
+        a.fecha
+            .cmp(&b.fecha)
+            .then_with(|| a.origen.cmp(&b.origen))
+            .then_with(|| a.destino.cmp(&b.destino))
+    });
+
+    // Formatea cada subtotal respetando el símbolo y los decimales de su moneda.
+    let mut subtotales_por_moneda = Vec::new();
+    for (codigo, total_moneda) in mapa_subtotales {
+        let (simbolo, decimales) = match buscar_moneda_en(&codigo, monedas) {
+            Ok(info) => (info.simbolo, info.decimales),
+            Err(_) => {
+                if codigo == moneda_base.codigo.trim().to_uppercase() {
+                    (moneda_base.simbolo.clone(), moneda_base.decimales)
+                } else {
+                    (codigo.clone(), 2)
+                }
+            }
+        };
+        let monto_redondeado = total_moneda.round_dp(decimales);
+        subtotales_por_moneda.push(SubtotalMoneda {
+            codigo,
+            simbolo,
+            subtotal: format!("{:.*}", decimales as usize, monto_redondeado),
+        });
+    }
+
+    let (total_en_base, total_exacto_en_base) = if tasas_faltantes.is_empty() {
+        // Redondea solo para mostrar y conserva la suma exacta decimal.
+        let monto_base = Monto {
             cantidad: total.round_dp(moneda_base.decimales),
             moneda: moneda_base.codigo.clone(),
-        })
+        };
+        (Some(monto_base), Some(total))
     } else {
-        None
+        (None, None)
     };
 
     Ok(ResumenGastoMensual {
@@ -322,6 +366,8 @@ pub fn calcular_resumen_gasto_mensual(
         mes: mes.como_texto(),
         moneda_base: moneda_base.codigo.clone(),
         total_en_base,
+        total_exacto_en_base,
+        subtotales_por_moneda,
         cantidad_gastos: gastos_mes.len(),
         tasas_faltantes,
         detalle,
@@ -1106,7 +1152,9 @@ mod tests {
             None,
             false,
         );
+        let usd = moneda_prueba("USD", "Dólar", "$", 2);
         let ves = moneda_prueba("VES", "Bolívar", "Bs", 2);
+        let monedas = vec![ves.clone(), usd];
         let mes = MesPresupuesto::desde_str("2026-11").unwrap();
         let gasto = gasto_moneda_prueba("m-ref", (2026, 11, 10), "cat-comida", "USD", "30.00");
 
@@ -1125,6 +1173,7 @@ mod tests {
             &cat,
             mes,
             &ves,
+            &monedas,
             &[gasto],
             &tasas_con_posterior,
             &HashMap::new(),
@@ -1182,6 +1231,8 @@ mod tests {
             false,
         );
         let usd = moneda_prueba("USD", "Dólar", "$", 2);
+        let eur = moneda_prueba("EUR", "Euro", "€", 2);
+        let monedas = vec![usd.clone(), eur];
         let mes = MesPresupuesto::desde_str("2026-03").unwrap();
         let tasas = vec![tasa_prueba("t-1", "USD", "EUR", "3.00", "2026-03-01")];
 
@@ -1192,9 +1243,16 @@ mod tests {
             gasto_moneda_prueba("m-4", (2026, 3, 5), "cat-comida", "USD", "10.00"),
         ];
 
-        let resumen =
-            calcular_resumen_gasto_mensual(&cat, mes, &usd, &gastos, &tasas, &HashMap::new())
-                .unwrap();
+        let resumen = calcular_resumen_gasto_mensual(
+            &cat,
+            mes,
+            &usd,
+            &monedas,
+            &gastos,
+            &tasas,
+            &HashMap::new(),
+        )
+        .unwrap();
 
         assert_eq!(resumen.cantidad_gastos, 4);
         assert_eq!(
@@ -1213,6 +1271,8 @@ mod tests {
             false,
         );
         let usd = moneda_prueba("USD", "Dólar", "$", 2);
+        let eur = moneda_prueba("EUR", "Euro", "€", 2);
+        let monedas = vec![usd.clone(), eur];
         let mes = MesPresupuesto::desde_str("2026-03").unwrap();
         let fecha_sin_tasa = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
 
@@ -1222,8 +1282,16 @@ mod tests {
             gasto_moneda_prueba("m-eur-2", (2026, 3, 10), "cat-comida", "EUR", "30.00"),
         ];
 
-        let resumen =
-            calcular_resumen_gasto_mensual(&cat, mes, &usd, &gastos, &[], &HashMap::new()).unwrap();
+        let resumen = calcular_resumen_gasto_mensual(
+            &cat,
+            mes,
+            &usd,
+            &monedas,
+            &gastos,
+            &[],
+            &HashMap::new(),
+        )
+        .unwrap();
 
         assert_eq!(resumen.total_en_base, None);
         assert_eq!(resumen.cantidad_gastos, 3);
@@ -1268,6 +1336,139 @@ mod tests {
         assert_eq!(
             calcular_porcentaje_consumido("10.00".parse::<Decimal>().unwrap(), Decimal::ZERO,),
             Err(ErrorGastoMensual::DesbordamientoDecimal)
+        );
+    }
+
+    #[test]
+    fn multiples_tasas_faltantes_sin_duplicados_ordenadas_y_subtotales_sin_consolidar() {
+        let cat = categoria_prueba(
+            "cat-comida",
+            "Alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            false,
+        );
+        let usd = moneda_prueba("USD", "Dólar", "$", 2);
+        let eur = moneda_prueba("EUR", "Euro", "€", 2);
+        let ves = moneda_prueba("VES", "Bolívar", "Bs.", 2);
+        let monedas = vec![usd.clone(), eur, ves];
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+
+        let gastos = vec![
+            gasto_moneda_prueba("m-1", (2026, 3, 15), "cat-comida", "VES", "500.00"),
+            gasto_moneda_prueba("m-2", (2026, 3, 10), "cat-comida", "EUR", "20.00"),
+            gasto_moneda_prueba("m-3", (2026, 3, 10), "cat-comida", "VES", "300.50"),
+            gasto_moneda_prueba("m-4", (2026, 3, 10), "cat-comida", "EUR", "15.25"),
+            gasto_moneda_prueba("m-5", (2026, 3, 15), "cat-comida", "VES", "250.00"),
+            gasto_moneda_prueba("m-6", (2026, 3, 12), "cat-comida", "USD", "40.00"),
+        ];
+
+        let resumen = calcular_resumen_gasto_mensual(
+            &cat,
+            mes,
+            &usd,
+            &monedas,
+            &gastos,
+            &[],
+            &HashMap::new(),
+        )
+        .unwrap();
+
+        assert_eq!(resumen.total_en_base, None);
+        assert_eq!(resumen.total_exacto_en_base, None);
+        assert_eq!(resumen.tasas_faltantes.len(), 3);
+
+        let claves_faltantes: Vec<(&str, &str, &str)> = resumen
+            .tasas_faltantes
+            .iter()
+            .map(|t| (t.fecha.as_str(), t.origen.as_str(), t.destino.as_str()))
+            .collect();
+        assert_eq!(
+            claves_faltantes,
+            vec![
+                ("2026-03-10", "EUR", "USD"),
+                ("2026-03-10", "VES", "USD"),
+                ("2026-03-15", "VES", "USD"),
+            ]
+        );
+
+        assert_eq!(
+            resumen.subtotales_por_moneda,
+            vec![
+                SubtotalMoneda {
+                    codigo: "EUR".to_string(),
+                    simbolo: "€".to_string(),
+                    subtotal: "35.25".to_string(),
+                },
+                SubtotalMoneda {
+                    codigo: "USD".to_string(),
+                    simbolo: "$".to_string(),
+                    subtotal: "40.00".to_string(),
+                },
+                SubtotalMoneda {
+                    codigo: "VES".to_string(),
+                    simbolo: "Bs.".to_string(),
+                    subtotal: "1050.50".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn conversion_inversa_conserva_total_exacto_y_redondea_total_en_base() {
+        let cat = categoria_prueba(
+            "cat-comida",
+            "Alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            false,
+        );
+        let usd = moneda_prueba("USD", "Dólar", "$", 2);
+        let eur = moneda_prueba("EUR", "Euro", "€", 2);
+        let monedas = vec![usd.clone(), eur];
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let tasas = vec![tasa_prueba("t-1", "USD", "EUR", "3.00", "2026-03-01")];
+        let gastos = vec![gasto_moneda_prueba(
+            "m-1",
+            (2026, 3, 5),
+            "cat-comida",
+            "EUR",
+            "2.00",
+        )];
+
+        let resumen = calcular_resumen_gasto_mensual(
+            &cat,
+            mes,
+            &usd,
+            &monedas,
+            &gastos,
+            &tasas,
+            &HashMap::new(),
+        )
+        .unwrap();
+
+        assert!(resumen.tasas_faltantes.is_empty());
+        let esperado_exacto = "2.00"
+            .parse::<Decimal>()
+            .unwrap()
+            .checked_div("3.00".parse::<Decimal>().unwrap())
+            .unwrap();
+        assert_eq!(resumen.total_exacto_en_base, Some(esperado_exacto));
+        assert_eq!(
+            resumen.total_en_base.as_ref().unwrap().cantidad(),
+            "0.67".parse::<Decimal>().unwrap()
+        );
+        assert_ne!(
+            resumen.total_exacto_en_base.unwrap(),
+            resumen.total_en_base.as_ref().unwrap().cantidad()
+        );
+        assert_eq!(
+            resumen.subtotales_por_moneda,
+            vec![SubtotalMoneda {
+                codigo: "EUR".to_string(),
+                simbolo: "€".to_string(),
+                subtotal: "2.00".to_string(),
+            }]
         );
     }
 }

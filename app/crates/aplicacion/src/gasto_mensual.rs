@@ -94,10 +94,12 @@ fn obtener_tasas_ordenadas<R: RepositorioEventos>(
 }
 
 /// Calcula el resumen mensual de una categoría coordinando tasas conservadas.
+#[allow(clippy::too_many_arguments)]
 fn valorar_categoria_en_mes<V: RepositorioValoracionesGasto>(
     categoria_id: &str,
     mes: MesPresupuesto,
     moneda_objetivo: &Moneda,
+    monedas: &[Moneda],
     categorias: &[CategoriaJerarquica],
     gastos_libro: &[GastoVigenteLibro],
     tasas: &[TasaCambio],
@@ -125,6 +127,7 @@ fn valorar_categoria_en_mes<V: RepositorioValoracionesGasto>(
         &categoria,
         mes,
         moneda_objetivo,
+        monedas,
         &gastos_mes,
         tasas,
         &tasas_conservadas,
@@ -177,6 +180,7 @@ pub fn consultar_gasto_mensual_categoria_con_valoraciones<
         categoria_id,
         mes,
         &moneda_base,
+        &monedas,
         &categorias,
         &gastos_libro,
         &tasas,
@@ -230,6 +234,7 @@ pub fn consultar_avance_presupuestos_mes_con_valoraciones<
             &presupuesto.categoria_id,
             mes,
             &moneda_presupuesto,
+            &monedas,
             &categorias,
             &gastos_libro,
             &tasas,
