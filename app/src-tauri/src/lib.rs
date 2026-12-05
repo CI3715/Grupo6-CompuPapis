@@ -446,7 +446,7 @@ fn listar_categorias_jerarquicas(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    domain::listar_categorias_jerarquicas(&*repo)
+    cuentas_claras_aplicacion::categorias::listar_categorias_jerarquicas(&*repo)
 }
 
 #[tauri::command]
@@ -460,7 +460,7 @@ fn crear_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    domain::crear_categoria_jerarquica(
+    cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica(
         &mut *repo,
         &nombre,
         &tipo,
@@ -481,7 +481,7 @@ fn renombrar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    domain::renombrar_categoria_jerarquica(
+    cuentas_claras_aplicacion::categorias::renombrar_categoria_jerarquica(
         &mut *repo,
         &categoria_id,
         &nombre,
@@ -500,7 +500,7 @@ fn archivar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    domain::archivar_categoria_jerarquica(
+    cuentas_claras_aplicacion::categorias::archivar_categoria_jerarquica(
         &mut *repo,
         &categoria_id,
         &state.dispositivo_id,
@@ -518,7 +518,7 @@ fn eliminar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    domain::eliminar_categoria_jerarquica(
+    cuentas_claras_aplicacion::categorias::eliminar_categoria_jerarquica(
         &mut *repo,
         &categoria_id,
         &state.dispositivo_id,

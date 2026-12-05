@@ -180,6 +180,10 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
 
 pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDominio> {
     let arbol_categorias = proyectar_categorias(eventos)?;
+    let categorias_por_id: HashMap<&str, &CategoriaJerarquica> = arbol_categorias
+        .iter()
+        .map(|categoria| (categoria.id.as_str(), categoria))
+        .collect();
     let mut categorias_movimiento: HashMap<String, String> = HashMap::new();
     let mut eventos_aplicados = HashMap::new();
     let mut cuentas_orden = Vec::new();
@@ -387,10 +391,15 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     }
                 };
 
-                let categoria_id = d
-                    .categoria_id
-                    .clone()
-                    .unwrap_or_else(|| crate::categorias::id_historico(&d.categoria, &d.tipo));
+                if let Some(id) = &d.categoria_id {
+                    let categoria = categorias_por_id.get(id.as_str()).ok_or_else(error_libro)?;
+                    if categoria.tipo != d.tipo {
+                        return Err(error_libro());
+                    }
+                }
+                let categoria_id = d.categoria_id.clone().unwrap_or_else(|| {
+                    crate::categorias::id_categoria_historica(&d.categoria, &d.tipo)
+                });
                 categorias_movimiento.insert(d.movimiento_id.clone(), categoria_id);
                 let cta = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
                 // Valida el monto y formatea con los decimales propios de la moneda
@@ -656,7 +665,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 .as_deref()
                 .unwrap_or(&movimiento.id);
             if let Some(id) = categorias_movimiento.get(origen)
-                && let Some(categoria) = arbol_categorias.iter().find(|c| &c.id == id)
+                && let Some(categoria) = categorias_por_id.get(id.as_str())
             {
                 movimiento.categoria = categoria.nombre.clone();
                 movimiento.categoria_id = Some(categoria.id.clone());

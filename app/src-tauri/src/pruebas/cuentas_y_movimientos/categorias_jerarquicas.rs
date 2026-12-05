@@ -1,6 +1,7 @@
 use crate::domain::*;
 use crate::sqlite_repo::RepositorioSqlite;
 use crate::{GeneradorUuid, RelojSistema};
+use cuentas_claras_aplicacion::categorias::*;
 
 fn crear<R: RepositorioEventos>(
     repo: &mut R,
@@ -377,4 +378,43 @@ fn categoria_no_se_guarda_si_el_libro_tiene_eventos_incompatibles() {
         .is_err()
     );
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn importar_movimiento_con_categoria_inexistente_o_tipo_incompatible_no_modifica_libro() {
+    let mut origen = RepositorioEnMemoria::default();
+    let cuenta =
+        ejecutar_crear_cuenta(&mut origen, "Caja", "efectivo", "USD", "30.00", "d").unwrap();
+    let fecha = chrono::Local::now().date_naive().to_string();
+    ejecutar_registrar_movimiento(
+        &mut origen,
+        RegistrarMovimiento {
+            cuenta_id: cuenta.id(),
+            tipo_str: "gasto",
+            monto_str: "2.00",
+            fecha_str: &fecha,
+            categoria_str: "Alimentación",
+            nota_opt: None,
+            dispositivo_id: "d",
+        },
+    )
+    .unwrap();
+    let eventos = origen.obtener_eventos().unwrap();
+    let ingresos = listar_categorias_jerarquicas(&origen)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.tipo == TipoMovimiento::Ingreso)
+        .unwrap();
+    for categoria_id in ["id-inexistente".to_string(), ingresos.id] {
+        let mut alterados = eventos.clone();
+        let movimiento = alterados
+            .iter_mut()
+            .find(|e| e.tipo == "MovimientoRegistrado")
+            .unwrap();
+        let mut datos: serde_json::Value = serde_json::from_str(&movimiento.datos_json).unwrap();
+        datos["categoria_id"] = categoria_id.into();
+        movimiento.datos_json = datos.to_string();
+        assert!(validar_proyeccion_eventos(&alterados).is_err());
+        assert_eq!(origen.obtener_eventos().unwrap(), eventos);
+    }
 }
