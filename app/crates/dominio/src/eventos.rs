@@ -29,6 +29,8 @@ pub struct DatosMovimientoRegistrado {
     pub monto: Monto,
     pub fecha: String, // YYYY-MM-DD
     pub categoria: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categoria_id: Option<String>,
     pub nota: Option<String>,
 }
 

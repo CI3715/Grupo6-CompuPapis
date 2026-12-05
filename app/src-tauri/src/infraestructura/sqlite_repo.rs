@@ -1428,6 +1428,7 @@ pub mod entrega7_local {
             monto,
             fecha: parte.fecha.clone(),
             categoria: "Otros gastos".to_string(),
+            categoria_id: None,
             nota: Some(nota),
         };
 
