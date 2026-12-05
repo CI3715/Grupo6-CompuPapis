@@ -116,24 +116,23 @@ pub enum ErrorPresupuesto {
 impl From<ErrorPresupuesto> for ErrorDominio {
     /// Convierte el error de presupuesto en `ErrorDominio` con su campo exacto.
     fn from(error: ErrorPresupuesto) -> Self {
-        let campo = match error {
-            ErrorPresupuesto::CategoriaVacia
-            | ErrorPresupuesto::CategoriaInexistente
-            | ErrorPresupuesto::CategoriaInactiva
-            | ErrorPresupuesto::CategoriaDeIngreso => "categoria",
-            ErrorPresupuesto::MontoVacio
-            | ErrorPresupuesto::MontoNoNumerico
-            | ErrorPresupuesto::MontoNoPositivo
-            | ErrorPresupuesto::MontoExcesoDecimales { .. } => "monto",
-            ErrorPresupuesto::MonedaDistintaABase { .. } | ErrorPresupuesto::MonedaInexistente => {
-                "moneda"
-            }
-            ErrorPresupuesto::UmbralFueraDeRango => "umbral",
-            ErrorPresupuesto::MesInvalido => "mes",
-            ErrorPresupuesto::PresupuestoYaExiste | ErrorPresupuesto::PresupuestoInexistente => {
-                "presupuesto"
-            }
-        };
+        let campo =
+            match error {
+                ErrorPresupuesto::CategoriaVacia
+                | ErrorPresupuesto::CategoriaInexistente
+                | ErrorPresupuesto::CategoriaInactiva
+                | ErrorPresupuesto::CategoriaDeIngreso => "categoria",
+                ErrorPresupuesto::MontoVacio
+                | ErrorPresupuesto::MontoNoNumerico
+                | ErrorPresupuesto::MontoNoPositivo
+                | ErrorPresupuesto::MontoExcesoDecimales { .. } => "monto",
+                ErrorPresupuesto::MonedaDistintaABase { .. }
+                | ErrorPresupuesto::MonedaInexistente => "moneda",
+                ErrorPresupuesto::UmbralFueraDeRango => "umbral",
+                ErrorPresupuesto::MesInvalido => "mes",
+                ErrorPresupuesto::PresupuestoYaExiste
+                | ErrorPresupuesto::PresupuestoInexistente => "presupuesto",
+            };
         ErrorDominio::nuevo(campo, &error.to_string())
     }
 }
@@ -397,8 +396,7 @@ pub fn proyectar_presupuestos_en_mes(
 
     let mut resultado = Vec::new();
     for (categoria_id, mapa) in &historial {
-        if let Some(presupuesto) =
-            presupuesto_en_mes_desde_mapa(categoria_id, mapa, mes, &nombres)
+        if let Some(presupuesto) = presupuesto_en_mes_desde_mapa(categoria_id, mapa, mes, &nombres)
         {
             resultado.push(presupuesto);
         }
@@ -746,7 +744,12 @@ mod tests {
         assert!(quitado.contains("\"categoria_id\":\"cat-1\""));
     }
 
-    fn crear_evento_prueba(id: &str, segundo: i64, tipo: &str, datos: impl Serialize) -> EventoLibro {
+    fn crear_evento_prueba(
+        id: &str,
+        segundo: i64,
+        tipo: &str,
+        datos: impl Serialize,
+    ) -> EventoLibro {
         let base = chrono::DateTime::parse_from_rfc3339("2026-01-01T12:00:00Z")
             .unwrap()
             .with_timezone(&chrono::Utc);

@@ -450,7 +450,8 @@ pub fn extraer_gastos_vigentes_del_libro(
                         serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
                     for gasto in &mut gastos {
                         if gasto.movimiento_id == h.movimiento_original_id {
-                            gasto.monto_vigente = sumar_exacto(gasto.monto_vigente, -h.monto_ajuste)?;
+                            gasto.monto_vigente =
+                                sumar_exacto(gasto.monto_vigente, -h.monto_ajuste)?;
                             break;
                         }
                     }
@@ -715,15 +716,24 @@ mod tests {
 
         assert_eq!(gastos[0].movimiento_id, "mov-sube");
         assert_eq!(gastos[0].monto_vigente, "75.00".parse::<Decimal>().unwrap());
-        assert_eq!(gastos[0].fecha, NaiveDate::from_ymd_opt(2026, 3, 5).unwrap());
+        assert_eq!(
+            gastos[0].fecha,
+            NaiveDate::from_ymd_opt(2026, 3, 5).unwrap()
+        );
 
         assert_eq!(gastos[1].movimiento_id, "mov-baja");
         assert_eq!(gastos[1].monto_vigente, "35.00".parse::<Decimal>().unwrap());
-        assert_eq!(gastos[1].fecha, NaiveDate::from_ymd_opt(2026, 3, 15).unwrap());
+        assert_eq!(
+            gastos[1].fecha,
+            NaiveDate::from_ymd_opt(2026, 3, 15).unwrap()
+        );
 
         assert_eq!(gastos[2].movimiento_id, "mov-anula");
         assert_eq!(gastos[2].monto_vigente, "0.00".parse::<Decimal>().unwrap());
-        assert_eq!(gastos[2].fecha, NaiveDate::from_ymd_opt(2026, 3, 20).unwrap());
+        assert_eq!(
+            gastos[2].fecha,
+            NaiveDate::from_ymd_opt(2026, 3, 20).unwrap()
+        );
     }
 
     #[test]
@@ -907,7 +917,13 @@ mod tests {
 
     fn catalogo_categorias_prueba() -> Vec<CategoriaJerarquica> {
         vec![
-            categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false),
+            categoria_prueba(
+                "cat-comida",
+                "Alimentación",
+                TipoMovimiento::Gasto,
+                None,
+                false,
+            ),
             categoria_prueba(
                 "sub-super",
                 "Supermercado",
@@ -929,13 +945,7 @@ mod tests {
                 None,
                 false,
             ),
-            categoria_prueba(
-                "cat-ing",
-                "Salario",
-                TipoMovimiento::Ingreso,
-                None,
-                false,
-            ),
+            categoria_prueba("cat-ing", "Salario", TipoMovimiento::Ingreso, None, false),
             categoria_prueba(
                 "sub-ing",
                 "Bono",
@@ -1089,14 +1099,23 @@ mod tests {
 
     #[test]
     fn caso_referencia_gasto_usa_tasa_en_su_fecha_y_no_cambia_con_tasa_posterior() {
-        let cat = categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false);
+        let cat = categoria_prueba(
+            "cat-comida",
+            "Alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            false,
+        );
         let ves = moneda_prueba("VES", "Bolívar", "Bs", 2);
         let mes = MesPresupuesto::desde_str("2026-11").unwrap();
         let gasto = gasto_moneda_prueba("m-ref", (2026, 11, 10), "cat-comida", "USD", "30.00");
 
         let tasas_iniciales = vec![tasa_prueba("t-1", "USD", "VES", "887.00", "2026-11-01")];
         let valorado_1 = valorar_gasto_en_fecha(&gasto, "VES", &tasas_iniciales, None).unwrap();
-        assert_eq!(valorado_1.monto_en_base, "26610.00".parse::<Decimal>().unwrap());
+        assert_eq!(
+            valorado_1.monto_en_base,
+            "26610.00".parse::<Decimal>().unwrap()
+        );
 
         let tasas_con_posterior = vec![
             tasa_prueba("t-1", "USD", "VES", "887.00", "2026-11-01"),
@@ -1130,7 +1149,10 @@ mod tests {
         let tasas = vec![tasa_prueba("t-inv", "USD", "EUR", "0.80", "2026-03-01")];
 
         let valorado_inv = valorar_gasto_en_fecha(&gasto_eur, "USD", &tasas, None).unwrap();
-        assert_eq!(valorado_inv.monto_en_base, "62.50".parse::<Decimal>().unwrap());
+        assert_eq!(
+            valorado_inv.monto_en_base,
+            "62.50".parse::<Decimal>().unwrap()
+        );
         assert!(valorado_inv.tasa_aplicada.as_ref().unwrap().inversa);
 
         let tasa_fija = TasaAplicadaGasto {
@@ -1143,13 +1165,22 @@ mod tests {
         };
         let valorado_fijo =
             valorar_gasto_en_fecha(&gasto_eur, "USD", &[], Some(&tasa_fija)).unwrap();
-        assert_eq!(valorado_fijo.monto_en_base, "57.50".parse::<Decimal>().unwrap());
+        assert_eq!(
+            valorado_fijo.monto_en_base,
+            "57.50".parse::<Decimal>().unwrap()
+        );
         assert_eq!(valorado_fijo.tasa_aplicada, Some(tasa_fija));
     }
 
     #[test]
     fn acumula_multiples_monedas_y_redondea_solo_al_final() {
-        let cat = categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false);
+        let cat = categoria_prueba(
+            "cat-comida",
+            "Alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            false,
+        );
         let usd = moneda_prueba("USD", "Dólar", "$", 2);
         let mes = MesPresupuesto::desde_str("2026-03").unwrap();
         let tasas = vec![tasa_prueba("t-1", "USD", "EUR", "3.00", "2026-03-01")];
@@ -1174,7 +1205,13 @@ mod tests {
 
     #[test]
     fn reporta_tasas_faltantes_deduplicadas_sin_inventar_total() {
-        let cat = categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false);
+        let cat = categoria_prueba(
+            "cat-comida",
+            "Alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            false,
+        );
         let usd = moneda_prueba("USD", "Dólar", "$", 2);
         let mes = MesPresupuesto::desde_str("2026-03").unwrap();
         let fecha_sin_tasa = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
@@ -1229,10 +1266,7 @@ mod tests {
         assert!(supera_umbral(p_exceso, 100));
 
         assert_eq!(
-            calcular_porcentaje_consumido(
-                "10.00".parse::<Decimal>().unwrap(),
-                Decimal::ZERO,
-            ),
+            calcular_porcentaje_consumido("10.00".parse::<Decimal>().unwrap(), Decimal::ZERO,),
             Err(ErrorGastoMensual::DesbordamientoDecimal)
         );
     }

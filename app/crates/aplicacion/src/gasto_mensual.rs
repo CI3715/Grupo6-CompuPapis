@@ -68,8 +68,9 @@ pub struct AvancePresupuestoMensual {
 /// Calcula el mes calendario indicado o el mes actual desde el reloj.
 fn resolver_mes(mes_opt: Option<&str>, reloj: &impl Reloj) -> Result<MesPresupuesto, ErrorDominio> {
     match mes_opt {
-        Some(texto) => MesPresupuesto::desde_str(texto)
-            .map_err(|_| ErrorGastoMensual::MesInvalido.into()),
+        Some(texto) => {
+            MesPresupuesto::desde_str(texto).map_err(|_| ErrorGastoMensual::MesInvalido.into())
+        }
         None => Ok(MesPresupuesto::desde_fecha(
             reloj.ahora().with_timezone(&Local).date_naive(),
         )),
@@ -235,24 +236,21 @@ pub fn consultar_avance_presupuestos_mes_con_valoraciones<
             valoraciones,
         )?;
 
-        let (porcentaje_exacto, alcanzo_umbral, excedido) =
-            if gasto.tasas_faltantes.is_empty()
-                && let Some(total) = &gasto.total_en_base
-            {
-                let porcentaje = calcular_porcentaje_consumido(
-                    total.cantidad(),
-                    presupuesto.monto.cantidad(),
-                )?;
-                let alerta = supera_umbral(porcentaje, presupuesto.umbral_aviso);
-                let paso_limite = supera_umbral(porcentaje, 100);
-                (
-                    Some(porcentaje.to_string()),
-                    Some(alerta),
-                    Some(paso_limite),
-                )
-            } else {
-                (None, None, None)
-            };
+        let (porcentaje_exacto, alcanzo_umbral, excedido) = if gasto.tasas_faltantes.is_empty()
+            && let Some(total) = &gasto.total_en_base
+        {
+            let porcentaje =
+                calcular_porcentaje_consumido(total.cantidad(), presupuesto.monto.cantidad())?;
+            let alerta = supera_umbral(porcentaje, presupuesto.umbral_aviso);
+            let paso_limite = supera_umbral(porcentaje, 100);
+            (
+                Some(porcentaje.to_string()),
+                Some(alerta),
+                Some(paso_limite),
+            )
+        } else {
+            (None, None, None)
+        };
 
         avances.push(AvancePresupuestoMensual {
             presupuesto,
@@ -463,10 +461,9 @@ mod tests {
         let ids = IdsSecuenciales::default();
 
         let cta = crear_cuenta(&mut repo, "Efectivo", "USD", &reloj, &ids);
-        let padre = crear_categoria_jerarquica(
-            &mut repo, "Comida", "gasto", None, "disp-1", &reloj, &ids,
-        )
-        .unwrap();
+        let padre =
+            crear_categoria_jerarquica(&mut repo, "Comida", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
         let sub_super = crear_categoria_jerarquica(
             &mut repo,
             "Supermercado",
@@ -498,10 +495,42 @@ mod tests {
         )
         .unwrap();
 
-        registrar_movimiento(&mut repo, &cta, "gasto", "20.00", "2026-11-05", &padre.id, &reloj);
-        registrar_movimiento(&mut repo, &cta, "gasto", "30.50", "2026-11-10", &sub_super.id, &reloj);
-        registrar_movimiento(&mut repo, &cta, "gasto", "15.00", "2026-11-12", &sub_rest.id, &reloj);
-        registrar_movimiento(&mut repo, &cta, "gasto", "40.00", "2026-11-15", &otra.id, &reloj);
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "20.00",
+            "2026-11-05",
+            &padre.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "30.50",
+            "2026-11-10",
+            &sub_super.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "15.00",
+            "2026-11-12",
+            &sub_rest.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "40.00",
+            "2026-11-15",
+            &otra.id,
+            &reloj,
+        );
 
         let resumen_padre =
             consultar_gasto_mensual_categoria(&repo, &padre.id, Some("2026-11"), &reloj).unwrap();
@@ -529,16 +558,43 @@ mod tests {
 
         let cta = crear_cuenta(&mut repo, "Efectivo", "USD", &reloj, &ids);
         let cat = crear_categoria_jerarquica(
-            &mut repo, "Servicios propios", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Servicios propios",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
-        let mov_sube =
-            registrar_movimiento(&mut repo, &cta, "gasto", "50.00", "2026-11-05", &cat.id, &reloj);
-        let mov_baja =
-            registrar_movimiento(&mut repo, &cta, "gasto", "80.00", "2026-11-10", &cat.id, &reloj);
-        let mov_anula =
-            registrar_movimiento(&mut repo, &cta, "gasto", "30.00", "2026-11-15", &cat.id, &reloj);
+        let mov_sube = registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "50.00",
+            "2026-11-05",
+            &cat.id,
+            &reloj,
+        );
+        let mov_baja = registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "80.00",
+            "2026-11-10",
+            &cat.id,
+            &reloj,
+        );
+        let mov_anula = registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "30.00",
+            "2026-11-15",
+            &cat.id,
+            &reloj,
+        );
 
         ejecutar_corregir_movimiento_con_puertos(
             &mut repo, &cta, &mov_sube, "75.00", "disp-1", &reloj, &ids,
@@ -567,10 +623,7 @@ mod tests {
         let diciembre =
             consultar_gasto_mensual_categoria(&repo, &cat.id, Some("2026-12"), &reloj).unwrap();
         assert_eq!(diciembre.cantidad_gastos, 0);
-        assert_eq!(
-            diciembre.total_en_base.unwrap().cantidad().to_string(),
-            "0"
-        );
+        assert_eq!(diciembre.total_en_base.unwrap().cantidad().to_string(), "0");
     }
 
     #[test]
@@ -581,10 +634,9 @@ mod tests {
 
         let cta_1 = crear_cuenta(&mut repo, "Efectivo", "USD", &reloj, &ids);
         let cta_2 = crear_cuenta(&mut repo, "Banco", "USD", &reloj, &ids);
-        let cat_viajes = crear_categoria_jerarquica(
-            &mut repo, "Viajes", "gasto", None, "disp-1", &reloj, &ids,
-        )
-        .unwrap();
+        let cat_viajes =
+            crear_categoria_jerarquica(&mut repo, "Viajes", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
         let sub_hotel = crear_categoria_jerarquica(
             &mut repo,
             "Hotel",
@@ -671,14 +723,35 @@ mod tests {
 
         let cta = crear_cuenta(&mut repo, "Efectivo", "USD", &reloj, &ids);
         ejecutar_registrar_tasa(
-            &mut repo, "EUR", "USD", "1.10", "2026-11-01", "BCV", "disp-1", &reloj, &ids,
+            &mut repo,
+            "EUR",
+            "USD",
+            "1.10",
+            "2026-11-01",
+            "BCV",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
-        let mov_ingreso =
-            registrar_movimiento(&mut repo, &cta, "ingreso", "500.00", "2026-11-05", "Salario", &reloj);
+        let mov_ingreso = registrar_movimiento(
+            &mut repo,
+            &cta,
+            "ingreso",
+            "500.00",
+            "2026-11-05",
+            "Salario",
+            &reloj,
+        );
         ejecutar_corregir_movimiento_con_puertos(
-            &mut repo, &cta, &mov_ingreso, "600.00", "disp-1", &reloj, &ids,
+            &mut repo,
+            &cta,
+            &mov_ingreso,
+            "600.00",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         registrar_movimiento(
@@ -701,9 +774,8 @@ mod tests {
         );
 
         let cat_salario = id_categoria_historica("Salario", &TipoMovimiento::Ingreso);
-        let err =
-            consultar_gasto_mensual_categoria(&repo, &cat_salario, Some("2026-11"), &reloj)
-                .unwrap_err();
+        let err = consultar_gasto_mensual_categoria(&repo, &cat_salario, Some("2026-11"), &reloj)
+            .unwrap_err();
         assert_eq!(err.campo, "categoria");
     }
 
@@ -719,34 +791,97 @@ mod tests {
         let cta_ves = crear_cuenta(&mut repo, "Bolívares", "VES", &reloj, &ids);
 
         let cat_ref = crear_categoria_jerarquica(
-            &mut repo, "Referencia BCV", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Referencia BCV",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         let cat_multi = crear_categoria_jerarquica(
-            &mut repo, "Compras globales", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Compras globales",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
         ejecutar_registrar_tasa(
-            &mut repo, "USD", "VES", "887.00", "2026-11-01", "BCV", "disp-1", &reloj, &ids,
+            &mut repo,
+            "USD",
+            "VES",
+            "887.00",
+            "2026-11-01",
+            "BCV",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         ejecutar_registrar_tasa(
-            &mut repo, "EUR", "VES", "950.00", "2026-11-05", "BCV", "disp-1", &reloj, &ids,
+            &mut repo,
+            "EUR",
+            "VES",
+            "950.00",
+            "2026-11-05",
+            "BCV",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
-        registrar_movimiento(&mut repo, &cta_usd, "gasto", "30.00", "2026-11-10", &cat_ref.id, &reloj);
-        registrar_movimiento(&mut repo, &cta_usd, "gasto", "30.00", "2026-11-10", &cat_multi.id, &reloj);
-        registrar_movimiento(&mut repo, &cta_eur, "gasto", "10.00", "2026-11-12", &cat_multi.id, &reloj);
-        registrar_movimiento(&mut repo, &cta_ves, "gasto", "1000.00", "2026-11-15", &cat_multi.id, &reloj);
+        registrar_movimiento(
+            &mut repo,
+            &cta_usd,
+            "gasto",
+            "30.00",
+            "2026-11-10",
+            &cat_ref.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta_usd,
+            "gasto",
+            "30.00",
+            "2026-11-10",
+            &cat_multi.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta_eur,
+            "gasto",
+            "10.00",
+            "2026-11-12",
+            &cat_multi.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta_ves,
+            "gasto",
+            "1000.00",
+            "2026-11-15",
+            &cat_multi.id,
+            &reloj,
+        );
 
         let ref_antes =
             consultar_gasto_mensual_categoria(&repo, &cat_ref.id, Some("2026-11"), &reloj).unwrap();
         let multi_antes =
             consultar_gasto_mensual_categoria(&repo, &cat_multi.id, Some("2026-11"), &reloj)
                 .unwrap();
-        assert_eq!(ref_antes.total_en_base.unwrap().cantidad().to_string(), "26610.00");
+        assert_eq!(
+            ref_antes.total_en_base.unwrap().cantidad().to_string(),
+            "26610.00"
+        );
         assert_eq!(
             multi_antes.total_en_base.unwrap().cantidad().to_string(),
             "37110.00"
@@ -754,11 +889,27 @@ mod tests {
 
         // Registra tasas posteriores: los gastos de días previos conservan su tasa histórica.
         ejecutar_registrar_tasa(
-            &mut repo, "USD", "VES", "900.00", "2026-11-20", "BCV", "disp-1", &reloj, &ids,
+            &mut repo,
+            "USD",
+            "VES",
+            "900.00",
+            "2026-11-20",
+            "BCV",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         ejecutar_registrar_tasa(
-            &mut repo, "EUR", "VES", "980.00", "2026-11-20", "BCV", "disp-1", &reloj, &ids,
+            &mut repo,
+            "EUR",
+            "VES",
+            "980.00",
+            "2026-11-20",
+            "BCV",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
@@ -791,10 +942,26 @@ mod tests {
         .unwrap();
 
         let tasa_inicial = ejecutar_registrar_tasa(
-            &mut repo, "USD", "VES", "887.00", "2026-11-01", "BCV", "disp-1", &reloj, &ids,
+            &mut repo,
+            "USD",
+            "VES",
+            "887.00",
+            "2026-11-01",
+            "BCV",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
-        registrar_movimiento(&mut repo, &cta_usd, "gasto", "30.00", "2026-11-10", &cat.id, &reloj);
+        registrar_movimiento(
+            &mut repo,
+            &cta_usd,
+            "gasto",
+            "30.00",
+            "2026-11-10",
+            &cat.id,
+            &reloj,
+        );
 
         let mut valoraciones = ValoracionesMemoria::default();
         let primera = consultar_gasto_mensual_categoria_con_valoraciones(
@@ -814,7 +981,15 @@ mod tests {
         // Elimina la tasa original y agrega una tasa retroactiva distinta antes del gasto.
         ejecutar_eliminar_tasa(&mut repo, &tasa_inicial.id, "disp-1", &reloj, &ids).unwrap();
         ejecutar_registrar_tasa(
-            &mut repo, "USD", "VES", "940.00", "2026-11-05", "BCV", "disp-1", &reloj, &ids,
+            &mut repo,
+            "USD",
+            "VES",
+            "940.00",
+            "2026-11-05",
+            "BCV",
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
@@ -827,7 +1002,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            con_conservacion.total_en_base.unwrap().cantidad().to_string(),
+            con_conservacion
+                .total_en_base
+                .unwrap()
+                .cantidad()
+                .to_string(),
             "26610.00"
         );
         assert_eq!(valoraciones.llamadas_guardar, 1);
@@ -835,7 +1014,11 @@ mod tests {
         let sin_conservacion =
             consultar_gasto_mensual_categoria(&repo, &cat.id, Some("2026-11"), &reloj).unwrap();
         assert_eq!(
-            sin_conservacion.total_en_base.unwrap().cantidad().to_string(),
+            sin_conservacion
+                .total_en_base
+                .unwrap()
+                .cantidad()
+                .to_string(),
             "28200.00"
         );
     }
@@ -848,12 +1031,35 @@ mod tests {
 
         let cta_eur = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
         let cat = crear_categoria_jerarquica(
-            &mut repo, "Importados", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Importados",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
-        definir_presupuesto(&mut repo, &cat.id, "100", "USD", Some(80), "disp-1", &reloj, &ids)
-            .unwrap();
-        registrar_movimiento(&mut repo, &cta_eur, "gasto", "40.00", "2026-11-08", &cat.id, &reloj);
+        definir_presupuesto(
+            &mut repo,
+            &cat.id,
+            "100",
+            "USD",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+        registrar_movimiento(
+            &mut repo,
+            &cta_eur,
+            "gasto",
+            "40.00",
+            "2026-11-08",
+            &cat.id,
+            &reloj,
+        );
 
         let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
         assert_eq!(avances.len(), 1);
@@ -877,45 +1083,126 @@ mod tests {
 
         let cta = crear_cuenta(&mut repo, "Efectivo", "USD", &reloj, &ids);
         let cat_bajo = crear_categoria_jerarquica(
-            &mut repo, "Borde abajo", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Borde abajo",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         let cat_exacto = crear_categoria_jerarquica(
-            &mut repo, "Borde exacto", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Borde exacto",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         let cat_arriba = crear_categoria_jerarquica(
-            &mut repo, "Borde arriba", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Borde arriba",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         let cat_cien = crear_categoria_jerarquica(
-            &mut repo, "Limite exacto", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Limite exacto",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
         let cat_frac = crear_categoria_jerarquica(
-            &mut repo, "Fraccion exacta", "gasto", None, "disp-1", &reloj, &ids,
+            &mut repo,
+            "Fraccion exacta",
+            "gasto",
+            None,
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
-        for cat_id in [
-            &cat_bajo.id,
-            &cat_exacto.id,
-            &cat_arriba.id,
-            &cat_cien.id,
-        ] {
-            definir_presupuesto(&mut repo, cat_id, "100", "USD", Some(80), "disp-1", &reloj, &ids)
-                .unwrap();
+        for cat_id in [&cat_bajo.id, &cat_exacto.id, &cat_arriba.id, &cat_cien.id] {
+            definir_presupuesto(
+                &mut repo,
+                cat_id,
+                "100",
+                "USD",
+                Some(80),
+                "disp-1",
+                &reloj,
+                &ids,
+            )
+            .unwrap();
         }
         definir_presupuesto(
-            &mut repo, &cat_frac.id, "300", "USD", Some(80), "disp-1", &reloj, &ids,
+            &mut repo,
+            &cat_frac.id,
+            "300",
+            "USD",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
         )
         .unwrap();
 
-        registrar_movimiento(&mut repo, &cta, "gasto", "79.99", "2026-11-05", &cat_bajo.id, &reloj);
-        registrar_movimiento(&mut repo, &cta, "gasto", "80.00", "2026-11-05", &cat_exacto.id, &reloj);
-        registrar_movimiento(&mut repo, &cta, "gasto", "80.01", "2026-11-05", &cat_arriba.id, &reloj);
-        registrar_movimiento(&mut repo, &cta, "gasto", "100.00", "2026-11-05", &cat_cien.id, &reloj);
-        registrar_movimiento(&mut repo, &cta, "gasto", "239.99", "2026-11-05", &cat_frac.id, &reloj);
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "79.99",
+            "2026-11-05",
+            &cat_bajo.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "80.00",
+            "2026-11-05",
+            &cat_exacto.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "80.01",
+            "2026-11-05",
+            &cat_arriba.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "100.00",
+            "2026-11-05",
+            &cat_cien.id,
+            &reloj,
+        );
+        registrar_movimiento(
+            &mut repo,
+            &cta,
+            "gasto",
+            "239.99",
+            "2026-11-05",
+            &cat_frac.id,
+            &reloj,
+        );
 
         let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
         let buscar = |cat_id: &str| {
@@ -963,8 +1250,7 @@ mod tests {
         let reloj = RelojEditable::nuevo("2026-11-25T12:00:00Z");
 
         let err_gasto =
-            consultar_gasto_mensual_categoria(&repo, "cat-1", Some("2026-13"), &reloj)
-                .unwrap_err();
+            consultar_gasto_mensual_categoria(&repo, "cat-1", Some("2026-13"), &reloj).unwrap_err();
         assert_eq!(err_gasto.campo, "mes");
 
         let err_avance =

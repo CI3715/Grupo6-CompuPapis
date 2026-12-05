@@ -28,6 +28,10 @@ mod pruebas_categorias_jerarquicas;
 mod pruebas_presupuestos;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/gasto_mensual.rs"]
+mod pruebas_gasto_mensual;
+
+#[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
@@ -617,6 +621,42 @@ fn quitar_presupuesto(
     )
 }
 
+/// Consulta el resumen mensual de gastos de una categoría en la moneda base.
+#[tauri::command]
+fn consultar_gasto_mensual_categoria(
+    state: State<'_, AppState>,
+    categoria_id: String,
+    mes: Option<String>,
+) -> Result<domain::ResumenGastoMensual, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::gasto_mensual::consultar_gasto_mensual_categoria(
+        &*repo,
+        &categoria_id,
+        mes.as_deref(),
+        &RelojSistema,
+    )
+}
+
+/// Consulta el avance mensual de los presupuestos vigentes frente al gasto real.
+#[tauri::command]
+fn consultar_avance_presupuestos(
+    state: State<'_, AppState>,
+    mes: Option<String>,
+) -> Result<Vec<cuentas_claras_aplicacion::gasto_mensual::AvancePresupuestoMensual>, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::gasto_mensual::consultar_avance_presupuestos_mes(
+        &*repo,
+        mes.as_deref(),
+        &RelojSistema,
+    )
+}
+
 #[tauri::command]
 fn registrar_movimiento(
     state: State<'_, AppState>,
@@ -972,6 +1012,8 @@ pub fn run() {
             definir_presupuesto,
             cambiar_presupuesto,
             quitar_presupuesto,
+            consultar_gasto_mensual_categoria,
+            consultar_avance_presupuestos,
             registrar_movimiento,
             corregir_movimiento,
             sincronizacion::sincronizar,

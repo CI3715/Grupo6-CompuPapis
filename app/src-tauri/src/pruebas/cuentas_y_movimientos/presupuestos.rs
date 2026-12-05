@@ -53,7 +53,10 @@ impl Reloj for RelojPrueba {
 
 /// Crea y devuelve una carpeta temporal única para una prueba.
 fn crear_directorio_temporal(prefijo: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cc-presupuestos-{prefijo}-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!(
+        "cc-presupuestos-{prefijo}-{}",
+        uuid::Uuid::new_v4()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

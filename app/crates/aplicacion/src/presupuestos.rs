@@ -326,14 +326,7 @@ mod tests {
         .unwrap();
 
         let p_raiz = definir_presupuesto(
-            &mut repo,
-            &raiz.id,
-            "300",
-            "USD",
-            None,
-            "disp-1",
-            &reloj,
-            &ids,
+            &mut repo, &raiz.id, "300", "USD", None, "disp-1", &reloj, &ids,
         )
         .unwrap();
         assert_eq!(p_raiz.umbral_aviso, 80);
@@ -375,16 +368,9 @@ mod tests {
             &ids,
         )
         .unwrap();
-        let gasto_archivada = crear_categoria_jerarquica(
-            &mut repo,
-            "Antigua",
-            "gasto",
-            None,
-            "disp-1",
-            &reloj,
-            &ids,
-        )
-        .unwrap();
+        let gasto_archivada =
+            crear_categoria_jerarquica(&mut repo, "Antigua", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
         archivar_categoria_jerarquica(&mut repo, &gasto_archivada.id, "disp-1", &reloj, &ids)
             .unwrap();
 
@@ -745,13 +731,7 @@ mod tests {
         let ids = IdsSecuenciales::default();
 
         let categoria = crear_categoria_jerarquica(
-            &mut repo,
-            "Mascotas",
-            "gasto",
-            None,
-            "disp-1",
-            &reloj,
-            &ids,
+            &mut repo, "Mascotas", "gasto", None, "disp-1", &reloj, &ids,
         )
         .unwrap();
 
