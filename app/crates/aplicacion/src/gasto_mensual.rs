@@ -1296,10 +1296,9 @@ mod tests {
         let cta_usd = crear_cuenta(&mut repo, "Dólares", "USD", &reloj, &ids);
         let cta_eur = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
         let cta_usdt = crear_cuenta(&mut repo, "Tether", "USDT", &reloj, &ids);
-        let cat = crear_categoria_jerarquica(
-            &mut repo, "Viajes", "gasto", None, "disp-1", &reloj, &ids,
-        )
-        .unwrap();
+        let cat =
+            crear_categoria_jerarquica(&mut repo, "Viajes", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
         definir_presupuesto(
             &mut repo,
             &cat.id,
@@ -1408,23 +1407,11 @@ mod tests {
         let cta_usd = crear_cuenta(&mut repo, "Dólares", "USD", &reloj, &ids);
         let cta_eur = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
         let cat_pendiente = crear_categoria_jerarquica(
-            &mut repo,
-            "Sin tasa",
-            "gasto",
-            None,
-            "disp-1",
-            &reloj,
-            &ids,
+            &mut repo, "Sin tasa", "gasto", None, "disp-1", &reloj, &ids,
         )
         .unwrap();
         let cat_calculada = crear_categoria_jerarquica(
-            &mut repo,
-            "Con tasa",
-            "gasto",
-            None,
-            "disp-1",
-            &reloj,
-            &ids,
+            &mut repo, "Con tasa", "gasto", None, "disp-1", &reloj, &ids,
         )
         .unwrap();
 
@@ -1496,16 +1483,9 @@ mod tests {
 
         ejecutar_cambiar_moneda_base(&mut repo, "VES", "disp-1", &reloj, &ids).unwrap();
         let cta_ves = crear_cuenta(&mut repo, "Bolívares", "VES", &reloj, &ids);
-        let cat = crear_categoria_jerarquica(
-            &mut repo,
-            "Mercado",
-            "gasto",
-            None,
-            "disp-1",
-            &reloj,
-            &ids,
-        )
-        .unwrap();
+        let cat =
+            crear_categoria_jerarquica(&mut repo, "Mercado", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
         definir_presupuesto(
             &mut repo,
             &cat.id,

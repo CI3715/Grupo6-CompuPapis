@@ -9,18 +9,24 @@ use crate::domain::{
 };
 use crate::sqlite_repo::RepositorioSqlite;
 use crate::{
-    AppState, cambiar_presupuesto, consultar_avance_presupuestos, consultar_gasto_mensual_categoria,
-    consultar_informe_gastos_por_categoria, crear_categoria_jerarquica, crear_cuenta,
-    definir_presupuesto, listar_presupuestos, quitar_presupuesto, registrar_movimiento,
+    AppState, cambiar_presupuesto, consultar_avance_presupuestos,
+    consultar_gasto_mensual_categoria, consultar_informe_gastos_por_categoria,
+    crear_categoria_jerarquica, crear_cuenta, definir_presupuesto, listar_presupuestos,
+    quitar_presupuesto, registrar_movimiento,
 };
 use chrono::{DateTime, Local, Utc};
 use cuentas_claras_aplicacion::avisos_presupuesto::{
     ResultadoRegistroMovimiento, registrar_movimiento_con_avisos,
 };
-use cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica as crear_categoria_jerarquica_app;
+use cuentas_claras_aplicacion::categorias::{
+    archivar_categoria_jerarquica, crear_categoria_jerarquica as crear_categoria_jerarquica_app,
+    eliminar_categoria_jerarquica,
+};
 use cuentas_claras_aplicacion::gasto_mensual::consultar_avance_presupuestos_mes;
 use cuentas_claras_aplicacion::informe_gastos::consultar_informe_gastos_por_categoria as consultar_informe_gastos_app;
-use cuentas_claras_aplicacion::presupuestos::definir_presupuesto as definir_presupuesto_app;
+use cuentas_claras_aplicacion::presupuestos::{
+    cambiar_presupuesto as cambiar_presupuesto_app, definir_presupuesto as definir_presupuesto_app,
+};
 use cuentas_claras_aplicacion::tasas_monedas::{
     ejecutar_cambiar_moneda_base, ejecutar_registrar_tasa,
 };
@@ -344,10 +350,7 @@ fn comandos_tauri_entrega9_flujo_basico_y_errores_claros() {
     );
     assert_eq!(fila_padre["cantidadGastos"], 1);
     assert_eq!(fila_padre["tasasFaltantes"].as_array().unwrap().len(), 0);
-    assert_eq!(
-        fila_padre["presupuesto"]["limite"]["cantidad"],
-        "200.00"
-    );
+    assert_eq!(fila_padre["presupuesto"]["limite"]["cantidad"], "200.00");
     assert_eq!(fila_padre["presupuesto"]["umbralAviso"], 75);
     assert_eq!(fila_padre["presupuesto"]["resultado"]["tipo"], "calculado");
     assert_eq!(fila_padre["subcategorias"][0]["categoriaId"], cat_sub.id);
@@ -386,8 +389,7 @@ fn comandos_tauri_entrega9_flujo_basico_y_errores_claros() {
     .unwrap_err();
     asegurar_error_claro(&err_ingreso, "categoria");
 
-    let err_mes_listar =
-        listar_presupuestos(app.state(), Some("2026-13".to_string())).unwrap_err();
+    let err_mes_listar = listar_presupuestos(app.state(), Some("2026-13".to_string())).unwrap_err();
     asegurar_error_claro(&err_mes_listar, "mes");
 
     let err_mes_gasto = consultar_gasto_mensual_categoria(
@@ -610,7 +612,14 @@ fn sqlite_ejemplo_completo_enunciado_entrega9() {
     );
     assert!(res_1.avisos_presupuesto.is_empty());
     assert_eq!(res_1.detalle.movimientos.len(), 1);
-    verificar_avance_ves(&repo, &reloj, "20000.00", 33, EstadoPresupuesto::EnOrden, None);
+    verificar_avance_ves(
+        &repo,
+        &reloj,
+        "20000.00",
+        33,
+        EstadoPresupuesto::EnOrden,
+        None,
+    );
 
     // Paso 2 (2026-11-10): gasto en Restaurantes por 30.00 USD (26610.00 VES).
     reloj.fijar("2026-11-10T12:00:00Z");
@@ -625,7 +634,14 @@ fn sqlite_ejemplo_completo_enunciado_entrega9() {
     );
     assert!(res_2.avisos_presupuesto.is_empty());
     assert_eq!(res_2.detalle.movimientos.len(), 1);
-    verificar_avance_ves(&repo, &reloj, "46610.00", 78, EstadoPresupuesto::EnOrden, None);
+    verificar_avance_ves(
+        &repo,
+        &reloj,
+        "46610.00",
+        78,
+        EstadoPresupuesto::EnOrden,
+        None,
+    );
 
     // Paso 3 (2026-11-15): gasto en Delivery por 5000.00 VES cruza el umbral.
     reloj.fijar("2026-11-15T12:00:00Z");
@@ -723,18 +739,12 @@ fn sqlite_ejemplo_completo_enunciado_entrega9() {
     assert_eq!(informe.moneda_base, "VES");
     assert!(informe.presupuestos_aplicables);
     assert_eq!(informe.cantidad_gastos, 4);
-    assert_eq!(
-        informe.total_general_en_base,
-        Some(monto_ves("60610.00"))
-    );
+    assert_eq!(informe.total_general_en_base, Some(monto_ves("60610.00")));
     assert_eq!(informe.categorias.len(), 1);
 
     let fila_alimentacion = &informe.categorias[0];
     assert_eq!(fila_alimentacion.categoria_id, cat_alimentacion_id);
-    assert_eq!(
-        fila_alimentacion.total_en_base,
-        Some(monto_ves("60610.00"))
-    );
+    assert_eq!(fila_alimentacion.total_en_base, Some(monto_ves("60610.00")));
     assert_eq!(fila_alimentacion.subcategorias.len(), 3);
 
     // Verifica que el gasto del 10/11 conserve su valoración histórica de 887.00 VES.
@@ -1033,7 +1043,15 @@ fn sqlite_ajustes_actualizan_avance_e_informe_sin_reescribir_eventos() {
         &reloj,
     );
     let mov_id = res_inicial.detalle.movimientos[0].id.clone();
-    verificar_avance_mes(&repo, &reloj, "USD", "50.00", 50, EstadoPresupuesto::EnOrden, None);
+    verificar_avance_mes(
+        &repo,
+        &reloj,
+        "USD",
+        "50.00",
+        50,
+        EstadoPresupuesto::EnOrden,
+        None,
+    );
 
     let eventos_antes = repo.obtener_eventos().unwrap();
 
@@ -1062,14 +1080,9 @@ fn sqlite_ajustes_actualizan_avance_e_informe_sin_reescribir_eventos() {
         EstadoPresupuesto::CercaDelLimite,
         None,
     );
-    let informe_subido = consultar_informe_gastos_app(
-        &repo,
-        Some("2026-11-01"),
-        Some("2026-11-30"),
-        None,
-        &reloj,
-    )
-    .unwrap();
+    let informe_subido =
+        consultar_informe_gastos_app(&repo, Some("2026-11-01"), Some("2026-11-30"), None, &reloj)
+            .unwrap();
     assert_eq!(
         informe_subido.total_general_en_base,
         Some(monto_en("85.00", "USD"))
@@ -1111,15 +1124,18 @@ fn sqlite_ajustes_actualizan_avance_e_informe_sin_reescribir_eventos() {
     assert!(eventos_tras_anular.starts_with(&eventos_tras_subir));
     assert!(eventos_tras_anular.starts_with(&eventos_antes));
 
-    verificar_avance_mes(&repo, &reloj, "USD", "0.00", 0, EstadoPresupuesto::EnOrden, None);
-    let informe_anulado = consultar_informe_gastos_app(
+    verificar_avance_mes(
         &repo,
-        Some("2026-11-01"),
-        Some("2026-11-30"),
-        None,
         &reloj,
-    )
-    .unwrap();
+        "USD",
+        "0.00",
+        0,
+        EstadoPresupuesto::EnOrden,
+        None,
+    );
+    let informe_anulado =
+        consultar_informe_gastos_app(&repo, Some("2026-11-01"), Some("2026-11-30"), None, &reloj)
+            .unwrap();
     assert_eq!(
         informe_anulado.total_general_en_base,
         Some(monto_en("0.00", "USD"))
@@ -1143,6 +1159,362 @@ fn sqlite_ajustes_actualizan_avance_e_informe_sin_reescribir_eventos() {
             monto_excedido: None,
         }
     );
+
+    drop(repo);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+/// Verifica que tasas faltantes no bloquean el gasto y omiten porcentajes en avance e informe.
+fn sqlite_tasas_faltantes_no_bloquean_y_omiten_porcentaje_en_avance_e_informe() {
+    let dir = std::env::temp_dir().join(format!(
+        "cc-entrega9-tasas-faltantes-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut repo = RepositorioSqlite::inicializar(dir.join("tasas_faltantes.sqlite")).unwrap();
+    let reloj = RelojEditablePrueba::nuevo("2026-11-20T12:00:00Z");
+
+    let cta_usd = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Dólares",
+        "efectivo",
+        "USD",
+        "500.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cta_eur = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Euros",
+        "efectivo",
+        "EUR",
+        "500.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cat = crear_categoria_jerarquica_app(
+        &mut repo,
+        "Viajes",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    definir_presupuesto_app(
+        &mut repo,
+        &cat.id,
+        "100.00",
+        "USD",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Registra un gasto en USD y otro en EUR sin tasa de cambio.
+    registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_usd.id(),
+        "20.00",
+        "2026-11-10",
+        &cat.id,
+        None,
+        &reloj,
+    );
+    let res_eur = registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_eur.id(),
+        "30.00",
+        "2026-11-12",
+        &cat.id,
+        None,
+        &reloj,
+    );
+    assert_eq!(res_eur.detalle.movimientos.len(), 1);
+    assert!(res_eur.avisos_presupuesto.is_empty());
+
+    // Comprueba que el avance quede pendiente sin emitir porcentaje ni estado.
+    let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+    assert_eq!(avances.len(), 1);
+    match &avances[0].resultado {
+        ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+            tasas_faltantes,
+            subtotales_por_moneda,
+        } => {
+            assert_eq!(tasas_faltantes.len(), 1);
+            assert_eq!(tasas_faltantes[0].origen, "EUR");
+            assert_eq!(tasas_faltantes[0].destino, "USD");
+            assert_eq!(tasas_faltantes[0].fecha, "2026-11-12");
+            assert_eq!(subtotales_por_moneda.len(), 2);
+        }
+        ResultadoAvancePresupuesto::Calculado { .. } => {
+            panic!("No debe calcular porcentaje cuando falta la tasa EUR -> USD");
+        }
+    }
+
+    let avance_json = serde_json::to_value(&avances[0].resultado).unwrap();
+    assert_eq!(avance_json["tipo"], "pendiente_por_tasas_faltantes");
+    assert!(avance_json.get("porcentajeMostrado").is_none());
+    assert!(avance_json.get("estado").is_none());
+    assert!(avance_json.get("montoExcedido").is_none());
+    assert_eq!(avance_json["tasasFaltantes"][0]["origen"], "EUR");
+    assert_eq!(avance_json["tasasFaltantes"][0]["destino"], "USD");
+    assert_eq!(avance_json["tasasFaltantes"][0]["fecha"], "2026-11-12");
+    assert_eq!(
+        avance_json["subtotalesPorMoneda"].as_array().unwrap().len(),
+        2
+    );
+
+    // Verifica que el informe omita el total general y liste subtotales separados.
+    let informe =
+        consultar_informe_gastos_app(&repo, Some("2026-11-01"), Some("2026-11-30"), None, &reloj)
+            .unwrap();
+    assert_eq!(informe.total_general_en_base, None);
+    assert_eq!(informe.cantidad_gastos, 2);
+    assert_eq!(informe.tasas_faltantes.len(), 1);
+    assert_eq!(informe.tasas_faltantes[0].origen, "EUR");
+    assert_eq!(informe.tasas_faltantes[0].destino, "USD");
+    assert_eq!(informe.tasas_faltantes[0].fecha, "2026-11-12");
+    assert_eq!(informe.subtotales_generales_por_moneda.len(), 2);
+    assert!(
+        informe
+            .subtotales_generales_por_moneda
+            .iter()
+            .any(|s| s.codigo == "EUR" && s.subtotal == "30.00")
+    );
+    assert!(
+        informe
+            .subtotales_generales_por_moneda
+            .iter()
+            .any(|s| s.codigo == "USD" && s.subtotal == "20.00")
+    );
+
+    assert_eq!(informe.categorias.len(), 1);
+    assert_eq!(informe.categorias[0].total_en_base, None);
+    assert_eq!(informe.categorias[0].tasas_faltantes.len(), 1);
+    assert_eq!(informe.categorias[0].subtotales_por_moneda.len(), 2);
+    assert!(matches!(
+        informe.categorias[0]
+            .presupuesto
+            .as_ref()
+            .unwrap()
+            .resultado,
+        ResultadoAvancePresupuesto::PendientePorTasasFaltantes { .. }
+    ));
+
+    drop(repo);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+/// Verifica que los cambios de mes conservan límites históricos y aíslan los gastos.
+fn sqlite_cambios_de_mes_conservan_limites_y_aislan_gastos() {
+    let dir = std::env::temp_dir().join(format!("cc-entrega9-meses-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut repo = RepositorioSqlite::inicializar(dir.join("meses.sqlite")).unwrap();
+    let mut reloj = RelojEditablePrueba::nuevo("2026-11-15T12:00:00Z");
+
+    let cta_usd = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Dólares",
+        "efectivo",
+        "USD",
+        "1000.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cat = crear_categoria_jerarquica_app(
+        &mut repo,
+        "Entretenimiento propio",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Noviembre: define límite de 100.00 USD y gasta 85.00 USD.
+    definir_presupuesto_app(
+        &mut repo,
+        &cat.id,
+        "100.00",
+        "USD",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_usd.id(),
+        "85.00",
+        "2026-11-15",
+        &cat.id,
+        None,
+        &reloj,
+    );
+
+    // Diciembre: sube el límite a 200.00 USD y gasta 50.00 USD.
+    reloj.fijar("2026-12-10T12:00:00Z");
+    cambiar_presupuesto_app(
+        &mut repo,
+        &cat.id,
+        "200.00",
+        "USD",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_usd.id(),
+        "50.00",
+        "2026-12-10",
+        &cat.id,
+        None,
+        &reloj,
+    );
+
+    // Noviembre conserva el límite de 100.00 USD y sus 85.00 USD gastados.
+    let nov = consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj).unwrap();
+    assert_eq!(nov.len(), 1);
+    assert_eq!(nov[0].presupuesto.monto, monto_en("100.00", "USD"));
+    assert_eq!(
+        nov[0].resultado,
+        ResultadoAvancePresupuesto::Calculado {
+            gastado_en_base: monto_en("85.00", "USD"),
+            porcentaje_mostrado: 85,
+            estado: EstadoPresupuesto::CercaDelLimite,
+            monto_excedido: None,
+        }
+    );
+
+    // Diciembre usa el nuevo límite de 200.00 USD y sus 50.00 USD gastados.
+    let dic = consultar_avance_presupuestos_mes(&repo, Some("2026-12"), &reloj).unwrap();
+    assert_eq!(dic.len(), 1);
+    assert_eq!(dic[0].presupuesto.monto, monto_en("200.00", "USD"));
+    assert_eq!(
+        dic[0].resultado,
+        ResultadoAvancePresupuesto::Calculado {
+            gastado_en_base: monto_en("50.00", "USD"),
+            porcentaje_mostrado: 25,
+            estado: EstadoPresupuesto::EnOrden,
+            monto_excedido: None,
+        }
+    );
+
+    // Enero hereda automáticamente el límite vigente de 200.00 USD sin gastos.
+    let ene = consultar_avance_presupuestos_mes(&repo, Some("2027-01"), &reloj).unwrap();
+    assert_eq!(ene.len(), 1);
+    assert_eq!(ene[0].presupuesto.monto, monto_en("200.00", "USD"));
+    assert_eq!(
+        ene[0].resultado,
+        ResultadoAvancePresupuesto::Calculado {
+            gastado_en_base: monto_en("0.00", "USD"),
+            porcentaje_mostrado: 0,
+            estado: EstadoPresupuesto::EnOrden,
+            monto_excedido: None,
+        }
+    );
+
+    drop(repo);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+/// Verifica que una categoría archivada impide borrarse y aparece solo si tuvo gastos.
+fn sqlite_categoria_archivada_impide_eliminacion_y_aparece_solo_con_gastos() {
+    let dir = std::env::temp_dir().join(format!("cc-entrega9-archivada-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut repo = RepositorioSqlite::inicializar(dir.join("archivada.sqlite")).unwrap();
+    let reloj = RelojEditablePrueba::nuevo("2026-11-10T12:00:00Z");
+
+    let cta_usd = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Dólares",
+        "efectivo",
+        "USD",
+        "1000.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cat = crear_categoria_jerarquica_app(
+        &mut repo,
+        "Viaje pasado",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    definir_presupuesto_app(
+        &mut repo,
+        &cat.id,
+        "100.00",
+        "USD",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_usd.id(),
+        "45.00",
+        "2026-11-10",
+        &cat.id,
+        None,
+        &reloj,
+    );
+
+    // Impide eliminar porque la categoría ya tiene presupuesto y gasto registrado.
+    let err_eliminar =
+        eliminar_categoria_jerarquica(&mut repo, &cat.id, "disp-a", &reloj, &GeneradorUuid)
+            .unwrap_err();
+    asegurar_error_claro(&err_eliminar, "categoria");
+
+    archivar_categoria_jerarquica(&mut repo, &cat.id, "disp-a", &reloj, &GeneradorUuid).unwrap();
+
+    // En noviembre aparece marcada como archivada porque conserva su gasto histórico.
+    let informe_nov =
+        consultar_informe_gastos_app(&repo, Some("2026-11-01"), Some("2026-11-30"), None, &reloj)
+            .unwrap();
+    assert_eq!(informe_nov.categorias.len(), 1);
+    assert_eq!(informe_nov.categorias[0].categoria_id, cat.id);
+    assert!(informe_nov.categorias[0].archivada);
+    assert_eq!(
+        informe_nov.categorias[0].total_en_base,
+        Some(monto_en("45.00", "USD"))
+    );
+    assert_eq!(
+        informe_nov.total_general_en_base,
+        Some(monto_en("45.00", "USD"))
+    );
+
+    // En diciembre se oculta porque está archivada y no tiene gastos.
+    let informe_dic =
+        consultar_informe_gastos_app(&repo, Some("2026-12-01"), Some("2026-12-31"), None, &reloj)
+            .unwrap();
+    assert!(informe_dic.categorias.is_empty());
+    assert_eq!(informe_dic.cantidad_gastos, 0);
 
     drop(repo);
     let _ = std::fs::remove_dir_all(&dir);

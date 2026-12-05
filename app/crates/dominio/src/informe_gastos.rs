@@ -115,10 +115,8 @@ impl RangoFechasInforme {
             (Some(desde_str), Some(hasta_str)) => (desde_str, hasta_str),
         };
 
-        let desde =
-            parsear_fecha_iso(desde_texto).ok_or(ErrorInformeGastos::FechaDesdeInvalida)?;
-        let hasta =
-            parsear_fecha_iso(hasta_texto).ok_or(ErrorInformeGastos::FechaHastaInvalida)?;
+        let desde = parsear_fecha_iso(desde_texto).ok_or(ErrorInformeGastos::FechaDesdeInvalida)?;
+        let hasta = parsear_fecha_iso(hasta_texto).ok_or(ErrorInformeGastos::FechaHastaInvalida)?;
 
         if desde > hasta {
             return Err(ErrorInformeGastos::RangoInvertido);
@@ -351,16 +349,16 @@ fn evaluar_presupuesto_categoria(
     tasas: &[TasaCambio],
     tasas_conservadas: &HashMap<String, TasaAplicadaGasto>,
 ) -> Result<PresupuestoEnInforme, ErrorInformeGastos> {
-    let (moneda_presupuesto, acumulado_usado) =
-        if presupuesto.monto.moneda() == moneda_base.codigo {
-            (moneda_base.clone(), None)
-        } else {
-            let moneda_p = buscar_moneda_en(presupuesto.monto.moneda(), monedas)
-                .map_err(|_| ErrorInformeGastos::DesbordamientoDecimal)?;
-            let recalculo =
-                valorar_gastos(gastos_categoria, &moneda_p.codigo, tasas, tasas_conservadas)?;
-            (moneda_p, Some(recalculo))
-        };
+    let (moneda_presupuesto, acumulado_usado) = if presupuesto.monto.moneda() == moneda_base.codigo
+    {
+        (moneda_base.clone(), None)
+    } else {
+        let moneda_p = buscar_moneda_en(presupuesto.monto.moneda(), monedas)
+            .map_err(|_| ErrorInformeGastos::DesbordamientoDecimal)?;
+        let recalculo =
+            valorar_gastos(gastos_categoria, &moneda_p.codigo, tasas, tasas_conservadas)?;
+        (moneda_p, Some(recalculo))
+    };
 
     let acumulado = match &acumulado_usado {
         Some(valor) => valor,
@@ -369,8 +367,11 @@ fn evaluar_presupuesto_categoria(
 
     let tasas_faltantes: Vec<TasaFaltanteGasto> =
         acumulado.tasas_faltantes.values().cloned().collect();
-    let subtotales_por_moneda =
-        formatear_subtotales_por_moneda(&acumulado.subtotales_por_moneda, &moneda_presupuesto, monedas);
+    let subtotales_por_moneda = formatear_subtotales_por_moneda(
+        &acumulado.subtotales_por_moneda,
+        &moneda_presupuesto,
+        monedas,
+    );
     let total_exacto_en_base = if tasas_faltantes.is_empty() {
         Some(acumulado.total_exacto_en_base)
     } else {
@@ -503,8 +504,12 @@ pub fn construir_informe_gastos_por_categoria(
             .get(&padre.id)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let mut acum_padre =
-            valorar_gastos(gastos_directos, &moneda_base.codigo, tasas, tasas_conservadas)?;
+        let mut acum_padre = valorar_gastos(
+            gastos_directos,
+            &moneda_base.codigo,
+            tasas,
+            tasas_conservadas,
+        )?;
         let mut todos_gastos_padre: Vec<&GastoVigenteLibro> = gastos_directos.to_vec();
 
         let mut subfilas_con_orden: Vec<(FilaSubcategoriaInforme, Option<Decimal>)> = Vec::new();
@@ -739,7 +744,8 @@ mod tests {
         );
 
         let mismo_dia =
-            RangoFechasInforme::desde_opciones(Some("2026-05-10"), Some("2026-05-10"), hoy).unwrap();
+            RangoFechasInforme::desde_opciones(Some("2026-05-10"), Some("2026-05-10"), hoy)
+                .unwrap();
         assert_eq!(mismo_dia.desde, fecha(2026, 5, 10));
         assert_eq!(mismo_dia.hasta, fecha(2026, 5, 10));
     }
@@ -911,10 +917,38 @@ mod tests {
             categoria_prueba("cat-ing", "Salario", TipoMovimiento::Ingreso, None, false),
         ];
         let gastos = vec![
-            gasto_prueba("g-1", "cta-1", fecha(2026, 3, 5), "cat-comida", "USD", "20.00"),
-            gasto_prueba("g-2", "cta-1", fecha(2026, 3, 10), "sub-super", "USD", "45.50"),
-            gasto_prueba("g-3", "cta-1", fecha(2026, 3, 12), "sub-rest", "USD", "15.00"),
-            gasto_prueba("g-fuera", "cta-1", fecha(2026, 4, 1), "cat-comida", "USD", "99.00"),
+            gasto_prueba(
+                "g-1",
+                "cta-1",
+                fecha(2026, 3, 5),
+                "cat-comida",
+                "USD",
+                "20.00",
+            ),
+            gasto_prueba(
+                "g-2",
+                "cta-1",
+                fecha(2026, 3, 10),
+                "sub-super",
+                "USD",
+                "45.50",
+            ),
+            gasto_prueba(
+                "g-3",
+                "cta-1",
+                fecha(2026, 3, 12),
+                "sub-rest",
+                "USD",
+                "15.00",
+            ),
+            gasto_prueba(
+                "g-fuera",
+                "cta-1",
+                fecha(2026, 4, 1),
+                "cat-comida",
+                "USD",
+                "99.00",
+            ),
         ];
         let rango = RangoFechasInforme::mes_en_curso(fecha(2026, 3, 15));
 
@@ -970,8 +1004,22 @@ mod tests {
             ),
         ];
         let gastos = vec![
-            gasto_prueba("g-1", "cta-1", fecha(2026, 3, 5), "cat-comida", "USD", "25.00"),
-            gasto_prueba("g-2", "cta-2", fecha(2026, 3, 6), "cat-comida", "USD", "60.00"),
+            gasto_prueba(
+                "g-1",
+                "cta-1",
+                fecha(2026, 3, 5),
+                "cat-comida",
+                "USD",
+                "25.00",
+            ),
+            gasto_prueba(
+                "g-2",
+                "cta-2",
+                fecha(2026, 3, 6),
+                "cat-comida",
+                "USD",
+                "60.00",
+            ),
             gasto_prueba(
                 "g-3",
                 "cta-2",
@@ -1106,10 +1154,38 @@ mod tests {
             ),
         ];
         let gastos = vec![
-            gasto_prueba("g-1", "cta-1", fecha(2026, 3, 15), "sub-super", "VES", "500.00"),
-            gasto_prueba("g-2", "cta-1", fecha(2026, 3, 10), "sub-super", "EUR", "20.00"),
-            gasto_prueba("g-3", "cta-1", fecha(2026, 3, 10), "sub-super", "EUR", "15.00"),
-            gasto_prueba("g-4", "cta-1", fecha(2026, 3, 12), "cat-comida", "USD", "40.00"),
+            gasto_prueba(
+                "g-1",
+                "cta-1",
+                fecha(2026, 3, 15),
+                "sub-super",
+                "VES",
+                "500.00",
+            ),
+            gasto_prueba(
+                "g-2",
+                "cta-1",
+                fecha(2026, 3, 10),
+                "sub-super",
+                "EUR",
+                "20.00",
+            ),
+            gasto_prueba(
+                "g-3",
+                "cta-1",
+                fecha(2026, 3, 10),
+                "sub-super",
+                "EUR",
+                "15.00",
+            ),
+            gasto_prueba(
+                "g-4",
+                "cta-1",
+                fecha(2026, 3, 12),
+                "cat-comida",
+                "USD",
+                "40.00",
+            ),
         ];
         let rango = RangoFechasInforme::mes_en_curso(fecha(2026, 3, 15));
 
@@ -1272,7 +1348,14 @@ mod tests {
                 "USD",
                 "75.00",
             ),
-            gasto_prueba("g-4", "cta-1", fecha(2026, 3, 8), "cat-pend", "EUR", "50.00"),
+            gasto_prueba(
+                "g-4",
+                "cta-1",
+                fecha(2026, 3, 8),
+                "cat-pend",
+                "EUR",
+                "50.00",
+            ),
         ];
         let rango = RangoFechasInforme::mes_en_curso(fecha(2026, 3, 15));
 
@@ -1295,6 +1378,9 @@ mod tests {
             .iter()
             .map(|c| c.categoria_id.as_str())
             .collect();
-        assert_eq!(ids_ordenados, vec!["cat-mayor", "cat-a", "cat-b", "cat-pend"]);
+        assert_eq!(
+            ids_ordenados,
+            vec!["cat-mayor", "cat-a", "cat-b", "cat-pend"]
+        );
     }
 }

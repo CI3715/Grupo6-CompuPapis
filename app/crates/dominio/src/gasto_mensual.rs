@@ -1,11 +1,10 @@
 //! Extractor, filtros y valoración mensual de gastos vigentes del libro por categoría.
 use crate::{
     CategoriaJerarquica, DatosGastoDeGrupoAplicado, DatosGastoDeGrupoCuentaResuelta,
-    DatosMovimientoCorregido, DatosMovimientoRegistrado, ErrorDominio, EventoLibro,
-    MesPresupuesto, Moneda, Monto, PresupuestoMensual, SubtotalMoneda, TasaCambio,
-    TipoMovimiento, buscar_moneda_en, convertir_monto_a_base, error_libro,
-    formatear_aviso_tasa_faltante, id_categoria_historica, ordenar_eventos_determinista,
-    proyectar_libro, sumar_exacto,
+    DatosMovimientoCorregido, DatosMovimientoRegistrado, ErrorDominio, EventoLibro, MesPresupuesto,
+    Moneda, Monto, PresupuestoMensual, SubtotalMoneda, TasaCambio, TipoMovimiento,
+    buscar_moneda_en, convertir_monto_a_base, error_libro, formatear_aviso_tasa_faltante,
+    id_categoria_historica, ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
 };
 use chrono::{Local, NaiveDate};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -468,8 +467,7 @@ pub fn redondear_porcentaje_para_mostrar(
 ) -> Result<u32, ErrorGastoMensual> {
     let porcentaje = calcular_porcentaje_consumido(gastado_exacto, limite)?;
     // Redondea únicamente para mostrar en pantalla usando estrategia estándar.
-    let redondeado =
-        porcentaje.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
+    let redondeado = porcentaje.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
 
     match u32::try_from(redondeado) {
         Ok(valor) => Ok(valor),

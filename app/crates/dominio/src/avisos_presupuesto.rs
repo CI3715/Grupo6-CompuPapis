@@ -232,11 +232,7 @@ mod tests {
         }
     }
 
-    fn crear_categoria(
-        id: &str,
-        nombre: &str,
-        padre_id: Option<&str>,
-    ) -> CategoriaJerarquica {
+    fn crear_categoria(id: &str, nombre: &str, padre_id: Option<&str>) -> CategoriaJerarquica {
         CategoriaJerarquica {
             id: id.to_string(),
             nombre: nombre.to_string(),

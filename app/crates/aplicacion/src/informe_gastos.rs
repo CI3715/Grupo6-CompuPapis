@@ -455,8 +455,8 @@ mod tests {
         );
 
         repo.lecturas.set(0);
-        let informe = consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj)
-            .unwrap();
+        let informe =
+            consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
 
         assert_eq!(repo.lecturas.get(), 1);
         assert_eq!(informe.desde, "2026-11-01");
@@ -735,16 +735,9 @@ mod tests {
             &ids,
         )
         .unwrap();
-        let padre_arch_con_gasto = crear_categoria_jerarquica(
-            &mut repo,
-            "Mudanza",
-            "gasto",
-            None,
-            "disp-1",
-            &reloj,
-            &ids,
-        )
-        .unwrap();
+        let padre_arch_con_gasto =
+            crear_categoria_jerarquica(&mut repo, "Mudanza", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
         let padre_arch_sin_gasto = crear_categoria_jerarquica(
             &mut repo,
             "Antigüedades",
@@ -784,8 +777,8 @@ mod tests {
         archivar_categoria_jerarquica(&mut repo, &padre_arch_sin_gasto.id, "disp-1", &reloj, &ids)
             .unwrap();
 
-        let informe = consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj)
-            .unwrap();
+        let informe =
+            consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
 
         assert_eq!(informe.categorias.len(), 2);
         assert_eq!(informe.categorias[0].categoria_id, padre_arch_con_gasto.id);
@@ -867,8 +860,8 @@ mod tests {
             &reloj,
         );
 
-        let informe = consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj)
-            .unwrap();
+        let informe =
+            consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
 
         assert_eq!(informe.cantidad_gastos, 2);
         assert_eq!(
@@ -953,7 +946,11 @@ mod tests {
         )
         .unwrap();
 
-        assert!(valoraciones.guardadas.contains_key(&(mov_ves, "USD".to_string())));
+        assert!(
+            valoraciones
+                .guardadas
+                .contains_key(&(mov_ves, "USD".to_string()))
+        );
         assert_eq!(informe.total_general_en_base, None);
         assert_eq!(informe.tasas_faltantes.len(), 1);
         assert_eq!(informe.tasas_faltantes[0].origen, "EUR");
@@ -1028,8 +1025,7 @@ mod tests {
         );
 
         let con_cuenta =
-            consultar_informe_gastos_por_categoria(&repo, None, None, Some(&cta), &reloj)
-                .unwrap();
+            consultar_informe_gastos_por_categoria(&repo, None, None, Some(&cta), &reloj).unwrap();
         assert!(!con_cuenta.presupuestos_aplicables);
         assert_eq!(con_cuenta.categorias[0].presupuesto, None);
 
