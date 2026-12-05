@@ -1,13 +1,139 @@
-//! Extractor de gastos vigentes del libro inmutable para consultas mensuales y presupuestos.
+//! Extractor y filtros mensuales de gastos vigentes del libro por categoría.
 use crate::{
-    DatosGastoDeGrupoAplicado, DatosMovimientoCorregido, DatosMovimientoRegistrado, ErrorDominio,
-    EventoLibro, TipoMovimiento, error_libro, id_categoria_historica,
-    ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
+    CategoriaJerarquica, DatosGastoDeGrupoAplicado, DatosMovimientoCorregido,
+    DatosMovimientoRegistrado, ErrorDominio, EventoLibro, MesPresupuesto, TipoMovimiento,
+    error_libro, id_categoria_historica, ordenar_eventos_determinista, proyectar_libro,
+    sumar_exacto,
 };
 use chrono::{Local, NaiveDate};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::HashSet;
+use thiserror::Error;
+
+/// Errores posibles al validar o consultar gastos mensuales por categoría.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ErrorGastoMensual {
+    #[error("La categoría es obligatoria.")]
+    CategoriaVacia,
+
+    #[error("La categoría seleccionada no existe.")]
+    CategoriaInexistente,
+
+    #[error("Solo se pueden consultar gastos mensuales de categorías de gasto.")]
+    CategoriaDeIngreso,
+
+    #[error("El mes debe tener el formato YYYY-MM.")]
+    MesInvalido,
+
+    #[error("Falta una tasa de cambio de {origen} a {destino} para la fecha {fecha}.")]
+    TasaFaltante {
+        origen: String,
+        destino: String,
+        fecha: String,
+    },
+
+    #[error("El monto calculado excede el rango decimal permitido.")]
+    DesbordamientoDecimal,
+}
+
+impl From<ErrorGastoMensual> for ErrorDominio {
+    /// Convierte el error de gasto mensual en `ErrorDominio` con su campo.
+    fn from(error: ErrorGastoMensual) -> Self {
+        let campo = match error {
+            ErrorGastoMensual::CategoriaVacia
+            | ErrorGastoMensual::CategoriaInexistente
+            | ErrorGastoMensual::CategoriaDeIngreso => "categoria",
+            ErrorGastoMensual::MesInvalido => "mes",
+            ErrorGastoMensual::TasaFaltante { .. } => "tasa",
+            ErrorGastoMensual::DesbordamientoDecimal => "monto",
+        };
+        ErrorDominio::nuevo(campo, &error.to_string())
+    }
+}
+
+/// Resuelve la categoría consultada y los identificadores que incluye, fallando si es inválida o de ingreso.
+pub fn ids_categoria_con_subcategorias(
+    categoria_id: &str,
+    categorias: &[CategoriaJerarquica],
+) -> Result<(CategoriaJerarquica, HashSet<String>), ErrorGastoMensual> {
+    let id = categoria_id.trim();
+    if id.is_empty() {
+        return Err(ErrorGastoMensual::CategoriaVacia);
+    }
+
+    let mut encontrada: Option<&CategoriaJerarquica> = None;
+    for cat in categorias {
+        if cat.id == id {
+            encontrada = Some(cat);
+            break;
+        }
+    }
+    let categoria = match encontrada {
+        Some(c) => c,
+        None => return Err(ErrorGastoMensual::CategoriaInexistente),
+    };
+
+    if let Some(padre_id) = &categoria.padre_id {
+        let mut padre_encontrado: Option<&CategoriaJerarquica> = None;
+        for cat in categorias {
+            if cat.id == *padre_id {
+                padre_encontrado = Some(cat);
+                break;
+            }
+        }
+        let padre = match padre_encontrado {
+            Some(p) => p,
+            None => return Err(ErrorGastoMensual::CategoriaInexistente),
+        };
+        // Revisa el tipo del padre para heredar la restricción de ingreso.
+        if padre.tipo == TipoMovimiento::Ingreso {
+            return Err(ErrorGastoMensual::CategoriaDeIngreso);
+        }
+    }
+
+    if categoria.tipo == TipoMovimiento::Ingreso {
+        return Err(ErrorGastoMensual::CategoriaDeIngreso);
+    }
+
+    let mut ids = HashSet::new();
+    ids.insert(categoria.id.clone());
+
+    if categoria.padre_id.is_none() {
+        // Incluye subcategorías archivadas para conservar los gastos históricos del mes.
+        for cat in categorias {
+            if cat.padre_id.as_deref() == Some(categoria.id.as_str()) {
+                ids.insert(cat.id.clone());
+            }
+        }
+    }
+
+    Ok((categoria.clone(), ids))
+}
+
+/// Filtra gastos vigentes positivos del mes calendario para las categorías indicadas.
+pub fn filtrar_gastos_de_categoria_en_mes(
+    gastos: &[GastoVigenteLibro],
+    mes: MesPresupuesto,
+    ids_categoria: &HashSet<String>,
+) -> Vec<GastoVigenteLibro> {
+    let mut filtrados = Vec::new();
+
+    for gasto in gastos {
+        if MesPresupuesto::desde_fecha(gasto.fecha) != mes {
+            continue;
+        }
+        if !ids_categoria.contains(&gasto.categoria_id) {
+            continue;
+        }
+        if gasto.monto_vigente <= Decimal::ZERO {
+            continue;
+        }
+        filtrados.push(gasto.clone());
+    }
+
+    filtrados
+}
 
 /// Registro de un gasto vigente del libro con su fecha, categoría, moneda y monto actual.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +309,7 @@ mod tests {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn evento_movimiento(
         ev_id: &str,
         mov_id: &str,
@@ -211,6 +338,7 @@ mod tests {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn evento_correccion_gasto(
         ev_id: &str,
         ajuste_id: &str,
@@ -523,5 +651,184 @@ mod tests {
         let gastos = extraer_gastos_vigentes_del_libro(&eventos).unwrap();
         assert_eq!(gastos.len(), 1);
         assert_eq!(gastos[0].movimiento_id, "mov-gasto");
+    }
+
+    fn categoria_prueba(
+        id: &str,
+        nombre: &str,
+        tipo: TipoMovimiento,
+        padre_id: Option<&str>,
+        archivada: bool,
+    ) -> CategoriaJerarquica {
+        CategoriaJerarquica {
+            id: id.to_string(),
+            nombre: nombre.to_string(),
+            tipo,
+            padre_id: padre_id.map(str::to_string),
+            archivada,
+            eliminada: false,
+            duplicada: false,
+        }
+    }
+
+    fn gasto_prueba(
+        mov_id: &str,
+        fecha: (i32, u32, u32),
+        categoria_id: &str,
+        monto: &str,
+    ) -> GastoVigenteLibro {
+        GastoVigenteLibro {
+            movimiento_id: mov_id.to_string(),
+            fecha: NaiveDate::from_ymd_opt(fecha.0, fecha.1, fecha.2).unwrap(),
+            categoria_id: categoria_id.to_string(),
+            moneda: "USD".to_string(),
+            monto_vigente: monto.parse().unwrap(),
+            es_gasto_de_grupo: false,
+        }
+    }
+
+    fn catalogo_categorias_prueba() -> Vec<CategoriaJerarquica> {
+        vec![
+            categoria_prueba("cat-comida", "Alimentación", TipoMovimiento::Gasto, None, false),
+            categoria_prueba(
+                "sub-super",
+                "Supermercado",
+                TipoMovimiento::Gasto,
+                Some("cat-comida"),
+                false,
+            ),
+            categoria_prueba(
+                "sub-rest",
+                "Restaurantes",
+                TipoMovimiento::Gasto,
+                Some("cat-comida"),
+                true,
+            ),
+            categoria_prueba(
+                "cat-transporte",
+                "Transporte",
+                TipoMovimiento::Gasto,
+                None,
+                false,
+            ),
+            categoria_prueba(
+                "cat-ing",
+                "Salario",
+                TipoMovimiento::Ingreso,
+                None,
+                false,
+            ),
+            categoria_prueba(
+                "sub-ing",
+                "Bono",
+                TipoMovimiento::Ingreso,
+                Some("cat-ing"),
+                false,
+            ),
+        ]
+    }
+
+    #[test]
+    fn padre_suma_gastos_propios_y_de_subcategorias_incluso_archivadas() {
+        let categorias = catalogo_categorias_prueba();
+        let (cat, ids) = ids_categoria_con_subcategorias("cat-comida", &categorias).unwrap();
+        assert_eq!(cat.id, "cat-comida");
+        assert!(ids.contains("cat-comida"));
+        assert!(ids.contains("sub-super"));
+        assert!(ids.contains("sub-rest"));
+        assert!(!ids.contains("cat-transporte"));
+
+        let gastos = vec![
+            gasto_prueba("m-padre", (2026, 3, 5), "cat-comida", "20.00"),
+            gasto_prueba("m-sub", (2026, 3, 10), "sub-super", "35.00"),
+            gasto_prueba("m-arch", (2026, 3, 12), "sub-rest", "15.00"),
+            gasto_prueba("m-otra", (2026, 3, 14), "cat-transporte", "99.00"),
+        ];
+
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let filtrados = filtrar_gastos_de_categoria_en_mes(&gastos, mes, &ids);
+        assert_eq!(filtrados.len(), 3);
+        assert_eq!(filtrados[0].movimiento_id, "m-padre");
+        assert_eq!(filtrados[1].movimiento_id, "m-sub");
+        assert_eq!(filtrados[2].movimiento_id, "m-arch");
+    }
+
+    #[test]
+    fn subcategoria_suma_unicamente_sus_propios_gastos() {
+        let categorias = catalogo_categorias_prueba();
+        let (cat, ids) = ids_categoria_con_subcategorias("sub-super", &categorias).unwrap();
+        assert_eq!(cat.id, "sub-super");
+        assert_eq!(ids.len(), 1);
+        assert!(ids.contains("sub-super"));
+
+        let gastos = vec![
+            gasto_prueba("m-padre", (2026, 3, 5), "cat-comida", "20.00"),
+            gasto_prueba("m-sub", (2026, 3, 10), "sub-super", "35.00"),
+            gasto_prueba("m-hermana", (2026, 3, 12), "sub-rest", "15.00"),
+        ];
+
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let filtrados = filtrar_gastos_de_categoria_en_mes(&gastos, mes, &ids);
+        assert_eq!(filtrados.len(), 1);
+        assert_eq!(filtrados[0].movimiento_id, "m-sub");
+    }
+
+    #[test]
+    fn filtra_bordes_del_mes_calendario_y_excluye_monto_cero() {
+        let categorias = catalogo_categorias_prueba();
+        let (_, ids) = ids_categoria_con_subcategorias("cat-comida", &categorias).unwrap();
+
+        let gastos = vec![
+            gasto_prueba("m-mes-ant", (2026, 2, 28), "cat-comida", "10.00"),
+            gasto_prueba("m-dia-1", (2026, 3, 1), "cat-comida", "25.00"),
+            gasto_prueba("m-anulado", (2026, 3, 15), "sub-super", "0.00"),
+            gasto_prueba("m-ultimo", (2026, 3, 31), "sub-super", "40.00"),
+            gasto_prueba("m-mes-sig", (2026, 4, 1), "cat-comida", "50.00"),
+        ];
+
+        let mes = MesPresupuesto::desde_str("2026-03").unwrap();
+        let filtrados = filtrar_gastos_de_categoria_en_mes(&gastos, mes, &ids);
+        assert_eq!(filtrados.len(), 2);
+        assert_eq!(filtrados[0].movimiento_id, "m-dia-1");
+        assert_eq!(filtrados[1].movimiento_id, "m-ultimo");
+    }
+
+    #[test]
+    fn rechaza_categorias_vacias_inexistentes_y_de_ingreso_y_convierte_a_error_dominio() {
+        let categorias = catalogo_categorias_prueba();
+
+        assert_eq!(
+            ids_categoria_con_subcategorias("   ", &categorias),
+            Err(ErrorGastoMensual::CategoriaVacia)
+        );
+        assert_eq!(
+            ids_categoria_con_subcategorias("no-existe", &categorias),
+            Err(ErrorGastoMensual::CategoriaInexistente)
+        );
+        assert_eq!(
+            ids_categoria_con_subcategorias("cat-ing", &categorias),
+            Err(ErrorGastoMensual::CategoriaDeIngreso)
+        );
+        assert_eq!(
+            ids_categoria_con_subcategorias("sub-ing", &categorias),
+            Err(ErrorGastoMensual::CategoriaDeIngreso)
+        );
+
+        let err_cat: ErrorDominio = ErrorGastoMensual::CategoriaDeIngreso.into();
+        assert_eq!(err_cat.campo, "categoria");
+
+        let err_mes: ErrorDominio = ErrorGastoMensual::MesInvalido.into();
+        assert_eq!(err_mes.campo, "mes");
+
+        let err_tasa: ErrorDominio = ErrorGastoMensual::TasaFaltante {
+            origen: "EUR".to_string(),
+            destino: "USD".to_string(),
+            fecha: "2026-03-10".to_string(),
+        }
+        .into();
+        assert_eq!(err_tasa.campo, "tasa");
+
+        let err_monto: ErrorDominio = ErrorGastoMensual::DesbordamientoDecimal.into();
+        assert_eq!(err_monto.campo, "monto");
     }
 }
