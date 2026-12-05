@@ -1,10 +1,11 @@
 //! Extractor, filtros y valoración mensual de gastos vigentes del libro por categoría.
 use crate::{
-    CategoriaJerarquica, DatosGastoDeGrupoAplicado, DatosMovimientoCorregido,
-    DatosMovimientoRegistrado, ErrorDominio, EventoLibro, MesPresupuesto, Moneda, Monto,
-    PresupuestoMensual, SubtotalMoneda, TasaCambio, TipoMovimiento, buscar_moneda_en,
-    convertir_monto_a_base, error_libro, formatear_aviso_tasa_faltante, id_categoria_historica,
-    ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
+    CategoriaJerarquica, DatosGastoDeGrupoAplicado, DatosGastoDeGrupoCuentaResuelta,
+    DatosMovimientoCorregido, DatosMovimientoRegistrado, ErrorDominio, EventoLibro,
+    MesPresupuesto, Moneda, Monto, PresupuestoMensual, SubtotalMoneda, TasaCambio,
+    TipoMovimiento, buscar_moneda_en, convertir_monto_a_base, error_libro,
+    formatear_aviso_tasa_faltante, id_categoria_historica, ordenar_eventos_determinista,
+    proyectar_libro, sumar_exacto,
 };
 use chrono::{Local, NaiveDate};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -523,10 +524,11 @@ pub fn evaluar_avance_presupuesto(
     })
 }
 
-/// Registro de un gasto vigente del libro con su fecha, categoría, moneda y monto actual.
+/// Registro de un gasto vigente del libro con cuenta, fecha, categoría, moneda y monto actual.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GastoVigenteLibro {
     pub movimiento_id: String,
+    pub cuenta_id: String,
     pub fecha: NaiveDate,
     pub categoria_id: String,
     pub moneda: String,
@@ -559,6 +561,8 @@ pub fn extraer_gastos_vigentes_del_libro(
     let mut eventos_vistos: HashSet<String> = HashSet::new();
     let mut eventos_servidor_vistos: HashSet<String> = HashSet::new();
     let mut gastos: Vec<GastoVigenteLibro> = Vec::new();
+    let mut indices_grupo_por_servidor: HashMap<String, usize> = HashMap::new();
+    let mut resoluciones: HashMap<String, String> = HashMap::new();
 
     for ev in ordenar_eventos_determinista(eventos) {
         if !eventos_vistos.insert(ev.id.clone()) {
@@ -579,6 +583,7 @@ pub fn extraer_gastos_vigentes_del_libro(
                     };
                     gastos.push(GastoVigenteLibro {
                         movimiento_id: d.movimiento_id,
+                        cuenta_id: d.cuenta_id,
                         fecha,
                         categoria_id,
                         moneda: d.monto.moneda().to_string(),
@@ -598,6 +603,7 @@ pub fn extraer_gastos_vigentes_del_libro(
                     let categoria_id = id_categoria_historica(&h.categoria, &TipoMovimiento::Gasto);
                     gastos.push(GastoVigenteLibro {
                         movimiento_id: h.movimiento_id,
+                        cuenta_id: h.cuenta_id,
                         fecha,
                         categoria_id,
                         moneda: cuenta.moneda.clone(),
@@ -640,8 +646,10 @@ pub fn extraer_gastos_vigentes_del_libro(
                     Some(id) => id,
                     None => id_categoria_historica("Otros gastos", &TipoMovimiento::Gasto),
                 };
+                indices_grupo_por_servidor.insert(d.evento_servidor_id, gastos.len());
                 gastos.push(GastoVigenteLibro {
                     movimiento_id: d.movimiento_id,
+                    cuenta_id: d.cuenta_id,
                     fecha,
                     categoria_id,
                     moneda: d.monto.moneda().to_string(),
@@ -649,7 +657,32 @@ pub fn extraer_gastos_vigentes_del_libro(
                     es_gasto_de_grupo: true,
                 });
             }
+            "GastoDeGrupoCuentaResuelta" => {
+                let r: DatosGastoDeGrupoCuentaResuelta =
+                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                // Los eventos vienen en orden determinista: la última resolución prevalece.
+                resoluciones.insert(r.evento_servidor_id, r.cuenta_id);
+            }
             _ => {}
+        }
+    }
+
+    // Aplica cada resolución solo si la cuenta destino existe y comparte moneda.
+    for (servidor_id, destino_id) in resoluciones {
+        let idx = match indices_grupo_por_servidor.get(&servidor_id) {
+            Some(i) => *i,
+            None => continue,
+        };
+        let gasto = &mut gastos[idx];
+        if gasto.cuenta_id == destino_id {
+            continue;
+        }
+        let destino_valido = match libro.cuentas.get(&destino_id) {
+            Some(cuenta) => gasto.moneda == cuenta.moneda,
+            None => false,
+        };
+        if destino_valido {
+            gasto.cuenta_id = destino_id;
         }
     }
 
@@ -792,6 +825,7 @@ mod tests {
             gastos[0],
             GastoVigenteLibro {
                 movimiento_id: "mov-1".to_string(),
+                cuenta_id: "cta-1".to_string(),
                 fecha: NaiveDate::from_ymd_opt(2026, 3, 10).unwrap(),
                 categoria_id: cat_comida,
                 moneda: "USD".to_string(),
@@ -803,6 +837,7 @@ mod tests {
             gastos[1],
             GastoVigenteLibro {
                 movimiento_id: "mov-2".to_string(),
+                cuenta_id: "cta-1".to_string(),
                 fecha: NaiveDate::from_ymd_opt(2026, 3, 11).unwrap(),
                 categoria_id: cat_transporte,
                 moneda: "USD".to_string(),
@@ -998,7 +1033,146 @@ mod tests {
         let gastos = extraer_gastos_vigentes_del_libro(&eventos).unwrap();
         assert_eq!(gastos.len(), 1);
         assert_eq!(gastos[0].movimiento_id, "mov-grp-1");
+        assert_eq!(gastos[0].cuenta_id, "cta-1");
         assert_eq!(gastos[0].monto_vigente, "25.00".parse::<Decimal>().unwrap());
+    }
+
+    fn evento_cuenta_moneda(
+        id: &str,
+        cuenta_id: &str,
+        nombre: &str,
+        moneda: &str,
+        seg: i64,
+    ) -> EventoLibro {
+        crear_evento(
+            id,
+            "CuentaCreada",
+            seg,
+            &DatosCuentaCreada {
+                cuenta_id: cuenta_id.to_string(),
+                nombre: nombre.to_string(),
+                tipo: TipoCuenta::Efectivo,
+                saldo_inicial: Monto::nuevo("1000.00".parse::<Decimal>().unwrap(), moneda).unwrap(),
+            },
+        )
+    }
+
+    #[test]
+    fn aplica_cuenta_efectiva_tras_resolucion_de_gasto_de_grupo() {
+        let datos = DatosGastoDeGrupoAplicado {
+            movimiento_id: "mov-grp-res".to_string(),
+            cuenta_id: "cta-1".to_string(),
+            evento_servidor_id: "srv-res".to_string(),
+            grupo_id: "grp-1".to_string(),
+            gasto_id: "g-1".to_string(),
+            concepto: "Cena · Tacos".to_string(),
+            fecha: "2026-03-21".to_string(),
+            monto: monto_usd("30.00"),
+            incluye_centimos_redondeo: false,
+            categoria_id: None,
+        };
+        let ev_grupo = crear_evento("ev-4", "GastoDeGrupoAplicado", 4, &datos);
+        let ev_res_1 = crear_evento(
+            "ev-5",
+            "GastoDeGrupoCuentaResuelta",
+            5,
+            &DatosGastoDeGrupoCuentaResuelta {
+                evento_servidor_id: "srv-res".to_string(),
+                cuenta_id: "cta-2".to_string(),
+            },
+        );
+        let ev_res_2 = crear_evento(
+            "ev-6",
+            "GastoDeGrupoCuentaResuelta",
+            6,
+            &DatosGastoDeGrupoCuentaResuelta {
+                evento_servidor_id: "srv-res".to_string(),
+                cuenta_id: "cta-3".to_string(),
+            },
+        );
+
+        let eventos = vec![
+            evento_cuenta("ev-1", "cta-1", "Efectivo", 1),
+            evento_cuenta("ev-2", "cta-2", "Banco", 2),
+            evento_cuenta("ev-3", "cta-3", "Ahorros", 3),
+            ev_grupo,
+            ev_res_1,
+            ev_res_2,
+        ];
+
+        let gastos = extraer_gastos_vigentes_del_libro(&eventos).unwrap();
+        assert_eq!(gastos.len(), 1);
+        assert_eq!(gastos[0].cuenta_id, "cta-3");
+    }
+
+    #[test]
+    fn ignora_resolucion_de_gasto_de_grupo_con_cuenta_inexistente_o_distinta_moneda() {
+        let ev_grupo_inex = crear_evento(
+            "ev-3",
+            "GastoDeGrupoAplicado",
+            3,
+            &DatosGastoDeGrupoAplicado {
+                movimiento_id: "mov-grp-inex".to_string(),
+                cuenta_id: "cta-usd".to_string(),
+                evento_servidor_id: "srv-inex".to_string(),
+                grupo_id: "grp-1".to_string(),
+                gasto_id: "g-1".to_string(),
+                concepto: "Viaje · Bus".to_string(),
+                fecha: "2026-03-22".to_string(),
+                monto: monto_usd("15.00"),
+                incluye_centimos_redondeo: false,
+                categoria_id: None,
+            },
+        );
+        let ev_grupo_moneda = crear_evento(
+            "ev-4",
+            "GastoDeGrupoAplicado",
+            4,
+            &DatosGastoDeGrupoAplicado {
+                movimiento_id: "mov-grp-moneda".to_string(),
+                cuenta_id: "cta-usd".to_string(),
+                evento_servidor_id: "srv-moneda".to_string(),
+                grupo_id: "grp-1".to_string(),
+                gasto_id: "g-2".to_string(),
+                concepto: "Viaje · Tren".to_string(),
+                fecha: "2026-03-23".to_string(),
+                monto: monto_usd("20.00"),
+                incluye_centimos_redondeo: false,
+                categoria_id: None,
+            },
+        );
+        let ev_res_inex = crear_evento(
+            "ev-5",
+            "GastoDeGrupoCuentaResuelta",
+            5,
+            &DatosGastoDeGrupoCuentaResuelta {
+                evento_servidor_id: "srv-inex".to_string(),
+                cuenta_id: "cta-no-existe".to_string(),
+            },
+        );
+        let ev_res_moneda = crear_evento(
+            "ev-6",
+            "GastoDeGrupoCuentaResuelta",
+            6,
+            &DatosGastoDeGrupoCuentaResuelta {
+                evento_servidor_id: "srv-moneda".to_string(),
+                cuenta_id: "cta-eur".to_string(),
+            },
+        );
+
+        let eventos = vec![
+            evento_cuenta_moneda("ev-1", "cta-usd", "Dólares", "USD", 1),
+            evento_cuenta_moneda("ev-2", "cta-eur", "Euros", "EUR", 2),
+            ev_grupo_inex,
+            ev_grupo_moneda,
+            ev_res_inex,
+            ev_res_moneda,
+        ];
+
+        let gastos = extraer_gastos_vigentes_del_libro(&eventos).unwrap();
+        assert_eq!(gastos.len(), 2);
+        assert_eq!(gastos[0].cuenta_id, "cta-usd");
+        assert_eq!(gastos[1].cuenta_id, "cta-usd");
     }
 
     #[test]
@@ -1077,6 +1251,7 @@ mod tests {
     ) -> GastoVigenteLibro {
         GastoVigenteLibro {
             movimiento_id: mov_id.to_string(),
+            cuenta_id: "cta-1".to_string(),
             fecha: NaiveDate::from_ymd_opt(fecha.0, fecha.1, fecha.2).unwrap(),
             categoria_id: categoria_id.to_string(),
             moneda: "USD".to_string(),
@@ -1259,6 +1434,7 @@ mod tests {
     ) -> GastoVigenteLibro {
         GastoVigenteLibro {
             movimiento_id: mov_id.to_string(),
+            cuenta_id: "cta-1".to_string(),
             fecha: NaiveDate::from_ymd_opt(fecha.0, fecha.1, fecha.2).unwrap(),
             categoria_id: categoria_id.to_string(),
             moneda: moneda.to_string(),

@@ -21,6 +21,9 @@ pub use gasto_mensual::*;
 mod avisos_presupuesto;
 pub use avisos_presupuesto::*;
 
+mod informe_gastos;
+pub use informe_gastos::*;
+
 mod proyeccion;
 pub use proyeccion::*;
 pub(crate) use proyeccion::{
