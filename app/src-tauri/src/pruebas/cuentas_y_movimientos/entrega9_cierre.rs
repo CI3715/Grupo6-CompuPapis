@@ -2,9 +2,10 @@
 
 use crate::GeneradorUuid;
 use crate::domain::{
-    ErrorDominio, EstadoPresupuesto, Monto, RegistrarMovimiento, Reloj,
+    ErrorDominio, EstadoPresupuesto, Monto, RegistrarMovimiento, Reloj, RepositorioEventos,
     ResultadoAvancePresupuesto, TipoAvisoPresupuesto, TipoMovimiento,
-    ejecutar_crear_cuenta_con_puertos, id_categoria_historica,
+    ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_cuenta_con_puertos,
+    id_categoria_historica,
 };
 use crate::sqlite_repo::RepositorioSqlite;
 use crate::{
@@ -414,9 +415,14 @@ fn comandos_tauri_entrega9_flujo_basico_y_errores_claros() {
     let _ = std::fs::remove_dir_all(&dir_temp);
 }
 
+/// Construye un monto exacto en la moneda indicada a partir de texto.
+fn monto_en(valor: &str, moneda: &str) -> Monto {
+    Monto::nuevo(valor.parse::<Decimal>().unwrap(), moneda).unwrap()
+}
+
 /// Construye un monto en bolívares a partir de una cadena decimal.
 fn monto_ves(valor: &str) -> Monto {
-    Monto::nuevo(valor.parse::<Decimal>().unwrap(), "VES").unwrap()
+    monto_en(valor, "VES")
 }
 
 /// Registra un gasto en SQLite y devuelve detalle junto con avisos de presupuesto.
@@ -446,10 +452,11 @@ fn registrar_gasto_en_sqlite(
     .unwrap()
 }
 
-/// Verifica el avance presupuestario calculado en noviembre de 2026 para la categoría única.
-fn verificar_avance_ves(
+/// Verifica el avance presupuestario calculado en noviembre de 2026 para la moneda indicada.
+fn verificar_avance_mes(
     repo: &RepositorioSqlite,
     reloj: &impl Reloj,
+    moneda: &str,
     gastado_esperado: &str,
     porcentaje_esperado: u32,
     estado_esperado: EstadoPresupuesto,
@@ -465,15 +472,38 @@ fn verificar_avance_ves(
             estado,
             monto_excedido,
         } => {
-            assert_eq!(gastado_en_base, &monto_ves(gastado_esperado));
+            assert_eq!(gastado_en_base, &monto_en(gastado_esperado, moneda));
             assert_eq!(*porcentaje_mostrado, porcentaje_esperado);
             assert_eq!(*estado, estado_esperado);
-            assert_eq!(*monto_excedido, excedido_esperado.map(monto_ves));
+            assert_eq!(
+                *monto_excedido,
+                excedido_esperado.map(|valor| monto_en(valor, moneda))
+            );
         }
         ResultadoAvancePresupuesto::PendientePorTasasFaltantes { .. } => {
             panic!("El avance del presupuesto no debería quedar pendiente por tasas faltantes");
         }
     }
+}
+
+/// Verifica el avance presupuestario calculado en noviembre de 2026 en bolívares.
+fn verificar_avance_ves(
+    repo: &RepositorioSqlite,
+    reloj: &impl Reloj,
+    gastado_esperado: &str,
+    porcentaje_esperado: u32,
+    estado_esperado: EstadoPresupuesto,
+    excedido_esperado: Option<&str>,
+) {
+    verificar_avance_mes(
+        repo,
+        reloj,
+        "VES",
+        gastado_esperado,
+        porcentaje_esperado,
+        estado_esperado,
+        excedido_esperado,
+    );
 }
 
 #[test]
@@ -722,5 +752,398 @@ fn sqlite_ejemplo_completo_enunciado_entrega9() {
     assert_eq!(total_sub(&sub_delivery.id), Some(monto_ves("5000.00")));
 
     drop(reabierto);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+/// Verifica bordes decimales exactos y emisión única de avisos por cada cruce.
+fn sqlite_limites_exactos_y_avisos_una_vez_por_cruce() {
+    let dir = std::env::temp_dir().join(format!("cc-entrega9-limites-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let reloj = RelojEditablePrueba::nuevo("2026-11-15T12:00:00Z");
+
+    // Escenario A: presupuesto de 1000.00 USD con umbral del 80%.
+    let mut repo_a = RepositorioSqlite::inicializar(dir.join("escenario_a.sqlite")).unwrap();
+    let cta_usd = ejecutar_crear_cuenta_con_puertos(
+        &mut repo_a,
+        "Dólares",
+        "efectivo",
+        "USD",
+        "5000.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cat_a = crear_categoria_jerarquica_app(
+        &mut repo_a,
+        "Compras hogar",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    definir_presupuesto_app(
+        &mut repo_a,
+        &cat_a.id,
+        "1000.00",
+        "USD",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Con 799.60 USD redondea 80% al mostrar, pero sigue en orden y sin aviso.
+    let res_a1 = registrar_gasto_en_sqlite(
+        &mut repo_a,
+        cta_usd.id(),
+        "799.60",
+        "2026-11-05",
+        &cat_a.id,
+        None,
+        &reloj,
+    );
+    assert!(res_a1.avisos_presupuesto.is_empty());
+    verificar_avance_mes(
+        &repo_a,
+        &reloj,
+        "USD",
+        "799.60",
+        80,
+        EstadoPresupuesto::EnOrden,
+        None,
+    );
+
+    // Al completar 800.00 USD exactos cruza el umbral y emite un único aviso.
+    let res_a2 = registrar_gasto_en_sqlite(
+        &mut repo_a,
+        cta_usd.id(),
+        "0.40",
+        "2026-11-06",
+        &cat_a.id,
+        None,
+        &reloj,
+    );
+    assert_eq!(res_a2.avisos_presupuesto.len(), 1);
+    assert_eq!(
+        res_a2.avisos_presupuesto[0].tipo,
+        TipoAvisoPresupuesto::CercaDelLimite
+    );
+    assert_eq!(res_a2.avisos_presupuesto[0].porcentaje_mostrado, 80);
+    assert_eq!(res_a2.avisos_presupuesto[0].monto_excedido, None);
+    verificar_avance_mes(
+        &repo_a,
+        &reloj,
+        "USD",
+        "800.00",
+        80,
+        EstadoPresupuesto::CercaDelLimite,
+        None,
+    );
+
+    // Un gasto más dentro del mismo estado no repite el aviso.
+    let res_a3 = registrar_gasto_en_sqlite(
+        &mut repo_a,
+        cta_usd.id(),
+        "10.00",
+        "2026-11-07",
+        &cat_a.id,
+        None,
+        &reloj,
+    );
+    assert!(res_a3.avisos_presupuesto.is_empty());
+    verificar_avance_mes(
+        &repo_a,
+        &reloj,
+        "USD",
+        "810.00",
+        81,
+        EstadoPresupuesto::CercaDelLimite,
+        None,
+    );
+
+    // Escenario B: presupuesto de 60000.00 VES con umbral del 80%.
+    let mut repo_b = RepositorioSqlite::inicializar(dir.join("escenario_b.sqlite")).unwrap();
+    ejecutar_cambiar_moneda_base(&mut repo_b, "VES", "disp-a", &reloj, &GeneradorUuid).unwrap();
+    let cta_ves = ejecutar_crear_cuenta_con_puertos(
+        &mut repo_b,
+        "Bolívares",
+        "efectivo",
+        "VES",
+        "100000.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cat_b = crear_categoria_jerarquica_app(
+        &mut repo_b,
+        "Mercado mensual",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    definir_presupuesto_app(
+        &mut repo_b,
+        &cat_b.id,
+        "60000.00",
+        "VES",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Gastar exactamente el límite marca 100% sin excederlo.
+    let res_b1 = registrar_gasto_en_sqlite(
+        &mut repo_b,
+        cta_ves.id(),
+        "60000.00",
+        "2026-11-05",
+        &cat_b.id,
+        None,
+        &reloj,
+    );
+    assert_eq!(res_b1.avisos_presupuesto.len(), 1);
+    assert_eq!(
+        res_b1.avisos_presupuesto[0].tipo,
+        TipoAvisoPresupuesto::CercaDelLimite
+    );
+    assert_eq!(res_b1.avisos_presupuesto[0].porcentaje_mostrado, 100);
+    assert_eq!(res_b1.avisos_presupuesto[0].monto_excedido, None);
+    verificar_avance_ves(
+        &repo_b,
+        &reloj,
+        "60000.00",
+        100,
+        EstadoPresupuesto::CercaDelLimite,
+        None,
+    );
+
+    // Superar el límite por 0.01 VES dispara el aviso de exceso.
+    let res_b2 = registrar_gasto_en_sqlite(
+        &mut repo_b,
+        cta_ves.id(),
+        "0.01",
+        "2026-11-06",
+        &cat_b.id,
+        None,
+        &reloj,
+    );
+    assert_eq!(res_b2.avisos_presupuesto.len(), 1);
+    assert_eq!(
+        res_b2.avisos_presupuesto[0].tipo,
+        TipoAvisoPresupuesto::Excedido
+    );
+    assert_eq!(res_b2.avisos_presupuesto[0].porcentaje_mostrado, 100);
+    assert_eq!(
+        res_b2.avisos_presupuesto[0].monto_excedido,
+        Some(monto_ves("0.01"))
+    );
+    verificar_avance_ves(
+        &repo_b,
+        &reloj,
+        "60000.01",
+        100,
+        EstadoPresupuesto::Excedido,
+        Some("0.01"),
+    );
+
+    // Otro gasto cuando ya está excedido no emite otro aviso.
+    let res_b3 = registrar_gasto_en_sqlite(
+        &mut repo_b,
+        cta_ves.id(),
+        "1.00",
+        "2026-11-07",
+        &cat_b.id,
+        None,
+        &reloj,
+    );
+    assert!(res_b3.avisos_presupuesto.is_empty());
+    verificar_avance_ves(
+        &repo_b,
+        &reloj,
+        "60001.01",
+        100,
+        EstadoPresupuesto::Excedido,
+        Some("1.01"),
+    );
+
+    drop(repo_a);
+    drop(repo_b);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+/// Verifica que los ajustes actualicen avance e informe conservando intactos los eventos previos.
+fn sqlite_ajustes_actualizan_avance_e_informe_sin_reescribir_eventos() {
+    let dir = std::env::temp_dir().join(format!("cc-entrega9-ajustes-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut repo = RepositorioSqlite::inicializar(dir.join("ajustes.sqlite")).unwrap();
+    let reloj = RelojEditablePrueba::nuevo("2026-11-15T12:00:00Z");
+
+    let cta_usd = ejecutar_crear_cuenta_con_puertos(
+        &mut repo,
+        "Dólares",
+        "efectivo",
+        "USD",
+        "1000.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let cat = crear_categoria_jerarquica_app(
+        &mut repo,
+        "Servicios hogar",
+        "gasto",
+        None,
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    definir_presupuesto_app(
+        &mut repo,
+        &cat.id,
+        "100.00",
+        "USD",
+        Some(80),
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let res_inicial = registrar_gasto_en_sqlite(
+        &mut repo,
+        cta_usd.id(),
+        "50.00",
+        "2026-11-05",
+        &cat.id,
+        None,
+        &reloj,
+    );
+    let mov_id = res_inicial.detalle.movimientos[0].id.clone();
+    verificar_avance_mes(&repo, &reloj, "USD", "50.00", 50, EstadoPresupuesto::EnOrden, None);
+
+    let eventos_antes = repo.obtener_eventos().unwrap();
+
+    // Corrige el gasto a 85.00 USD agregando solo un evento nuevo.
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo,
+        cta_usd.id(),
+        &mov_id,
+        "85.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let eventos_tras_subir = repo.obtener_eventos().unwrap();
+    assert_eq!(eventos_tras_subir.len(), eventos_antes.len() + 1);
+    assert!(eventos_tras_subir.starts_with(&eventos_antes));
+
+    verificar_avance_mes(
+        &repo,
+        &reloj,
+        "USD",
+        "85.00",
+        85,
+        EstadoPresupuesto::CercaDelLimite,
+        None,
+    );
+    let informe_subido = consultar_informe_gastos_app(
+        &repo,
+        Some("2026-11-01"),
+        Some("2026-11-30"),
+        None,
+        &reloj,
+    )
+    .unwrap();
+    assert_eq!(
+        informe_subido.total_general_en_base,
+        Some(monto_en("85.00", "USD"))
+    );
+    assert_eq!(informe_subido.cantidad_gastos, 1);
+    assert_eq!(informe_subido.categorias.len(), 1);
+    assert_eq!(
+        informe_subido.categorias[0].total_en_base,
+        Some(monto_en("85.00", "USD"))
+    );
+    assert_eq!(
+        informe_subido.categorias[0]
+            .presupuesto
+            .as_ref()
+            .unwrap()
+            .resultado,
+        ResultadoAvancePresupuesto::Calculado {
+            gastado_en_base: monto_en("85.00", "USD"),
+            porcentaje_mostrado: 85,
+            estado: EstadoPresupuesto::CercaDelLimite,
+            monto_excedido: None,
+        }
+    );
+
+    // Anula el gasto corrigiendo a 0.00 USD sin reescribir eventos anteriores.
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo,
+        cta_usd.id(),
+        &mov_id,
+        "0.00",
+        "disp-a",
+        &reloj,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let eventos_tras_anular = repo.obtener_eventos().unwrap();
+    assert_eq!(eventos_tras_anular.len(), eventos_tras_subir.len() + 1);
+    assert!(eventos_tras_anular.starts_with(&eventos_tras_subir));
+    assert!(eventos_tras_anular.starts_with(&eventos_antes));
+
+    verificar_avance_mes(&repo, &reloj, "USD", "0.00", 0, EstadoPresupuesto::EnOrden, None);
+    let informe_anulado = consultar_informe_gastos_app(
+        &repo,
+        Some("2026-11-01"),
+        Some("2026-11-30"),
+        None,
+        &reloj,
+    )
+    .unwrap();
+    assert_eq!(
+        informe_anulado.total_general_en_base,
+        Some(monto_en("0.00", "USD"))
+    );
+    assert_eq!(informe_anulado.cantidad_gastos, 0);
+    assert_eq!(informe_anulado.categorias.len(), 1);
+    assert_eq!(
+        informe_anulado.categorias[0].total_en_base,
+        Some(monto_en("0.00", "USD"))
+    );
+    assert_eq!(
+        informe_anulado.categorias[0]
+            .presupuesto
+            .as_ref()
+            .unwrap()
+            .resultado,
+        ResultadoAvancePresupuesto::Calculado {
+            gastado_en_base: monto_en("0.00", "USD"),
+            porcentaje_mostrado: 0,
+            estado: EstadoPresupuesto::EnOrden,
+            monto_excedido: None,
+        }
+    );
+
+    drop(repo);
     let _ = std::fs::remove_dir_all(&dir);
 }
