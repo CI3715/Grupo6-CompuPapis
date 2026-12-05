@@ -20,6 +20,10 @@ mod memoria_pruebas;
 mod pruebas_respaldo_y_sincronizacion;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/categorias_jerarquicas.rs"]
+mod pruebas_categorias_jerarquicas;
+
+#[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
@@ -435,6 +439,95 @@ fn crear_categoria(
 }
 
 #[tauri::command]
+fn listar_categorias_jerarquicas(
+    state: State<'_, AppState>,
+) -> Result<Vec<domain::CategoriaJerarquica>, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    domain::listar_categorias_jerarquicas(&*repo)
+}
+
+#[tauri::command]
+fn crear_categoria_jerarquica(
+    state: State<'_, AppState>,
+    nombre: String,
+    tipo: String,
+    padre_id: Option<String>,
+) -> Result<domain::CategoriaJerarquica, ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    domain::crear_categoria_jerarquica(
+        &mut *repo,
+        &nombre,
+        &tipo,
+        padre_id.as_deref(),
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+#[tauri::command]
+fn renombrar_categoria_jerarquica(
+    state: State<'_, AppState>,
+    categoria_id: String,
+    nombre: String,
+) -> Result<(), ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    domain::renombrar_categoria_jerarquica(
+        &mut *repo,
+        &categoria_id,
+        &nombre,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+#[tauri::command]
+fn archivar_categoria_jerarquica(
+    state: State<'_, AppState>,
+    categoria_id: String,
+) -> Result<(), ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    domain::archivar_categoria_jerarquica(
+        &mut *repo,
+        &categoria_id,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+#[tauri::command]
+fn eliminar_categoria_jerarquica(
+    state: State<'_, AppState>,
+    categoria_id: String,
+) -> Result<(), ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    domain::eliminar_categoria_jerarquica(
+        &mut *repo,
+        &categoria_id,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+#[tauri::command]
 fn registrar_movimiento(
     state: State<'_, AppState>,
     cuenta_id: String,
@@ -780,6 +873,11 @@ pub fn run() {
             obtener_detalle_cuenta,
             listar_categorias,
             crear_categoria,
+            listar_categorias_jerarquicas,
+            crear_categoria_jerarquica,
+            renombrar_categoria_jerarquica,
+            archivar_categoria_jerarquica,
+            eliminar_categoria_jerarquica,
             registrar_movimiento,
             corregir_movimiento,
             sincronizacion::sincronizar,

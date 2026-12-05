@@ -6,6 +6,9 @@ use std::collections::{BTreeMap, HashSet};
 mod valores;
 pub use valores::*;
 
+mod categorias;
+pub use categorias::*;
+
 mod eventos;
 pub use eventos::*;
 
@@ -247,13 +250,14 @@ pub fn ejecutar_crear_categoria_con_puertos<R: RepositorioEventos>(
     let eventos = repo
         .obtener_eventos()
         .map_err(|_| ErrorDominio::nuevo("general", "No se pudo leer el almacenamiento local."))?;
-    let proyeccion = proyectar_libro(&eventos)?;
+    proyectar_libro(&eventos)?;
 
-    if proyeccion
-        .categorias
-        .iter()
-        .any(|c| c.tipo == tipo && c.nombre.to_lowercase() == nombre_limpio.to_lowercase())
-    {
+    if proyectar_categorias(&eventos)?.iter().any(|c| {
+        !c.eliminada
+            && c.padre_id.is_none()
+            && c.tipo == tipo
+            && normalizar_nombre_categoria(&c.nombre) == normalizar_nombre_categoria(nombre_limpio)
+    }) {
         return Err(ErrorDominio::nuevo(
             "categoria",
             "Ya existe una categoría con ese nombre para este tipo de movimiento.",
@@ -349,12 +353,22 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
         ));
     }
     // Buscamos la categoria que tenga el mismo nombre y tipo.
-    let cat_encontrada = proyeccion
-        .categorias
+    let arbol = proyectar_categorias(&eventos)?;
+    let seleccion = arbol
         .iter()
-        .find(|c| c.nombre.to_lowercase() == cat_limpia.to_lowercase() && c.tipo == tipo);
+        .find(|c| !c.archivada && !c.eliminada && c.tipo == tipo && c.id == cat_limpia)
+        .or_else(|| {
+            arbol.iter().find(|c| {
+                !c.archivada
+                    && !c.eliminada
+                    && c.tipo == tipo
+                    && c.padre_id.is_none()
+                    && c.nombre.to_lowercase() == cat_limpia.to_lowercase()
+            })
+        });
+    let cat_encontrada = seleccion.map(categoria_plana);
 
-    let cat_nombre_oficial = match cat_encontrada {
+    let cat_nombre_oficial = match &cat_encontrada {
         Some(c) => c.nombre.clone(),
         None => {
             if proyeccion
@@ -395,6 +409,7 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
         monto,
         fecha: fecha_limpia,
         categoria: cat_nombre_oficial,
+        categoria_id: seleccion.map(|c| c.id.clone()),
         nota: nota_limpia,
     };
 

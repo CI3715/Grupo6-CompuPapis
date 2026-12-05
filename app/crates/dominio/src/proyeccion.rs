@@ -18,6 +18,7 @@ pub struct MovimientoVista {
     pub fecha: String,
     pub tipo: String, // "ingreso" | "gasto" | "ajuste"
     pub categoria: String,
+    pub categoria_id: Option<String>,
     pub nota: Option<String>,
     pub monto: String, // Con signo de efecto en cuenta, ej: "800.00", "-500.00", "450.00"
     pub monto_vigente: String, // Para mostrar al corregir
@@ -156,6 +157,11 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
     match tipo {
         "CuentaCreada" => serde_json::from_str::<DatosCuentaCreada>(datos).is_ok(),
         "CategoriaCreada" => serde_json::from_str::<DatosCategoriaCreada>(datos).is_ok(),
+        "CategoriaJerarquicaCreada" => serde_json::from_str::<CategoriaCreadaV2>(datos).is_ok(),
+        "CategoriaRenombrada" => serde_json::from_str::<CategoriaRenombrada>(datos).is_ok(),
+        "CategoriaArchivada" | "CategoriaEliminada" => {
+            serde_json::from_str::<CategoriaModificada>(datos).is_ok()
+        }
         "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
         "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
         "GastoDeGrupoAplicado" => serde_json::from_str::<DatosGastoDeGrupoAplicado>(datos).is_ok(),
@@ -173,6 +179,8 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
 }
 
 pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDominio> {
+    let arbol_categorias = proyectar_categorias(eventos)?;
+    let mut categorias_movimiento: HashMap<String, String> = HashMap::new();
     let mut eventos_aplicados = HashMap::new();
     let mut cuentas_orden = Vec::new();
     let mut cuentas: HashMap<String, EstadoCuentaInterno> = HashMap::new();
@@ -345,6 +353,10 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     });
                 }
             }
+            "CategoriaJerarquicaCreada"
+            | "CategoriaRenombrada"
+            | "CategoriaArchivada"
+            | "CategoriaEliminada" => {}
             "MovimientoRegistrado" => {
                 let almacenado: MovimientoAlmacenado =
                     serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
@@ -369,11 +381,17 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                             .map_err(|_| error_libro())?,
                             fecha: fecha_registro,
                             categoria: d.categoria,
+                            categoria_id: None,
                             nota: d.nota,
                         }
                     }
                 };
 
+                let categoria_id = d
+                    .categoria_id
+                    .clone()
+                    .unwrap_or_else(|| crate::categorias::id_historico(&d.categoria, &d.tipo));
+                categorias_movimiento.insert(d.movimiento_id.clone(), categoria_id);
                 let cta = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
                 // Valida el monto y formatea con los decimales propios de la moneda
                 let moneda = buscar_moneda_en(&cta.moneda, &monedas).map_err(|_| error_libro())?;
@@ -413,6 +431,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     fecha: d.fecha,
                     tipo: tipo.into(),
                     categoria: d.categoria,
+                    categoria_id: None,
                     nota: d.nota,
                     monto: format!("{:.*}", dec, firmado),
                     monto_vigente: format!("{:.*}", dec, cant),
@@ -504,6 +523,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     fecha: d.fecha,
                     tipo: "ajuste".into(),
                     categoria,
+                    categoria_id: None,
                     nota: Some(d.nota),
                     monto: format!("{:.*}", dec, d.diferencia),
                     monto_vigente: format!("{:.*}", dec, nuevo),
@@ -567,6 +587,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     fecha: d.fecha,
                     tipo: "gasto".into(),
                     categoria: d.concepto.clone(),
+                    categoria_id: None,
                     nota: Some(d.concepto),
                     monto: format!("{:.*}", dec, -cant),
                     monto_vigente: format!("{:.*}", dec, cant),
@@ -628,6 +649,25 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         destino.movimientos.push(vista);
         destino.saldo_actual()?;
     }
+    for cuenta in cuentas.values_mut() {
+        for movimiento in &mut cuenta.movimientos {
+            let origen = movimiento
+                .referencia_id
+                .as_deref()
+                .unwrap_or(&movimiento.id);
+            if let Some(id) = categorias_movimiento.get(origen)
+                && let Some(categoria) = arbol_categorias.iter().find(|c| &c.id == id)
+            {
+                movimiento.categoria = categoria.nombre.clone();
+                movimiento.categoria_id = Some(categoria.id.clone());
+            }
+        }
+    }
+    categorias = arbol_categorias
+        .iter()
+        .filter(|c| !c.archivada && !c.eliminada && c.padre_id.is_none())
+        .map(categoria_plana)
+        .collect();
     Ok(ProyeccionLibro {
         cuentas_orden,
         cuentas,
