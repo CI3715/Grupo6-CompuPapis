@@ -1134,22 +1134,53 @@ impl RepositorioEventos for RepositorioSqlite {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
-        let eventos = leer_eventos(&tx)?;
-        if eventos.iter().any(|e| e.id == evento.id) {
-            return Err("El identificador ya pertenece a otro evento.".into());
+
+        let mut eventos = leer_eventos(&tx)?;
+
+        for e in &eventos {
+            if e.id == evento.id {
+                return Err("El identificador ya pertenece a otro evento.".into());
+            }
         }
+
         let momento = crate::domain::momento_causal(evento.momento_registro, &eventos)?;
-        tx.execute("INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![evento.id, evento.tipo, momento.to_rfc3339(), evento.dispositivo_origen, evento.datos_json]).map_err(|e| e.to_string())?;
+        let mut nuevo = evento.clone();
+        nuevo.momento_registro = momento;
+        eventos.push(nuevo);
+
+        // Revisamos el libro antes de guardar
+        if let Err(e) = crate::domain::validar_proyeccion_eventos(&eventos) {
+            return Err(e.mensaje);
+        }
+
+        tx.execute(
+            "INSERT INTO eventos_libro
+            (id, tipo, momento_registro, dispositivo_origen, datos_json)
+            VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                evento.id,
+                evento.tipo,
+                momento.to_rfc3339(),
+                evento.dispositivo_origen,
+                evento.datos_json
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
         tx.commit().map_err(|e| e.to_string())
     }
 
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
-        let conn = self.abrir()?;
-        // INV-04 e INV-13: La tabla de eventos solo admite inserciones idempotentes
-        let insertados = conn.execute(
-            "INSERT OR IGNORE INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+        let mut conn = self.abrir()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+
+        let insertados = tx.execute(
+            "INSERT INTO eventos_libro
+            (id, tipo, momento_registro, dispositivo_origen, datos_json)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(id) DO NOTHING",
             params![
                 evento.id,
                 evento.tipo,
@@ -1159,16 +1190,41 @@ impl RepositorioEventos for RepositorioSqlite {
             ],
         )
         .map_err(|e| e.to_string())?;
+
+        // Si ya existe, solo buscamos ese evento
         if insertados == 0 {
-            let existente = self
-                .obtener_eventos()?
-                .into_iter()
-                .find(|e| e.id == evento.id);
-            if existente.as_ref() != Some(evento) {
+            let (tipo, momento, dispositivo, datos): (String, String, String, String) = tx
+                .query_row(
+                    "SELECT tipo, momento_registro, dispositivo_origen, datos_json
+                    FROM eventos_libro WHERE id = ?1",
+                    params![evento.id],
+                    |fila| {
+                        Ok((
+                            fila.get(0)?,
+                            fila.get(1)?,
+                            fila.get(2)?,
+                            fila.get(3)?,
+                        ))
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+
+            let existente = EventoLibro {
+                id: evento.id.clone(),
+                tipo,
+                momento_registro: DateTime::parse_from_rfc3339(&momento)
+                    .map_err(|e| e.to_string())?
+                    .with_timezone(&Utc),
+                dispositivo_origen: dispositivo,
+                datos_json: datos,
+            };
+
+            if &existente != evento {
                 return Err("El identificador ya pertenece a otro evento.".into());
             }
         }
-        Ok(())
+
+        tx.commit().map_err(|e| e.to_string())
     }
 
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String> {
@@ -1292,6 +1348,57 @@ mod pruebas {
 
         // Borramos la BD de prueba
         drop(conn);
+        drop(repo);
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    #[test]
+    fn persistencia_eventos_entrega9() {
+        let ruta = std::env::temp_dir()
+            .join(format!("prueba_e9_{}.db", uuid::Uuid::new_v4()));
+
+        let mut repo = RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+
+        let categoria = EventoLibro {
+            id: "evento-1".into(),
+            tipo: "CategoriaJerarquicaCreada".into(),
+            momento_registro: Utc::now(),
+            dispositivo_origen: "prueba".into(),
+            datos_json: serde_json::json!({
+                "categoria_id": "cat-1",
+                "nombre": "Compras",
+                "tipo": "gasto",
+                "padre_id": null
+            }).to_string(),
+        };
+
+        repo.guardar_evento_local(&categoria).unwrap();
+        repo.guardar_evento(&categoria).unwrap();
+
+        // Probamos un id de categoria repetido 
+        let mut repetido = categoria.clone();
+        repetido.id = "evento-2".into();
+
+        assert!(repo.guardar_evento_local(&repetido).is_err());
+
+        // Intentamos cambiar el evento
+        let mut cambiado = categoria.clone();
+        cambiado.datos_json = "{}".into();
+
+        assert!(repo.guardar_evento(&cambiado).is_err());
+
+        assert_eq!(
+            repo.obtener_eventos().unwrap(),
+            vec![categoria.clone()]
+        );
+
+        drop(repo);
+
+        // Vemos si se conservaron los datos
+        let repo = RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+
+        assert_eq!(repo.obtener_eventos().unwrap(), vec![categoria]);
+
         drop(repo);
         std::fs::remove_file(ruta).unwrap();
     }
