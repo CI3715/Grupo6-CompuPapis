@@ -351,3 +351,30 @@ fn sincronizacion_de_categorias_preserva_ids_y_nombres_en_dos_libros() {
     assert_eq!((informe.enviados, informe.recibidos), (0, 0));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn categoria_no_se_guarda_si_el_libro_tiene_eventos_incompatibles() {
+    let mut repo = RepositorioEnMemoria::default();
+    repo.guardar_evento(&EventoLibro {
+        id: "incompatible".into(),
+        tipo: "TipoDesconocido".into(),
+        momento_registro: chrono::Utc::now(),
+        dispositivo_origen: "d".into(),
+        datos_json: "{}".into(),
+    })
+    .unwrap();
+    let antes = repo.obtener_eventos().unwrap();
+    assert!(
+        crear_categoria_jerarquica(
+            &mut repo,
+            "Nueva",
+            "gasto",
+            None,
+            "d",
+            &RelojSistema,
+            &GeneradorUuid
+        )
+        .is_err()
+    );
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}

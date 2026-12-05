@@ -213,13 +213,20 @@ fn guardar<R: RepositorioEventos>(
     reloj: &impl Reloj,
     ids: &impl GeneradorId,
 ) -> Result<(), ErrorDominio> {
+    let mut eventos = repo
+        .obtener_eventos()
+        .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo consultar el libro."))?;
+    let momento = crate::momento_causal(reloj.ahora(), &eventos)
+        .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo ordenar el evento."))?;
     let evento = EventoLibro {
         id: ids.nuevo_id(),
         tipo: tipo.into(),
-        momento_registro: reloj.ahora(),
+        momento_registro: momento,
         dispositivo_origen: dispositivo.into(),
         datos_json: serde_json::to_string(&datos).map_err(|_| invalido())?,
     };
+    eventos.push(evento.clone());
+    crate::validar_proyeccion_eventos(&eventos)?;
     repo.guardar_evento_local(&evento)
         .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo guardar la categoría."))
 }
@@ -409,8 +416,8 @@ pub fn eliminar_categoria_jerarquica<R: RepositorioEventos>(
                     datos.get("categoria").and_then(|v| v.as_str()),
                     datos.get("tipo").or_else(|| datos.get("tipo_movimiento")),
                 ) {
-                    serde_json::from_value::<TipoMovimiento>(tipo.clone())
-                        .ok()
+                    tipo.as_str()
+                        .and_then(|valor| TipoMovimiento::desde_str(valor).ok())
                         .is_some_and(|t| afectados.iter().any(|c| c.id == id_historico(nombre, &t)))
                 } else {
                     false
