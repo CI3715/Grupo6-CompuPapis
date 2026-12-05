@@ -207,6 +207,53 @@ Registra la decisión del usuario sobre a qué cuenta se aplica un gasto de grup
 - Efecto: después de recorrer todos los eventos, el gasto con ese `evento_servidor_id` se mueve a `cuenta_id` (se resta de la cuenta donde estaba y se suma en la nueva). Si hay varias resoluciones del mismo gasto, vale la última en el orden determinista.
 - Se ignora, sin invalidar el libro, si el gasto no existe, si la cuenta no existe, si la moneda de la cuenta es distinta o si el gasto ya está en esa cuenta.
 
+### 3.11. `PresupuestoDefinido`
+Define el límite mensual inicial de gasto para una categoría a partir de `mes_vigencia`.
+
+```json
+{
+  "categoria_id": "uuid-categoria",
+  "monto": { "cantidad": "250.00", "moneda": "USD" },
+  "umbral_aviso": 80,
+  "mes_vigencia": "2026-10"
+}
+```
+- `categoria_id`: identificador de una categoría de gasto (o subcategoría cuyo padre sea de gasto).
+- `monto`: objeto con `cantidad` (cadena decimal exacta `> 0` y decimales permitidos para la moneda) y `moneda` (código igual a la moneda base vigente en ese punto del libro).
+- `umbral_aviso`: entero en el rango `1..=99` (valor por defecto: `80`).
+- `mes_vigencia`: mes calendario en formato `"YYYY-MM"`.
+- Proyección mensual: aplica desde `mes_vigencia` y se repite automáticamente en los meses posteriores mientras no exista un cambio o retiro posterior; si hay varios eventos para la misma categoría y mes, gana el último en orden determinista.
+- Efecto sobre saldos: no modifica el saldo de ninguna cuenta.
+
+### 3.12. `PresupuestoCambiado`
+Actualiza el monto o el umbral de aviso de un presupuesto a partir de `mes_vigencia`, conservando intacto el límite de meses anteriores.
+
+```json
+{
+  "categoria_id": "uuid-categoria",
+  "monto": { "cantidad": "320.00", "moneda": "USD" },
+  "umbral_aviso": 85,
+  "mes_vigencia": "2026-11"
+}
+```
+- Sus campos siguen las mismas reglas de validación que `PresupuestoDefinido`.
+- Proyección mensual: conserva el presupuesto vigente en meses anteriores a `mes_vigencia` y aplica el nuevo monto y umbral desde `mes_vigencia` en adelante.
+- Efecto sobre saldos: no modifica el saldo de ninguna cuenta.
+
+### 3.13. `PresupuestoQuitado`
+Retira la vigencia de un presupuesto a partir de `mes_vigencia` sin borrar su historial anterior.
+
+```json
+{
+  "categoria_id": "uuid-categoria",
+  "mes_vigencia": "2026-12"
+}
+```
+- `categoria_id`: identificador de la categoría cuyo presupuesto se retira.
+- `mes_vigencia`: mes calendario en formato `"YYYY-MM"` desde el cual deja de estar activo.
+- Proyección mensual: en cualquier mes `M >= mes_vigencia` la categoría queda sin presupuesto vigente (salvo un evento posterior que vuelva a definirlo), mientras los meses anteriores a `mes_vigencia` conservan su historial.
+- Efecto sobre saldos: no modifica el saldo de ninguna cuenta.
+
 ---
 
 ## 4. Formato Cifrado (`.ccbackup` y lotes `.ccsync`)
@@ -277,6 +324,7 @@ Los archivos creados antes del formato binario son un documento JSON. La aplicac
    - `MovimientoCorregido` → `+diferencia`
    - `GastoDeGrupoAplicado` → `-monto`, pero **solo el primero** de cada `evento_servidor_id` en el orden anterior; los siguientes con el mismo `evento_servidor_id` y otra `cuenta_id` no restan
    - `GastoDeGrupoCuentaResuelta` → al terminar de recorrer todos los eventos, para cada `evento_servidor_id` toma la **última** resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
+   - `PresupuestoDefinido`, `PresupuestoCambiado` y `PresupuestoQuitado` → definen, actualizan o retiran límites mensuales de gasto; **no alteran los saldos de las cuentas** al reconstruirlos con `tools/reconstruir_saldos.mjs`
 
 El repositorio incluye una herramienta de referencia independiente en `tools/reconstruir_saldos.mjs`:
 
