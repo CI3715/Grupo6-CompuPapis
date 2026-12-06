@@ -13,21 +13,6 @@ import type {
 } from "@/lib/tipos";
 import { normalizarError } from "@/lib/utilidades";
 
-const nodo = (
-  id: string,
-  nombre: string,
-  tipo: TipoCategoria,
-  padreId: string | null,
-): CategoriaNodo => ({
-  id,
-  nombre,
-  tipo,
-  padreId,
-  archivada: false,
-  hermanaDuplicada: false,
-});
-
-
 async function ejecutar(
   comando: string,
   args: Record<string, unknown>,
@@ -35,17 +20,8 @@ async function ejecutar(
   await invoke(comando, args);
 }
 
-// TEMPORAL: mientras no exista "listar_categorias_gestion", se usa la lista plana actual.
-function desdeCategoriasPlanas(lista: Categoria[]): CategoriaNodo[] {
-  return lista.map((c) => nodo(`${c.tipo}:${c.nombre}`, c.nombre, c.tipo, null));
-}
-
 async function leerCategorias(): Promise<CategoriaNodo[]> {
-  try {
-    return await invoke<CategoriaNodo[]>("listar_categorias_gestion");
-  } catch {
-    return desdeCategoriasPlanas(await invoke<Categoria[]>("listar_categorias"));
-  }
+  return invoke<CategoriaNodo[]>("listar_categorias_gestion");
 }
 
 interface Renombrando {

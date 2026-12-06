@@ -101,22 +101,8 @@ interface EvaluacionMovimiento {
   saldoResultante: string;
 }
 
-// TEMPORAL: mientras no exista "listar_categorias_gestion" se usa la lista plana actual
-// (sin subcategorías y con ids provisionales).
 async function leerNodosCategorias(): Promise<CategoriaNodo[]> {
-  try {
-    return await invoke<CategoriaNodo[]>("listar_categorias_gestion");
-  } catch {
-    const planas = await invoke<Categoria[]>("listar_categorias");
-    return planas.map((c) => ({
-      id: `${c.tipo}:${c.nombre}`,
-      nombre: c.nombre,
-      tipo: c.tipo,
-      padreId: null,
-      archivada: false,
-      hermanaDuplicada: false,
-    }));
-  }
+  return invoke<CategoriaNodo[]>("listar_categorias_gestion");
 }
 
 async function leerDatos() {
