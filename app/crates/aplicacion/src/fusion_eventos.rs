@@ -12,6 +12,7 @@ pub fn preparar_fusion(
     entrantes: &[EventoLibro],
 ) -> Result<(Vec<EventoLibro>, ResultadoFusion), ErrorDominio> {
     let mut libro = existentes.to_vec();
+    libro.extend(cuentas_claras_dominio::fijaciones_faltantes(existentes)?);
     let mut posiciones: HashMap<String, usize> = libro
         .iter()
         .enumerate()
@@ -21,11 +22,16 @@ pub fn preparar_fusion(
     // (posición en `rechazados`, gasto del servidor) de los conflictos de gastos de grupo.
     let mut conflictos_gasto: Vec<(usize, String)> = Vec::new();
     for evento in entrantes {
+        cuentas_claras_dominio::validar_datos_evento_e9(evento)?;
         if let Some(&indice) = posiciones.get(&evento.id) {
             if eventos_equivalentes(&libro[indice], evento) {
                 resultado.ya_existian += 1;
             } else {
-                let motivo = if evento.tipo == "GastoDeGrupoAplicado"
+                let motivo = if evento.tipo == "ValoracionGastoFijada"
+                    && libro[indice].tipo == "ValoracionGastoFijada"
+                {
+                    "El gasto tiene otra valoracion en este dispositivo; se conservo la local."
+                } else if evento.tipo == "GastoDeGrupoAplicado"
                     && libro[indice].tipo == "GastoDeGrupoAplicado"
                 {
                     "El mismo gasto de grupo tiene datos distintos en ambos dispositivos. Revisa las cuentas elegidas; se conservó el movimiento local."
@@ -46,6 +52,7 @@ pub fn preparar_fusion(
         }
         posiciones.insert(evento.id.clone(), libro.len());
         libro.push(evento.clone());
+        resultado.nuevos += 1;
     }
     // La resolución puede venir en el mismo lote que el conflicto: se revisa al final.
     for (posicion, servidor_id) in conflictos_gasto {
@@ -56,8 +63,10 @@ pub fn preparar_fusion(
     if libro.len() > existentes.len() {
         validar_proyeccion_eventos(&libro)?;
     }
+    let fijaciones = cuentas_claras_dominio::fijaciones_faltantes(&libro)?;
+    libro.extend(fijaciones);
+
     let nuevos = libro.split_off(existentes.len());
-    resultado.nuevos = nuevos.len();
     Ok((nuevos, resultado))
 }
 

@@ -35,7 +35,7 @@ pub use consultas_presupuestos::*;
 mod consultas_gastos;
 pub use consultas_gastos::*;
 mod valoraciones_gastos;
-pub use valoraciones_gastos::TasaAplicadaGasto;
+pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;

@@ -78,7 +78,7 @@ impl RepositorioSqlite {
         if let Some(parent) = ruta_db.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let conn = Connection::open(&ruta_db).map_err(|e| e.to_string())?;
+        let mut conn = Connection::open(&ruta_db).map_err(|e| e.to_string())?;
         conn.execute(
             "CREATE TABLE IF NOT EXISTS eventos_libro (
                 id TEXT PRIMARY KEY,
@@ -206,6 +206,18 @@ impl RepositorioSqlite {
              END;",
         )
         .map_err(|e| e.to_string())?;
+        let tx = conn.transaction_with_behavior(
+            rusqlite::TransactionBehavior::Immediate
+        ).map_err(|e| e.to_string())?;
+
+        let eventos = leer_eventos(&tx)?;
+
+        // Si hay errores en el libro no agregamos nada
+        if crate::domain::validar_proyeccion_eventos(&eventos).is_ok() {
+            completar_valoraciones(&tx)?;
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(Self {
             ruta_db,
             usuario: None,
@@ -758,7 +770,9 @@ impl RepositorioSqlite {
 
             aplicados += 1;
         }
-
+        if aplicados > 0 {
+            completar_valoraciones(&tx)?;
+        }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(aplicados)
     }
@@ -1077,7 +1091,9 @@ impl RepositorioSqlite {
             params![nuevo_cursor.to_string()],
         )
         .map_err(|e| e.to_string())?;
-
+        if aplicados > 0 {
+            completar_valoraciones(&tx)?;
+        }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(aplicados)
     }
@@ -1169,7 +1185,7 @@ impl RepositorioEventos for RepositorioSqlite {
             &conn,
             "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
             FROM eventos_libro
-            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             rusqlite::params_from_iter(
                 crate::domain::TIPOS_EVENTOS_E9
             ),
@@ -1219,7 +1235,9 @@ impl RepositorioEventos for RepositorioSqlite {
             ],
         )
         .map_err(|e| e.to_string())?;
-
+        if cambia_valoraciones(&evento.tipo) {
+            completar_valoraciones(&tx)?;
+        }
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1251,7 +1269,9 @@ impl RepositorioEventos for RepositorioSqlite {
 
             return tx.commit().map_err(|e| e.to_string());
         }
-
+        if cambia_valoraciones(&evento.tipo) {
+            completar_valoraciones(&tx)?;
+        }
         if crate::domain::TIPOS_EVENTOS_E9.contains(&evento.tipo.as_str()) {
             let mut eventos = leer_eventos(&tx)?;
             eventos.push(evento.clone());
@@ -1273,7 +1293,9 @@ impl RepositorioEventos for RepositorioSqlite {
             ],
         )
         .map_err(|e| e.to_string())?;
-
+        if cambia_valoraciones(&evento.tipo) {
+            completar_valoraciones(&tx)?;
+        }
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1282,7 +1304,40 @@ impl RepositorioEventos for RepositorioSqlite {
         leer_eventos(&conn)
     }
 }
+fn cambia_valoraciones(tipo: &str) -> bool {
+    matches!(
+        tipo,
+        "MovimientoRegistrado"
+            | "GastoDeGrupoAplicado"
+            | "TasaRegistrada"
+            | "TasaEliminada"
+    )
+}
 
+// Guardamos las valoraciones en la misma transaccion
+fn completar_valoraciones(conn: &Connection) -> Result<(), String> {
+    let eventos = leer_eventos(conn)?;
+
+    let nuevas = crate::domain::fijaciones_faltantes(&eventos)
+        .map_err(|e| e.mensaje)?;
+
+    for ev in nuevas {
+        conn.execute(
+            "INSERT INTO eventos_libro
+            (id, tipo, momento_registro, dispositivo_origen, datos_json)
+            VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                ev.id,
+                ev.tipo,
+                ev.momento_registro.to_rfc3339(),
+                ev.dispositivo_origen,
+                ev.datos_json
+            ],
+        ).map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
+}
 fn leer_eventos(conn: &Connection) -> Result<Vec<EventoLibro>, String> {
     leer_eventos_sql(
         conn,
@@ -1768,7 +1823,9 @@ pub mod entrega7_local {
                     aplicados += 1;
                 }
             }
-
+            if aplicados > 0 {
+                super::completar_valoraciones(&tx)?;
+            }
             tx.commit().map_err(|e| e.to_string())?;
             Ok(aplicados)
         }
@@ -1910,7 +1967,9 @@ pub mod entrega7_local {
                 params![nuevo_cursor, Utc::now().to_rfc3339()],
             )
             .map_err(|e| e.to_string())?;
-
+            if aplicados > 0 {
+                super::completar_valoraciones(&tx)?;
+            }
             tx.commit().map_err(|e| e.to_string())?;
 
             Ok(ResultadoAplicacionLote {

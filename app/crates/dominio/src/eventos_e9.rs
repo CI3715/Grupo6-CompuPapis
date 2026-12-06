@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-pub const TIPOS_EVENTOS_E9: [&str; 7] = [
+pub const TIPOS_EVENTOS_E9: [&str; 8] = [
     "CategoriaJerarquicaCreada",
     "CategoriaRenombrada",
     "CategoriaArchivada",
@@ -15,6 +15,7 @@ pub const TIPOS_EVENTOS_E9: [&str; 7] = [
     "PresupuestoDefinido",
     "PresupuestoCambiado",
     "PresupuestoQuitado",
+    "ValoracionGastoFijada",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +38,7 @@ pub(crate) enum CambioE9 {
     Categoria,
     Limite(DatosPresupuestoDefinido),
     Retiro(DatosPresupuestoQuitado),
+    Valoracion,
 }
 
 fn invalido() -> ErrorDominio {
@@ -133,7 +135,10 @@ pub(crate) fn leer_cambio(
 
             CambioE9::Retiro(d)
         }
-
+        "ValoracionGastoFijada" => {
+            crate::valoraciones_gastos::leer_fijacion(datos)?;
+            CambioE9::Valoracion
+        }
         _ => return Ok(None),
     };
 
@@ -143,6 +148,9 @@ pub(crate) fn leer_cambio(
 pub fn validar_datos_evento_e9(
     ev: &EventoLibro,
 ) -> Result<(), ErrorDominio> {
+    if ev.tipo == "ValoracionGastoFijada" {
+        return crate::valoraciones_gastos::validar_evento_fijacion(ev);
+    }
     if leer_cambio(&ev.tipo, &ev.datos_json)?.is_some()
         && (ev.id.trim().is_empty()
             || ev.dispositivo_origen.trim().is_empty())
@@ -169,14 +177,17 @@ pub(crate) fn validar_cambio_en_libro(
         .ok_or_else(invalido)?;
 
     let id = match &cambio {
-        CambioE9::Categoria => return Ok(()),
+        CambioE9::Categoria | CambioE9::Valoracion => return Ok(()),
         CambioE9::Limite(d) => &d.categoria_id,
         CambioE9::Retiro(d) => &d.categoria_id,
     };
 
     // Las categorias que se archivaron tienen sus presupuestos anteriores
     if !categorias.iter().any(|c| {
-        c.id == *id && c.tipo == TipoMovimiento::Gasto
+        c.id == *id && c.tipo == TipoMovimiento::Gasto && !c.eliminada
+            && !categorias.iter().any(|p| {
+                p.eliminada && c.padre_id.as_deref() == Some(p.id.as_str())
+            })
     }) {
         return Err(invalido());
     }

@@ -717,6 +717,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         destino.movimientos.push(vista);
         destino.saldo_actual()?;
     }
+    historial_valoraciones.cargar_fijaciones(eventos, &cuentas)?;
     let categorias =
         crate::categorias_historicas::categorias_planas(&arbol_categorias);
     Ok(ProyeccionLibro {

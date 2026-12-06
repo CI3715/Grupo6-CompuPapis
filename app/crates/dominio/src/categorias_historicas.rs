@@ -115,7 +115,15 @@ pub(crate) fn resolver_categoria<'a>(
     tipo: &TipoMovimiento,
 ) -> Result<&'a CategoriaJerarquica, ErrorDominio> {
     let cat = cats.get(id).copied().ok_or_else(error_libro)?;
-
+    if cat.eliminada || cat.padre_id.as_ref()
+        .and_then(|id| cats.get(id.as_str()))
+        .is_some_and(|p| p.eliminada)
+    {
+        return Err(ErrorDominio::nuevo(
+            "categoria",
+            "No se puede eliminar una categoria con movimientos."
+        ));
+    }
     if &cat.tipo != tipo {
         return Err(error_libro());
     }
