@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import EvolucionPatrimonio from "@/app/informePatrimonio";
 import InformeGastosPantalla from "@/app/informeGastos";
+import InformeEvolucionPantalla from "@/app/informeEvolucion";
 import PantallaPatrimonio from "@/app/patrimonio";
 import { rangoPorDefecto, validarRango } from "@/lib/informes";
 import { formatearMontoLocal } from "@/lib/money";
@@ -194,13 +195,8 @@ export default function PantallaInformes({ onIrTasas }: PropsInformes) {
         {informe === "gastos" && filtros && (
           <InformeGastosPantalla filtros={filtros} formatearEnBase={formatearEnBase} />
         )}
-        {informe === "evolucion" && (
-          <div className="empty-state">
-            <p className="empty-title">{actual.etiqueta}</p>
-            <p className="empty-description">
-              Este informe se agrega en los próximos pasos.
-            </p>
-          </div>
+        {informe === "evolucion" && filtros && (
+          <InformeEvolucionPantalla filtros={filtros} formatearEnBase={formatearEnBase} />
         )}
       </div>
     </main>

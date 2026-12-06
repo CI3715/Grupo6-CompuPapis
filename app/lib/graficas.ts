@@ -96,3 +96,56 @@ export function indicesEtiquetas(n: number, maximo = 6): number[] {
   for (let i = 0; i < n; i += paso) indices.push(i);
   return indices;
 }
+
+export interface Columna {
+  y: number;
+  alto: number;
+}
+
+export interface MesAgrupado {
+  centro: number;
+  ingresos: Columna | null;
+  gastos: Columna | null;
+  neto: Punto | null;
+}
+
+// Centro de la banda i de n (barras), en unidades del SVG.
+export function centroBanda(i: number, n: number, ancho: number, margen: number): number {
+  return margen + ((i + 0.5) * (ancho - 2 * margen)) / Math.max(n, 1);
+}
+
+// Columnas de ingresos y gastos desde el cero, y punto del neto; todo en una escala común.
+export function geometriaAgrupada(
+  meses: { ingresos: string | null; gastos: string | null; neto: string | null }[],
+  ancho: number,
+  alto: number,
+  margen: number,
+): { cero: number; meses: MesAgrupado[] } {
+  const nums = meses.map((m) => ({
+    i: aNumero(m.ingresos),
+    g: aNumero(m.gastos),
+    n: aNumero(m.neto),
+  }));
+  const todos = nums
+    .flatMap((m) => [m.i, m.g, m.n])
+    .filter((v): v is number => v !== null);
+  const min = Math.min(0, ...todos);
+  const max = Math.max(0, ...todos);
+  const rango = max - min || 1;
+  const y = (v: number) => margen + (1 - (v - min) / rango) * (alto - 2 * margen);
+  const cero = y(0);
+  const col = (v: number | null): Columna | null =>
+    v === null ? null : { y: Math.min(y(v), cero), alto: Math.abs(y(v) - cero) };
+  return {
+    cero,
+    meses: nums.map((m, i) => {
+      const centro = centroBanda(i, nums.length, ancho, margen);
+      return {
+        centro,
+        ingresos: col(m.i),
+        gastos: col(m.g),
+        neto: m.n === null ? null : { x: centro, y: y(m.n) },
+      };
+    }),
+  };
+}

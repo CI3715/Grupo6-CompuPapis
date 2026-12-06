@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  centroBanda,
   etiquetaMes,
+  geometriaAgrupada,
   indicesEtiquetas,
   posicionX,
   puntosLinea,
@@ -154,6 +156,90 @@ export function GraficaLinea({
             </span>
           );
         })}
+      </div>
+    </figure>
+  );
+}
+
+export function GraficaAgrupada({
+  titulo,
+  meses,
+  formatear,
+}: {
+  titulo: string;
+  meses: { mes: string; ingresos: string | null; gastos: string | null; neto: string | null }[];
+  formatear: (valor: string) => string;
+}) {
+  const geo = geometriaAgrupada(meses, ANCHO, ALTO, MARGEN);
+  const banda = (ANCHO - 2 * MARGEN) / Math.max(meses.length, 1);
+  const anchoBarra = Math.min(banda * 0.36, 28);
+  const trazo = trazoLinea(geo.meses.map((m) => m.neto));
+  const etiquetas = indicesEtiquetas(meses.length);
+  const texto = (v: string | null) => (v === null ? "falta tasa" : formatear(v));
+
+  return (
+    <figure className="grafica-linea">
+      <div className="grafica-leyenda" aria-hidden="true">
+        <span><i className="grafica-muestra grafica-muestra-ingreso" />Ingresos</span>
+        <span><i className="grafica-muestra grafica-muestra-gasto" />Gastos</span>
+        <span><i className="grafica-muestra grafica-muestra-neto" />Neto</span>
+      </div>
+      <svg
+        viewBox={`0 0 ${ANCHO} ${ALTO}`}
+        role="img"
+        aria-label={titulo}
+        className="grafica-linea-svg"
+      >
+        <line x1={MARGEN} x2={ANCHO - MARGEN} y1={geo.cero} y2={geo.cero} className="grafica-eje" />
+        {geo.meses.map((m, i) => {
+          const datos = meses[i];
+          const mes = etiquetaMes(datos.mes);
+          return (
+            <g key={datos.mes}>
+              {m.ingresos && (
+                <rect
+                  x={m.centro - anchoBarra - 1}
+                  y={m.ingresos.y}
+                  width={anchoBarra}
+                  height={m.ingresos.alto}
+                  className="grafica-barra-ingreso"
+                >
+                  <title>{`${mes} · Ingresos: ${texto(datos.ingresos)}`}</title>
+                </rect>
+              )}
+              {m.gastos && (
+                <rect
+                  x={m.centro + 1}
+                  y={m.gastos.y}
+                  width={anchoBarra}
+                  height={m.gastos.alto}
+                  className="grafica-barra-gasto"
+                >
+                  <title>{`${mes} · Gastos: ${texto(datos.gastos)}`}</title>
+                </rect>
+              )}
+            </g>
+          );
+        })}
+        {trazo && <path d={trazo} className="grafica-trazo" />}
+        {geo.meses.map((m, i) =>
+          m.neto ? (
+            <circle key={meses[i].mes} cx={m.neto.x} cy={m.neto.y} r="6" className="grafica-punto">
+              <title>{`${etiquetaMes(meses[i].mes)} · Neto: ${texto(meses[i].neto)}`}</title>
+            </circle>
+          ) : null,
+        )}
+      </svg>
+      <div className="grafica-meses" aria-hidden="true">
+        {etiquetas.map((i) => (
+          <span
+            key={meses[i].mes}
+            className="grafica-mes"
+            style={{ left: `${(centroBanda(i, meses.length, ANCHO, MARGEN) / ANCHO) * 100}%` }}
+          >
+            {etiquetaMes(meses[i].mes)}
+          </span>
+        ))}
       </div>
     </figure>
   );

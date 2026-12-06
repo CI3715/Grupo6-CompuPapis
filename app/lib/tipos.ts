@@ -267,5 +267,8 @@ export interface MesEvolucion {
 
 export interface InformeEvolucion {
   monedaBase: string;
+  totalIngresos: string | null; // null si falta alguna tasa
+  totalGastos: string | null;
+  totalNeto: string | null;
   meses: MesEvolucion[];
 }

@@ -1873,6 +1873,51 @@ textarea {
   margin-bottom: 12px;
 }
 
+.grafica-barra-ingreso {
+  fill: var(--text-success);
+}
+
+.grafica-barra-gasto {
+  fill: var(--text-danger);
+}
+
+.grafica-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.grafica-leyenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.grafica-muestra {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.grafica-muestra-ingreso {
+  background-color: var(--text-success);
+}
+
+.grafica-muestra-gasto {
+  background-color: var(--text-danger);
+}
+
+.grafica-muestra-neto {
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--brand-primary);
+}
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
