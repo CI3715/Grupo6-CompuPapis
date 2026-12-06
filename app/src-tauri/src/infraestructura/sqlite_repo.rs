@@ -225,6 +225,11 @@ impl RepositorioSqlite {
              END;",
         )
         .map_err(|e| e.to_string())?;
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_eventos_libro_tipo ON eventos_libro(tipo)",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Self {
             ruta_db,
             usuario: None,
@@ -1208,6 +1213,51 @@ impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizaci
         evento_ids: &[String],
     ) -> Result<(), String> {
         RepositorioSqlite::marcar_eventos_enviados(self, destino_clave, evento_ids)
+    }
+}
+
+impl crate::domain::HistorialSugerencias for RepositorioSqlite {
+    fn historial_para_sugerencias(
+        &self,
+    ) -> Result<Vec<crate::domain::EntradaHistorial>, String> {
+        let conn = self.abrir()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+                 FROM eventos_libro WHERE tipo = 'MovimientoRegistrado'",
+            )
+            .map_err(|e| e.to_string())?;
+        let filas = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut entradas = Vec::new();
+        for fila in filas {
+            let (id, tipo, momento, dispositivo_origen, datos_json) =
+                fila.map_err(|e| e.to_string())?;
+            let momento_registro = DateTime::parse_from_rfc3339(&momento)
+                .map(|dt| dt.with_timezone(&Utc))
+                .map_err(|_| "El libro contiene una fecha de registro inválida.".to_string())?;
+            let evento = EventoLibro {
+                id,
+                tipo,
+                momento_registro,
+                dispositivo_origen,
+                datos_json,
+            };
+            if let Some(entrada) = crate::domain::entrada_historial_desde_evento(&evento) {
+                entradas.push(entrada);
+            }
+        }
+        crate::domain::ordenar_historial(&mut entradas);
+        Ok(entradas)
     }
 }
 
@@ -2368,6 +2418,162 @@ mod pruebas_categoria_partes {
             categorias_aplicadas(&ana),
             vec![par("pa", "Transporte"), par("pb", "Otros gastos")]
         );
+        let _ = std::fs::remove_file(ruta);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_historial_sugerencias {
+    use super::*;
+    use crate::domain::{
+        HistorialSugerencias, RegistrarMovimiento, ejecutar_crear_cuenta,
+        ejecutar_registrar_movimiento, historial_desde_eventos,
+    };
+
+    fn bd_temporal() -> (RepositorioSqlite, PathBuf) {
+        let ruta = std::env::temp_dir().join(format!("historial_{}.sqlite", uuid::Uuid::new_v4()));
+        (RepositorioSqlite::inicializar(ruta.clone()).unwrap(), ruta)
+    }
+
+    fn registrar(
+        repo: &mut RepositorioSqlite,
+        cuenta: &str,
+        tipo: &str,
+        categoria: &str,
+        nota: Option<&str>,
+    ) {
+        ejecutar_registrar_movimiento(
+            repo,
+            RegistrarMovimiento {
+                cuenta_id: cuenta,
+                tipo_str: tipo,
+                monto_str: "1.00",
+                fecha_str: "2025-06-01",
+                categoria_str: categoria,
+                nota_opt: nota.map(str::to_string),
+                dispositivo_id: "pc",
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn historial_vacio_en_un_libro_nuevo() {
+        let (repo, ruta) = bd_temporal();
+        assert!(repo.historial_para_sugerencias().unwrap().is_empty());
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn devuelve_gastos_manuales_en_orden_y_coincide_con_el_dominio() {
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "1000.00", "pc")
+                .unwrap();
+        let id = cuenta.id().to_string();
+        registrar(&mut repo, &id, "gasto", "Alimentación", Some("Mercado"));
+        registrar(&mut repo, &id, "ingreso", "Salario", Some("Quincena"));
+        registrar(&mut repo, &id, "gasto", "Transporte", None);
+        registrar(&mut repo, &id, "gasto", "Transporte", Some("Taxi"));
+        registrar(&mut repo, &id, "gasto", "Alimentación", Some("Mercado del sábado"));
+
+        // Parte de grupo: no entra al historial.
+        repo.elegir_cuenta_grupo("g", &id).unwrap();
+        repo.aplicar_lote_cambios(
+            1,
+            vec![EventoCambioRecibido {
+                id: "p1".into(),
+                cursor: 1,
+                tipo: "gasto_grupo".into(),
+                grupo_id: "g".into(),
+                grupo_nombre: "Viaje".into(),
+                gasto_id: "gasto-1".into(),
+                concepto: "Hotel".into(),
+                fecha: "2026-11-20".into(),
+                moneda: "USD".into(),
+                monto_parte: "10.00".into(),
+                incluye_centimos_redondeo: false,
+            }],
+        )
+        .unwrap();
+
+        let h = repo.historial_para_sugerencias().unwrap();
+        let textos: Vec<&str> = h.iter().map(|e| e.texto.as_str()).collect();
+        assert_eq!(textos, ["Mercado", "Taxi", "Mercado del sábado"]);
+        assert_eq!(h[1].categoria, "Transporte");
+        assert_eq!(h, historial_desde_eventos(&repo.obtener_eventos().unwrap()));
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn conserva_entradas_de_categorias_que_ya_no_estan_en_el_catalogo() {
+        // Simula una categoría archivada: el historial la devuelve y el motor la filtra.
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "1000.00", "pc")
+                .unwrap();
+        let datos = serde_json::json!({
+            "movimiento_id": "m-vieja", "cuenta_id": cuenta.id(), "tipo": "gasto",
+            "monto": {"cantidad": "1.00", "moneda": "USD"}, "fecha": "2025-06-01",
+            "categoria": "Categoría vieja", "nota": "Gimnasio"
+        });
+        repo.guardar_evento(&EventoLibro {
+            id: "ev-vieja".into(),
+            tipo: "MovimientoRegistrado".into(),
+            momento_registro: Utc::now(),
+            dispositivo_origen: "pc".into(),
+            datos_json: datos.to_string(),
+        })
+        .unwrap();
+        let h = repo.historial_para_sugerencias().unwrap();
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].categoria, "Categoría vieja");
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    /// Ejecutar con:
+    /// cargo test --release --manifest-path app/src-tauri/Cargo.toml rendimiento_historial -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn rendimiento_historial_con_50000_movimientos() {
+        const TEXTOS: [&str; 8] = [
+            "Mercado del sábado", "Gasolina", "Pizza con amigos", "Delivery de sushi",
+            "Taxi al aeropuerto", "Farmacia", "Suscripción de música", "Café con leche",
+        ];
+        const CATEGORIAS: [&str; 4] = ["Alimentación", "Transporte", "Salud", "Entretenimiento"];
+        let (repo, ruta) = bd_temporal();
+        let base = DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut conn = Connection::open(&ruta).unwrap();
+        let tx = conn.transaction().unwrap();
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
+                     VALUES (?1, 'MovimientoRegistrado', ?2, 'perf', ?3)",
+                )
+                .unwrap();
+            for i in 0..50_000usize {
+                let momento = (base + chrono::Duration::seconds(i as i64)).to_rfc3339();
+                let datos = serde_json::json!({
+                    "movimiento_id": format!("m{i}"), "cuenta_id": "c", "tipo": "gasto",
+                    "fecha": "2026-01-01", "categoria": CATEGORIAS[i % 4],
+                    "nota": format!("{} {}", TEXTOS[i % 8], i % 97)
+                });
+                stmt.execute(params![format!("ev{i:05}"), momento, datos.to_string()])
+                    .unwrap();
+            }
+        }
+        tx.commit().unwrap();
+
+        let inicio = std::time::Instant::now();
+        let h = repo.historial_para_sugerencias().unwrap();
+        let duracion = inicio.elapsed();
+
+        assert_eq!(h.len(), 50_000);
+        println!("Consulta del historial con 50.000 movimientos: {duracion:?}");
+        drop(conn);
         let _ = std::fs::remove_file(ruta);
     }
 }
