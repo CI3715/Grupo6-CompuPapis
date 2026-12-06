@@ -11,6 +11,12 @@ pub use categorias::*;
 
 mod eventos;
 pub use eventos::*;
+mod eventos_e9;
+pub use eventos_e9::{
+    DatosPresupuestoCambiado, DatosPresupuestoDefinido,
+    DatosPresupuestoQuitado, TIPOS_EVENTOS_E9,
+    validar_datos_evento_e9,
+};
 
 mod proyeccion;
 pub use proyeccion::*;
@@ -32,6 +38,17 @@ pub use Reloj as RelojDominio;
 pub trait RepositorioEventos {
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String>;
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String>;
+    fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut nuevos = Vec::new();
+
+        for ev in self.obtener_eventos()? {
+            if TIPOS_EVENTOS_E9.contains(&ev.tipo.as_str()) {
+                nuevos.push(ev);
+            }
+        }
+
+        Ok(nuevos)
+    }
 
     /// Solo para eventos recién creados: conserva el orden causal si el reloj retrocede.
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {

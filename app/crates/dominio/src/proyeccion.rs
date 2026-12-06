@@ -180,11 +180,6 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
     match tipo {
         "CuentaCreada" => serde_json::from_str::<DatosCuentaCreada>(datos).is_ok(),
         "CategoriaCreada" => serde_json::from_str::<DatosCategoriaCreada>(datos).is_ok(),
-        "CategoriaJerarquicaCreada" => serde_json::from_str::<CategoriaCreadaV2>(datos).is_ok(),
-        "CategoriaRenombrada" => serde_json::from_str::<CategoriaRenombrada>(datos).is_ok(),
-        "CategoriaArchivada" | "CategoriaEliminada" => {
-            serde_json::from_str::<CategoriaModificada>(datos).is_ok()
-        }
         "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
         "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
         "GastoDeGrupoAplicado" => serde_json::from_str::<DatosGastoDeGrupoAplicado>(datos).is_ok(),
@@ -197,7 +192,8 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos).is_ok(),
         "TasaEliminada" => serde_json::from_str::<DatosTasaEliminada>(datos).is_ok(),
         "MonedaBaseCambiada" => serde_json::from_str::<DatosMonedaBaseCambiada>(datos).is_ok(),
-        _ => false,
+        _ => crate::eventos_e9::leer_cambio(tipo, datos)
+            .is_ok_and(|c| c.is_some()),
     }
 }
 
@@ -380,10 +376,6 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     });
                 }
             }
-            "CategoriaJerarquicaCreada"
-            | "CategoriaRenombrada"
-            | "CategoriaArchivada"
-            | "CategoriaEliminada" => {}
             "MovimientoRegistrado" => {
                 let almacenado: MovimientoAlmacenado =
                     serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
@@ -636,7 +628,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 // Los eventos llegan en orden determinista: la última resolución gana.
                 resoluciones.insert(r.evento_servidor_id, r.cuenta_id);
             }
-            _ => return Err(error_libro()),
+            _ => crate::eventos_e9::validar_cambio_en_libro(
+                ev, &arbol_categorias, &moneda_base, &monedas,
+            )?,
         }
     }
     // Las resoluciones mueven un gasto ya aplicado a la cuenta elegida. Se ignoran, sin
