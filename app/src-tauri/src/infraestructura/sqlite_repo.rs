@@ -1148,6 +1148,20 @@ impl RepositorioEventos for RepositorioSqlite {
             ),
         )
     }
+    fn obtener_eventos_historial_presupuestos(&self) -> Result<Vec<EventoLibro>, String> {
+        let conn = self.abrir()?;
+
+        let tipos = crate::domain::TIPOS_EVENTOS_CATEGORIAS.into_iter()
+            .chain(crate::domain::TIPOS_EVENTOS_PRESUPUESTOS);
+
+        leer_eventos_sql(
+            &conn,
+            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+            FROM eventos_libro
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            rusqlite::params_from_iter(tipos),
+        )
+    }
     fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
         let conn = self.abrir()?;
 

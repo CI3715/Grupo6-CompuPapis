@@ -52,7 +52,7 @@ fn leer<T: serde::de::DeserializeOwned>(
     serde_json::from_str(datos).map_err(|_| invalido())
 }
 
-fn mes_valido(mes: &str) -> bool {
+pub(crate) fn mes_valido(mes: &str) -> bool {
     let b = mes.as_bytes();
 
     b.len() == 7

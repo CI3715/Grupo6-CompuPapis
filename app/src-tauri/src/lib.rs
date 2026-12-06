@@ -428,6 +428,40 @@ fn consultar_movimientos(
 }
 
 #[tauri::command]
+fn listar_presupuestos(
+    state: State<'_, AppState>,
+    mes: Option<String>,
+) -> Result<Vec<domain::PresupuestoMensual>, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    cuentas_claras_aplicacion::consultas_presupuestos::listar_presupuestos_mes(
+        &*repo, mes.as_deref(), &RelojSistema,
+    )
+}
+
+#[tauri::command]
+fn consultar_historial_presupuestos(
+    state: State<'_, AppState>,
+    categoria_id: Option<String>,
+    desde: Option<String>,
+    hasta: Option<String>,
+) -> Result<Vec<domain::CambioPresupuesto>, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    cuentas_claras_aplicacion::consultas_presupuestos::consultar_historial_presupuestos(
+        &*repo, categoria_id.as_deref(), desde.as_deref(), hasta.as_deref(),
+    )
+}
+
+#[tauri::command]
 fn listar_categorias(state: State<'_, AppState>) -> Result<Vec<Categoria>, ErrorDominio> {
     let repo = state
         .repo
@@ -901,6 +935,8 @@ pub fn run() {
             crear_cuenta,
             obtener_detalle_cuenta,
             consultar_movimientos,
+            listar_presupuestos,
+            consultar_historial_presupuestos,
             listar_categorias,
             crear_categoria,
             listar_categorias_jerarquicas,

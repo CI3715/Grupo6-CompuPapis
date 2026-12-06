@@ -30,6 +30,8 @@ pub(crate) use proyeccion::{
 };
 mod consultas_movimientos;
 pub use consultas_movimientos::*;
+mod consultas_presupuestos;
+pub use consultas_presupuestos::*;
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }
@@ -75,7 +77,17 @@ pub trait RepositorioEventos {
 
         Ok(eventos)
     }
+    fn obtener_eventos_historial_presupuestos(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut eventos = self.obtener_eventos()?;
 
+        eventos.retain(|ev| {
+            let tipo = ev.tipo.as_str();
+            TIPOS_EVENTOS_CATEGORIAS.contains(&tipo)
+                || TIPOS_EVENTOS_PRESUPUESTOS.contains(&tipo)
+        });
+
+        Ok(eventos)
+    }
     /// Solo para eventos recién creados: conserva el orden causal si el reloj retrocede.
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
         let mut nuevo = evento.clone();
