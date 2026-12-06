@@ -1,7 +1,7 @@
 //! Categorías jerárquicas reconstruidas a partir del libro inmutable.
 use crate::{
-    Categoria, DatosCategoriaCreada, ErrorDominio, EventoLibro, TipoMovimiento,
-    categorias_de_fabrica, id_derivado_evento_servidor, ordenar_eventos_determinista,
+    Categoria, ErrorDominio, EventoLibro, TipoMovimiento,
+    ordenar_eventos_determinista,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -45,17 +45,6 @@ pub fn normalizar_nombre_categoria(nombre: &str) -> String {
         .collect()
 }
 
-pub fn id_categoria_historica(nombre: &str, tipo: &TipoMovimiento) -> String {
-    let tipo = match tipo {
-        TipoMovimiento::Ingreso => "ingreso",
-        TipoMovimiento::Gasto => "gasto",
-    };
-    id_derivado_evento_servidor(
-        "cuentas-claras:categoria-historica",
-        &format!("{tipo}:{}", nombre.trim().to_lowercase()),
-    )
-}
-
 fn invalido() -> ErrorDominio {
     ErrorDominio::nuevo(
         "almacenamiento",
@@ -67,74 +56,14 @@ fn invalido() -> ErrorDominio {
 pub fn proyectar_categorias(
     eventos: &[EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
-    let mut categorias: Vec<CategoriaJerarquica> = categorias_de_fabrica()
-        .into_iter()
-        .map(|c| CategoriaJerarquica {
-            id: id_categoria_historica(&c.nombre, &c.tipo),
-            nombre: c.nombre,
-            tipo: c.tipo,
-            padre_id: None,
-            archivada: false,
-            eliminada: false,
-            duplicada: false,
-        })
-        .collect();
+    let mut categorias =
+        crate::categorias_historicas::catalogo_historico(eventos)?;
     let mut vistos = HashSet::new();
     for ev in ordenar_eventos_determinista(eventos) {
         if !vistos.insert(ev.id.clone()) {
             continue;
         }
         match ev.tipo.as_str() {
-            "CategoriaCreada" => {
-                let d: DatosCategoriaCreada =
-                    serde_json::from_str(&ev.datos_json).map_err(|_| invalido())?;
-                let id = id_categoria_historica(&d.nombre, &d.tipo);
-                if !categorias.iter().any(|c| c.id == id) {
-                    categorias.push(CategoriaJerarquica {
-                        id,
-                        nombre: d.nombre,
-                        tipo: d.tipo,
-                        padre_id: None,
-                        archivada: false,
-                        eliminada: false,
-                        duplicada: false,
-                    });
-                }
-            }
-            "MovimientoRegistrado" => {
-                let cat = crate::proyeccion::categoria_movimiento_historico(
-                    &ev.datos_json,
-                )?;
-
-                if let Some(cat) = cat {
-                    if cat.nombre.trim().is_empty() {
-                        return Err(invalido());
-                    }
-
-                    let id = id_categoria_historica(&cat.nombre, &cat.tipo);
-                    let mut existe = false;
-
-                    for c in &categorias {
-                        if c.id == id {
-                            existe = true;
-                            break;
-                        }
-                    }
-
-                    // Recuperamos la categoria si no estaba en el libro
-                    if !existe {
-                        categorias.push(CategoriaJerarquica {
-                            id,
-                            nombre: cat.nombre,
-                            tipo: cat.tipo,
-                            padre_id: None,
-                            archivada: false,
-                            eliminada: false,
-                            duplicada: false,
-                        });
-                    }
-                }
-            }
             "CategoriaJerarquicaCreada" => {
                 let d: CategoriaCreadaV2 =
                     serde_json::from_str(&ev.datos_json).map_err(|_| invalido())?;

@@ -9,6 +9,11 @@ pub use valores::*;
 mod categorias;
 pub use categorias::*;
 
+mod categorias_historicas;
+pub use categorias_historicas::{
+    id_categoria_gasto_grupo, id_categoria_historica,
+};
+
 mod eventos;
 pub use eventos::*;
 mod eventos_e9;
