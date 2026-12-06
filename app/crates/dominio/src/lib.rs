@@ -44,22 +44,6 @@ pub trait RepositorioEventos {
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String>;
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String>;
     fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
-        let conn = self.abrir()?;
-
-        let eventos = leer_eventos_sql(
-            &conn,
-            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
-            FROM eventos_libro
-            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            rusqlite::params_from_iter(
-                crate::domain::TIPOS_EVENTOS_E9
-            ),
-        )?;
-
-        let ordenados =
-            crate::domain::ordenar_eventos_determinista(&eventos);
-
-        Ok(ordenados.into_iter().cloned().collect())
         let mut nuevos = Vec::new();
 
         for ev in self.obtener_eventos()? {

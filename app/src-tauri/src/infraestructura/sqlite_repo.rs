@@ -1137,16 +1137,20 @@ impl RepositorioEventos for RepositorioSqlite {
     fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
         let conn = self.abrir()?;
 
-        leer_eventos_sql(
+        let eventos = leer_eventos_sql(
             &conn,
             "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
             FROM eventos_libro
-            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            ORDER BY rowid ASC",
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             rusqlite::params_from_iter(
                 crate::domain::TIPOS_EVENTOS_E9
             ),
-        )
+        )?;
+
+        let ordenados =
+            crate::domain::ordenar_eventos_determinista(&eventos);
+
+        Ok(ordenados.into_iter().cloned().collect())
     }
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
         crate::domain::validar_datos_evento_e9(evento)
@@ -1192,62 +1196,6 @@ impl RepositorioEventos for RepositorioSqlite {
     }
 
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
-        let mut conn = self.abrir()?;
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-
-        let insertados = tx.execute(
-            "INSERT INTO eventos_libro
-            (id, tipo, momento_registro, dispositivo_origen, datos_json)
-            VALUES (?1, ?2, ?3, ?4, ?5)
-            ON CONFLICT(id) DO NOTHING",
-            params![
-                evento.id,
-                evento.tipo,
-                evento.momento_registro.to_rfc3339(),
-                evento.dispositivo_origen,
-                evento.datos_json
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-
-        // Si ya existe, solo buscamos ese evento
-        if insertados == 0 {
-            let (tipo, momento, dispositivo, datos): (String, String, String, String) = tx
-                .query_row(
-                    "SELECT tipo, momento_registro, dispositivo_origen, datos_json
-                    FROM eventos_libro WHERE id = ?1",
-                    params![evento.id],
-                    |fila| {
-                        Ok((
-                            fila.get(0)?,
-                            fila.get(1)?,
-                            fila.get(2)?,
-                            fila.get(3)?,
-                        ))
-                    },
-                )
-                .map_err(|e| e.to_string())?;
-
-            let existente = EventoLibro {
-                id: evento.id.clone(),
-                tipo,
-                momento_registro: DateTime::parse_from_rfc3339(&momento)
-                    .map_err(|e| e.to_string())?
-                    .with_timezone(&Utc),
-                dispositivo_origen: dispositivo,
-                datos_json: datos,
-            };
-
-            if &existente != evento {
-                return Err("El identificador ya pertenece a otro evento.".into());
-            }
-        }
-
-        tx.commit().map_err(|e| e.to_string())
-    }
-    fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
         crate::domain::validar_datos_evento_e9(evento)
             .map_err(|e| e.mensaje)?;
 
@@ -1269,7 +1217,7 @@ impl RepositorioEventos for RepositorioSqlite {
         if let Some(anterior) = encontrados.first() {
             if !crate::domain::eventos_equivalentes(anterior, evento) {
                 return Err(
-                    "El identificador ya pertenece a otro evento.".into()
+                    "El ID ya pertenece a otro evento.".into()
                 );
             }
 
@@ -1307,39 +1255,6 @@ impl RepositorioEventos for RepositorioSqlite {
     }
 }
 
-fn leer_eventos(conn: &Connection) -> Result<Vec<EventoLibro>, String> {
-    let mut stmt = conn
-        .prepare("SELECT id, tipo, momento_registro, dispositivo_origen, datos_json FROM eventos_libro ORDER BY rowid ASC")
-        .map_err(|e| e.to_string())?;
-
-    let filas = stmt
-        .query_map([], |row| {
-            let id: String = row.get(0)?;
-            let tipo: String = row.get(1)?;
-            let momento_str: String = row.get(2)?;
-            let dispositivo_origen: String = row.get(3)?;
-            let datos_json: String = row.get(4)?;
-            Ok((id, tipo, momento_str, dispositivo_origen, datos_json))
-        })
-        .map_err(|e| e.to_string())?;
-
-    let mut eventos = Vec::new();
-    for fila in filas {
-        let (id, tipo, momento_str, dispositivo_origen, datos_json) =
-            fila.map_err(|e| e.to_string())?;
-        let momento_registro = DateTime::parse_from_rfc3339(&momento_str)
-            .map(|dt| dt.with_timezone(&Utc))
-            .map_err(|_| "El libro contiene una fecha de registro inválida.".to_string())?;
-        eventos.push(EventoLibro {
-            id,
-            tipo,
-            momento_registro,
-            dispositivo_origen,
-            datos_json,
-        });
-    }
-    Ok(eventos)
-}
 fn leer_eventos(conn: &Connection) -> Result<Vec<EventoLibro>, String> {
     leer_eventos_sql(
         conn,
