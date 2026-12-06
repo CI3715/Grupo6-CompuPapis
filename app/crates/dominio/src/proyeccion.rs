@@ -525,6 +525,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 if let Some(aplicado) = gastos_por_servidor.get(&d.evento_servidor_id) {
                     let mut esperado = aplicado.clone();
                     esperado.cuenta_id = d.cuenta_id.clone();
+                    esperado.categoria = d.categoria.clone();
                     if esperado != d {
                         return Err(error_libro());
                     }

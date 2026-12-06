@@ -54,6 +54,10 @@ pub struct DatosGastoDeGrupoAplicado {
     pub fecha: String,
     pub monto: Monto,
     pub incluye_centimos_redondeo: bool,
+    /// Categoría de gasto (nombre oficial) con la que se clasificó la parte al
+    /// aplicarla. Los eventos anteriores a la Entrega 9 no la traen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categoria: Option<String>,
 }
 
 /// Decisión del usuario sobre a qué cuenta se aplica un gasto de grupo. Es un evento
@@ -179,6 +183,20 @@ pub fn id_evento_gasto_grupo(evento_servidor_id: &str, cuenta_id: &str) -> Strin
     )
 }
 
+/// Igual que `id_evento_gasto_grupo`, pero dos dispositivos que eligieron categorías
+/// distintas para la misma parte generan ids distintos (la proyección aplica uno solo).
+/// Los eventos anteriores a la Entrega 9 conservan su id.
+pub fn id_evento_gasto_grupo_con_categoria(
+    evento_servidor_id: &str,
+    cuenta_id: &str,
+    categoria: &str,
+) -> String {
+    id_derivado_evento_servidor(
+        "cuentas-claras:gasto-grupo-ev-cuenta-categoria",
+        &format!("{cuenta_id}:{categoria}:{evento_servidor_id}"),
+    )
+}
+
 pub fn momento_causal(
     ahora: DateTime<Utc>,
     eventos: &[EventoLibro],
@@ -190,5 +208,114 @@ pub fn momento_causal(
                 "No se puede asignar un momento posterior al último evento.".to_string()
             }),
         _ => Ok(ahora),
+    }
+}
+
+#[cfg(test)]
+mod pruebas_categoria_gasto_grupo {
+    use super::*;
+    use crate::proyectar_libro;
+
+    fn momento(texto: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(texto)
+            .unwrap()
+            .with_timezone(&Utc)
+    }
+
+    fn cuenta() -> EventoLibro {
+        let datos = DatosCuentaCreada {
+            cuenta_id: "cta-1".into(),
+            nombre: "Efectivo".into(),
+            tipo: TipoCuenta::Efectivo,
+            saldo_inicial: Monto::nuevo(Decimal::new(10000, 2), "USD").unwrap(),
+        };
+        EventoLibro {
+            id: "ev-cuenta".into(),
+            tipo: "CuentaCreada".into(),
+            momento_registro: momento("2026-01-01T00:00:00Z"),
+            dispositivo_origen: "pc".into(),
+            datos_json: serde_json::to_string(&datos).unwrap(),
+        }
+    }
+
+    fn parte(categoria: Option<&str>, centavos: i64) -> EventoLibro {
+        let id = match categoria {
+            Some(c) => id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", c),
+            None => id_evento_gasto_grupo("srv-1", "cta-1"),
+        };
+        let datos = DatosGastoDeGrupoAplicado {
+            movimiento_id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-mov", "srv-1"),
+            cuenta_id: "cta-1".into(),
+            evento_servidor_id: "srv-1".into(),
+            grupo_id: "grupo".into(),
+            gasto_id: "gasto".into(),
+            concepto: "Viaje · Hotel".into(),
+            fecha: "2026-01-02".into(),
+            monto: Monto::nuevo(Decimal::new(centavos, 2), "USD").unwrap(),
+            incluye_centimos_redondeo: false,
+            categoria: categoria.map(|c| c.to_string()),
+        };
+        EventoLibro {
+            id,
+            tipo: "GastoDeGrupoAplicado".into(),
+            momento_registro: momento("2026-01-02T00:00:00Z"),
+            dispositivo_origen: "servidor".into(),
+            datos_json: serde_json::to_string(&datos).unwrap(),
+        }
+    }
+
+    #[test]
+    fn el_id_depende_de_la_categoria_y_es_estable() {
+        let a = id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", "Transporte");
+        assert_eq!(a, id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", "Transporte"));
+        assert_ne!(a, id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", "Salud"));
+        assert_ne!(a, id_evento_gasto_grupo("srv-1", "cta-1"));
+    }
+
+    #[test]
+    fn sin_categoria_el_evento_se_serializa_como_antes() {
+        let anterior = parte(None, 1000);
+        let json: serde_json::Value = serde_json::from_str(&anterior.datos_json).unwrap();
+        assert!(json.get("categoria").is_none());
+        let datos: DatosGastoDeGrupoAplicado = serde_json::from_str(&anterior.datos_json).unwrap();
+        assert_eq!(datos.categoria, None);
+
+        let nuevo = parte(Some("Transporte"), 1000);
+        let json: serde_json::Value = serde_json::from_str(&nuevo.datos_json).unwrap();
+        assert_eq!(json["categoria"], "Transporte");
+    }
+
+    #[test]
+    fn categorias_distintas_para_la_misma_parte_se_aplican_una_sola_vez() {
+        let libro = proyectar_libro(&[
+            cuenta(),
+            parte(Some("Transporte"), 1000),
+            parte(Some("Salud"), 1000),
+        ])
+        .unwrap();
+        let cta = &libro.cuentas["cta-1"];
+        assert_eq!(cta.movimientos.len(), 1);
+        assert_eq!(cta.saldo_actual().unwrap(), Decimal::new(9000, 2));
+    }
+
+    #[test]
+    fn evento_anterior_sin_categoria_y_evento_nuevo_conviven() {
+        let libro = proyectar_libro(&[
+            cuenta(),
+            parte(None, 1000),
+            parte(Some("Otros gastos"), 1000),
+        ])
+        .unwrap();
+        assert_eq!(libro.cuentas["cta-1"].movimientos.len(), 1);
+    }
+
+    #[test]
+    fn una_diferencia_distinta_de_la_categoria_sigue_siendo_inconsistencia() {
+        let resultado = proyectar_libro(&[
+            cuenta(),
+            parte(Some("Transporte"), 1000),
+            parte(Some("Salud"), 2500),
+        ]);
+        assert!(resultado.is_err());
     }
 }

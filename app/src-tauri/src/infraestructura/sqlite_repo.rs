@@ -789,6 +789,7 @@ impl RepositorioSqlite {
                 fecha: p.fecha.clone(),
                 monto: crate::domain::Monto::nuevo(cant, &p.moneda).map_err(|e| e.mensaje)?,
                 incluye_centimos_redondeo: p.recibio_residuo,
+                categoria: None,
             };
 
             let evento = EventoLibro {
@@ -1082,6 +1083,7 @@ impl RepositorioSqlite {
                     fecha: ev.fecha.clone(),
                     monto: crate::domain::Monto::nuevo(cant, &ev.moneda).map_err(|e| e.mensaje)?,
                     incluye_centimos_redondeo: ev.incluye_centimos_redondeo,
+                    categoria: None,
                 };
 
                 let evento = EventoLibro {
