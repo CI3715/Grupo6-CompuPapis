@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
 import { formatearMontoLocal } from "@/lib/money";
+import { GraficaBarras } from "@/app/graficas";
 import type {
   ErrorDominio,
   FilaPatrimonio,
@@ -19,9 +20,21 @@ import {
   obtenerClaseBadgeMoneda,
 } from "@/lib/utilidades";
 
-export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
+export default function PantallaPatrimonio({
+  onIr,
+  embebido = false,
+  fechaConsulta,
+  cuentaId = null,
+  extra,
+}: PropsPantalla & {
+  embebido?: boolean;
+  fechaConsulta?: string; // en Informes: la fecha «Hasta»
+  cuentaId?: string | null; // en Informes: la cuenta del filtro
+  extra?: React.ReactNode; // en Informes: la evolución mensual
+}) {
   const [monedas, setMonedas] = useState<Moneda[]>([]);
   const [fecha, setFecha] = useState("");
+  const fechaEfectiva = fechaConsulta ?? fecha;
   const [version, setVersion] = useState(0);
   const [resultado, setResultado] = useState<{
     fecha: string;
@@ -31,7 +44,7 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
   const [cambiandoBase, setCambiandoBase] = useState(false);
   const patrimonio =
     !cambiandoBase &&
-    resultado?.fecha === fecha &&
+    resultado?.fecha === fechaEfectiva &&
     resultado.version === version
       ? resultado.valor
       : null;
@@ -69,12 +82,12 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
   }, []);
 
   useEffect(() => {
-    if (!fecha) return;
+    if (!fechaEfectiva) return;
     let activo = true;
-    invoke<Patrimonio>("consultar_patrimonio", { fecha })
+    invoke<Patrimonio>("consultar_patrimonio", { fecha: fechaEfectiva })
       .then((p) => {
         if (!activo) return;
-        setResultado({ fecha, version, valor: p });
+        setResultado({ fecha: fechaEfectiva, version, valor: p });
         if (!baseElegida.current) setMonedaBase(p.monedaBase);
         setError(null);
       })
@@ -84,7 +97,7 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
     return () => {
       activo = false;
     };
-  }, [fecha, version]);
+  }, [fechaEfectiva, version]);
 
   const cambiarBase = async (nueva: string) => {
     if (nueva === monedaBase || cambiandoBase) return;
@@ -176,9 +189,10 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
       decimalesDe(base),
     );
   };
-
+  // Dentro de Informes no es una página propia: sin <main> ni relleno doble.
+  const Contenedor = embebido ? "div" : "main";
   return (
-    <main className="page-view">
+      <Contenedor className={embebido ? undefined : "page-view"}>
       {/* Tarjeta Hero Total Consolidado estilo Cashea */}
       <section className="hero-card" aria-label="Total consolidado">
         <div className="hero-top">
@@ -188,7 +202,7 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
             <div className="hero-meta-row">
               <span className="hero-badge">{base}</span>
               <span className="hero-meta-text">
-                {fecha ? `Al ${formatearFecha(fecha)}` : "Fecha actual"}
+                {fechaEfectiva ? `Al ${formatearFecha(fechaEfectiva)}` : "Fecha actual"}
               </span>
             </div>
           </div>
@@ -245,6 +259,7 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
               ))}
             </select>
           </div>
+          {!embebido && (
           <div>
             <label className="form-label" htmlFor="patrimonio-fecha">
               Fecha de consulta
@@ -257,6 +272,7 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
               className="form-control"
             />
           </div>
+          )}
         </div>
 
         {mostrarFormMoneda && (
@@ -372,6 +388,31 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
         </div>
       )}
 
+      {embebido && patrimonio && (
+        <section className="form-card" aria-label="Composición del patrimonio">
+          <h2 className="section-title">Composición por cuenta en {base}</h2>
+          <GraficaBarras
+            titulo={`Composición del patrimonio en ${base}`}
+            formatear={(v) =>
+              formatearMontoLocal(v, obtenerSimbolo(base), false, decimalesDe(base))
+            }
+            items={filas
+              .filter((f) => cuentaId === null || f.cuentaId === cuentaId)
+              .map((f) => ({
+                id: f.cuentaId,
+                etiqueta: f.nombre,
+                valor: f.moneda === base ? f.saldo : (f.enBase ?? null),
+                detalle:
+                  f.moneda === base
+                    ? undefined
+                    : `${formatearMontoLocal(f.saldo, obtenerSimbolo(f.moneda))} en ${f.moneda}`,
+              }))}
+          />
+        </section>
+      )}
+
+      {extra}
+
       {/* Subtotales por moneda */}
       <section className="form-card">
         <h2 className="section-title">Subtotales por moneda</h2>
@@ -448,6 +489,6 @@ export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
           </div>
         )}
       </section>
-    </main>
+    </Contenedor>
   );
 }

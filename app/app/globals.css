@@ -1738,6 +1738,142 @@ textarea {
 }
 
 /* =========================================================
+   GRÁFICAS DE INFORMES (ENTREGA 10) — SVG PROPIO
+   ========================================================= */
+
+.grafica-barras {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.grafica-barra-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+
+.grafica-barra-etiqueta {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-main);
+  word-break: break-word;
+}
+
+.grafica-barra-valor {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.grafica-barra-pista {
+  display: block;
+  width: 100%;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-hover);
+  overflow: hidden;
+}
+
+.grafica-relleno {
+  fill: var(--brand-primary);
+}
+
+.grafica-relleno-negativo {
+  fill: var(--text-danger);
+}
+
+.grafica-linea {
+  margin: 0;
+}
+
+.grafica-linea-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.grafica-eje {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-trazo {
+  fill: none;
+  stroke: var(--brand-primary);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-punto {
+  fill: var(--bg-card);
+  stroke: var(--brand-primary);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-meses {
+  position: relative;
+  height: 20px;
+  margin-top: 4px;
+}
+
+.grafica-mes {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.grafica-mes-inicio {
+  transform: none;
+}
+
+.grafica-mes-fin {
+  transform: translateX(-100%);
+}
+
+.grafica-limite {
+  fill: var(--text-main);
+}
+
+.grafica-insignia {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.grafica-desglose {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+}
+
+.grafica-desglose summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  margin-bottom: 4px;
+}
+
+.grafica-desglose[open] summary {
+  margin-bottom: 12px;
+}
+
+/* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
 

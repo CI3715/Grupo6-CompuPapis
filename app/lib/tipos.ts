@@ -86,7 +86,9 @@ export interface DetalleCuenta {
 }
 
 export type Pantalla =
-  "cuentas" | "categorias" | "patrimonio" | "tasas" | "social" | "respaldo";
+  "cuentas" | "categorias" | "patrimonio" | "tasas" | "informes" | "social" | "respaldo";
+
+export type TipoInforme = "patrimonio" | "gastos" | "evolucion";
 
 export interface Tasa {
   id: string;
@@ -198,4 +200,72 @@ export interface InformeSyncPersonal {
   yaExistian: number;
   rechazados: EventoRechazado[];
   ultimaSincronizacion: string;
+}
+
+// --- Entrega 10: informes ---
+
+// Filtros comunes a los tres informes.
+export interface FiltrosInforme {
+  desde: string; // YYYY-MM-DD
+  hasta: string; // YYYY-MM-DD
+  cuentaId: string | null; // null = todas las cuentas
+}
+
+// Tasa que falta para valorar un punto en moneda base.
+export interface TasaFaltante {
+  origen: string;
+  destino: string;
+  fecha: string; // YYYY-MM-DD
+}
+
+// Valor de un mes. Si falta una tasa, valor = null y el punto no se dibuja.
+export interface PuntoMensual {
+  mes: string; // YYYY-MM
+  valor: string | null;
+  tasaFaltante: TasaFaltante | null;
+}
+
+// RF-INF-01: composición actual (la de la Entrega 4) + evolución al cierre de cada mes.
+export interface InformePatrimonio {
+  monedaBase: string;
+  evolucion: PuntoMensual[];
+}
+
+export interface GastoSubcategoria {
+  id: string;
+  nombre: string;
+  total: string | null;
+}
+
+export type EstadoPresupuesto = "normal" | "riesgo" | "excedido";
+
+// RF-INF-02: barras por categoría, con presupuesto si existe.
+export interface GastoCategoria {
+  id: string;
+  nombre: string;
+  total: string | null;
+  presupuesto: string | null;
+  estadoPresupuesto: EstadoPresupuesto | null; // lo calcula Rust
+  subcategorias: GastoSubcategoria[];
+}
+
+export interface InformeGastos {
+  monedaBase: string;
+  total: string | null; // null si falta alguna tasa
+  categorias: GastoCategoria[];
+  faltantes: TasaFaltante[];
+}
+
+// RF-INF-03: ingresos, gastos y neto por mes.
+export interface MesEvolucion {
+  mes: string; // YYYY-MM
+  ingresos: string | null;
+  gastos: string | null;
+  neto: string | null;
+  tasaFaltante: TasaFaltante | null;
+}
+
+export interface InformeEvolucion {
+  monedaBase: string;
+  meses: MesEvolucion[];
 }
