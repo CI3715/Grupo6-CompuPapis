@@ -1,7 +1,8 @@
 //! Casos de uso de categorías con repositorio, reloj e identificadores inyectados.
 use cuentas_claras_dominio::{
     CategoriaCreadaV2, CategoriaJerarquica, CategoriaModificada, CategoriaRenombrada, ErrorDominio,
-    EventoLibro, GeneradorId, Reloj, RepositorioEventos, TipoMovimiento, id_categoria_historica,
+    EventoLibro, GeneradorId, Reloj, RepositorioEventos, TipoMovimiento,
+    id_categoria_gasto_grupo, id_categoria_movimiento,
     normalizar_nombre_categoria, proyectar_categorias,
 };
 use serde::Serialize;
@@ -13,17 +14,7 @@ fn invalido() -> ErrorDominio {
     )
 }
 
-pub fn listar_categorias_jerarquicas<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
-    let eventos = repo.obtener_eventos().map_err(|_| {
-        ErrorDominio::nuevo("almacenamiento", "No se pudieron cargar las categorías.")
-    })?;
-    Ok(proyectar_categorias(&eventos)?
-        .into_iter()
-        .filter(|c| !c.eliminada)
-        .collect())
-}
+pub use crate::consultas_categorias::listar_categorias_jerarquicas;
 
 fn guardar<R: RepositorioEventos>(
     repo: &mut R,
@@ -222,26 +213,16 @@ pub fn eliminar_categoria_jerarquica<R: RepositorioEventos>(
         };
         let usado = match ev.tipo.as_str() {
             "MovimientoRegistrado" => {
-                if let Some(categoria_id) = datos.get("categoria_id").and_then(|v| v.as_str()) {
-                    afectados.iter().any(|c| c.id == categoria_id)
-                } else if let (Some(nombre), Some(tipo)) = (
-                    datos.get("categoria").and_then(|v| v.as_str()),
-                    datos.get("tipo").or_else(|| datos.get("tipo_movimiento")),
-                ) {
-                    tipo.as_str()
-                        .and_then(|valor| TipoMovimiento::desde_str(valor).ok())
-                        .is_some_and(|t| {
-                            afectados
-                                .iter()
-                                .any(|c| c.id == id_categoria_historica(nombre, &t))
-                        })
-                } else {
-                    false
-                }
+                let cid = id_categoria_movimiento(&ev.datos_json)?;
+
+                afectados.iter().any(|c| c.id == cid)
             }
-            "GastoDeGrupoAplicado" => afectados
-                .iter()
-                .any(|c| c.id == id_categoria_historica("Otros gastos", &TipoMovimiento::Gasto)),
+
+            "GastoDeGrupoAplicado" => {
+                let cid = id_categoria_gasto_grupo(&ev.datos_json)?;
+
+                afectados.iter().any(|c| c.id == cid)
+            }
             tipo if tipo.starts_with("Presupuesto") => datos
                 .get("categoria_id")
                 .or_else(|| datos.get("categoriaId"))
