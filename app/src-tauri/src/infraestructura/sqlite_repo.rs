@@ -705,6 +705,8 @@ impl RepositorioSqlite {
             .find(|c| c.id() == cuenta_id)
             .ok_or("La cuenta personal no existe o no está activa.")?;
         let moneda_cuenta = cuenta.moneda();
+        // Categoría vigente ahora: las partes que se apliquen en esta llamada la llevan.
+        let categoria = self.categoria_efectiva_grupo(grupo_id)?;
         let mut conn = self.abrir()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
 
@@ -789,11 +791,11 @@ impl RepositorioSqlite {
                 fecha: p.fecha.clone(),
                 monto: crate::domain::Monto::nuevo(cant, &p.moneda).map_err(|e| e.mensaje)?,
                 incluye_centimos_redondeo: p.recibio_residuo,
-                categoria: None,
+                categoria: Some(categoria.clone()),
             };
 
             let evento = EventoLibro {
-                id: crate::domain::id_evento_gasto_grupo(&p.id, cuenta_id),
+                id: crate::domain::id_evento_gasto_grupo_con_categoria(&p.id, cuenta_id, &categoria,),
                 tipo: "GastoDeGrupoAplicado".to_string(),
                 momento_registro: momento_gasto,
                 dispositivo_origen: "servidor".to_string(),
@@ -994,6 +996,15 @@ impl RepositorioSqlite {
         eventos_cambio: Vec<EventoCambioRecibido>,
     ) -> Result<usize, String> {
         use std::str::FromStr;
+        // Categoría vigente de cada grupo del lote, calculada antes de abrir la transacción.
+        let mut categorias_por_grupo: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        for ev in &eventos_cambio {
+            if ev.tipo == "gasto_grupo" && !categorias_por_grupo.contains_key(&ev.grupo_id) {
+                let categoria = self.categoria_efectiva_grupo(&ev.grupo_id)?;
+                categorias_por_grupo.insert(ev.grupo_id.clone(), categoria);
+            }
+        }
         let mut conn = self.abrir()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
 
@@ -1059,6 +1070,10 @@ impl RepositorioSqlite {
             }
 
             if let Some(cuenta_id) = cuentas_por_grupo.get(&ev.grupo_id) {
+                let categoria = categorias_por_grupo
+                    .get(&ev.grupo_id)
+                    .cloned()
+                    .unwrap_or_else(|| CATEGORIA_GRUPO_POR_DEFECTO.to_string());
                 let cuenta = cuentas
                     .cuentas
                     .iter()
@@ -1083,12 +1098,11 @@ impl RepositorioSqlite {
                     fecha: ev.fecha.clone(),
                     monto: crate::domain::Monto::nuevo(cant, &ev.moneda).map_err(|e| e.mensaje)?,
                     incluye_centimos_redondeo: ev.incluye_centimos_redondeo,
-                    categoria: None,
+                    categoria: Some(categoria.clone()),
                 };
 
                 let evento = EventoLibro {
-                    id: crate::domain::id_evento_gasto_grupo(&ev.id, cuenta_id),
-                    tipo: "GastoDeGrupoAplicado".to_string(),
+                    id: crate::domain::id_evento_gasto_grupo_con_categoria(&ev.id, cuenta_id, &categoria,),tipo: "GastoDeGrupoAplicado".to_string(),
                     momento_registro: momento_gasto,
                     dispositivo_origen: "servidor".to_string(),
                     datos_json: serde_json::to_string(&datos).map_err(|e| e.to_string())?,
@@ -2177,6 +2191,182 @@ mod pruebas_categoria_grupo {
         assert_eq!(
             propio.obtener_categoria_grupo("grupo").unwrap().as_deref(),
             Some("Salud")
+        );
+        let _ = std::fs::remove_file(ruta);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_categoria_partes {
+    use super::*;
+    use crate::domain::{
+        DatosGastoDeGrupoAplicado, ejecutar_crear_cuenta, ejecutar_obtener_detalle_cuenta,
+    };
+
+    fn bd_temporal() -> (RepositorioSqlite, PathBuf) {
+        let ruta = std::env::temp_dir().join(format!("cat_partes_{}.sqlite", uuid::Uuid::new_v4()));
+        (RepositorioSqlite::inicializar(ruta.clone()).unwrap(), ruta)
+    }
+
+    fn usuario(repo: &RepositorioSqlite) -> RepositorioSqlite {
+        repo.para_usuario(&uuid::Uuid::new_v4().to_string()).unwrap()
+    }
+
+    fn parte(id: &str, grupo: &str, cursor: i64) -> EventoCambioRecibido {
+        EventoCambioRecibido {
+            id: id.into(),
+            cursor,
+            tipo: "gasto_grupo".into(),
+            grupo_id: grupo.into(),
+            grupo_nombre: "Viaje".into(),
+            gasto_id: format!("gasto-{id}"),
+            concepto: "Hotel".into(),
+            fecha: "2026-11-20".into(),
+            moneda: "USD".into(),
+            monto_parte: "10.00".into(),
+            incluye_centimos_redondeo: false,
+        }
+    }
+
+    /// (id del gasto del servidor, categoría guardada) en el orden en que se aplicaron.
+    fn categorias_aplicadas(repo: &RepositorioSqlite) -> Vec<(String, Option<String>)> {
+        repo.obtener_eventos()
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.tipo == "GastoDeGrupoAplicado")
+            .map(|e| {
+                let d: DatosGastoDeGrupoAplicado = serde_json::from_str(&e.datos_json).unwrap();
+                (d.evento_servidor_id, d.categoria)
+            })
+            .collect()
+    }
+
+    fn par(id: &str, categoria: &str) -> (String, Option<String>) {
+        (id.to_string(), Some(categoria.to_string()))
+    }
+
+    #[test]
+    fn sin_seleccion_la_parte_lleva_otros_gastos() {
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "100.00", "test")
+                .unwrap();
+        let mut u = usuario(&repo);
+        u.elegir_cuenta_grupo("g", cuenta.id()).unwrap();
+        assert_eq!(u.aplicar_lote_cambios(1, vec![parte("p1", "g", 1)]).unwrap(), 1);
+        assert_eq!(categorias_aplicadas(&u), vec![par("p1", "Otros gastos")]);
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn cambiar_la_categoria_solo_afecta_a_las_partes_futuras() {
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "100.00", "test")
+                .unwrap();
+        let mut u = usuario(&repo);
+        u.elegir_cuenta_grupo("g", cuenta.id()).unwrap();
+
+        u.elegir_categoria_grupo("g", "Transporte").unwrap();
+        u.aplicar_lote_cambios(1, vec![parte("p1", "g", 1)]).unwrap();
+
+        u.elegir_categoria_grupo("g", "Salud").unwrap();
+        u.aplicar_lote_cambios(2, vec![parte("p2", "g", 2)]).unwrap();
+
+        assert_eq!(
+            categorias_aplicadas(&u),
+            vec![par("p1", "Transporte"), par("p2", "Salud")]
+        );
+
+        // Descargar de nuevo todo desde el cursor 0 no reclasifica ni duplica nada.
+        let aplicados = u
+            .aplicar_lote_cambios(2, vec![parte("p1", "g", 1), parte("p2", "g", 2)])
+            .unwrap();
+        assert_eq!(aplicados, 0);
+        assert_eq!(
+            categorias_aplicadas(&u),
+            vec![par("p1", "Transporte"), par("p2", "Salud")]
+        );
+        let detalle = ejecutar_obtener_detalle_cuenta(&u, cuenta.id()).unwrap();
+        assert_eq!(detalle.saldo_actual, "80.00");
+        assert_eq!(detalle.movimientos.len(), 2);
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn las_partes_pendientes_toman_la_categoria_vigente_al_elegir_cuenta() {
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "100.00", "test")
+                .unwrap();
+        let mut u = usuario(&repo);
+        assert_eq!(u.aplicar_lote_cambios(1, vec![parte("p1", "g", 1)]).unwrap(), 0);
+        assert!(categorias_aplicadas(&u).is_empty());
+
+        u.elegir_categoria_grupo("g", "Salud").unwrap();
+        assert_eq!(u.elegir_cuenta_grupo("g", cuenta.id()).unwrap(), 1);
+        assert_eq!(categorias_aplicadas(&u), vec![par("p1", "Salud")]);
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn una_categoria_que_ya_no_esta_disponible_cae_en_otros_gastos() {
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "100.00", "test")
+                .unwrap();
+        let mut u = usuario(&repo);
+        u.elegir_cuenta_grupo("g", cuenta.id()).unwrap();
+        // Simula una categoría elegida que ya no existe o está archivada.
+        u.abrir()
+            .unwrap()
+            .execute(
+                &u.sql("INSERT INTO categorias_grupos (grupo_id, categoria) VALUES ('g', 'Archivada')"),
+                [],
+            )
+            .unwrap();
+        u.aplicar_lote_cambios(1, vec![parte("p1", "g", 1)]).unwrap();
+        assert_eq!(categorias_aplicadas(&u), vec![par("p1", "Otros gastos")]);
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn cada_grupo_del_lote_usa_su_propia_categoria() {
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "100.00", "test")
+                .unwrap();
+        let mut u = usuario(&repo);
+        u.elegir_cuenta_grupo("g1", cuenta.id()).unwrap();
+        u.elegir_cuenta_grupo("g2", cuenta.id()).unwrap();
+        u.elegir_categoria_grupo("g1", "Transporte").unwrap();
+        u.aplicar_lote_cambios(2, vec![parte("p1", "g1", 1), parte("p2", "g2", 2)])
+            .unwrap();
+        assert_eq!(
+            categorias_aplicadas(&u),
+            vec![par("p1", "Transporte"), par("p2", "Otros gastos")]
+        );
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[test]
+    fn la_categoria_de_un_usuario_no_afecta_a_otro_en_el_mismo_dispositivo() {
+        let (mut repo, ruta) = bd_temporal();
+        let cuenta =
+            ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "100.00", "test")
+                .unwrap();
+        let mut ana = usuario(&repo);
+        let mut beto = usuario(&repo);
+        ana.elegir_cuenta_grupo("g", cuenta.id()).unwrap();
+        beto.elegir_cuenta_grupo("g", cuenta.id()).unwrap();
+        ana.elegir_categoria_grupo("g", "Transporte").unwrap();
+
+        ana.aplicar_lote_cambios(1, vec![parte("pa", "g", 1)]).unwrap();
+        beto.aplicar_lote_cambios(1, vec![parte("pb", "g", 1)]).unwrap();
+
+        assert_eq!(
+            categorias_aplicadas(&ana),
+            vec![par("pa", "Transporte"), par("pb", "Otros gastos")]
         );
         let _ = std::fs::remove_file(ruta);
     }
