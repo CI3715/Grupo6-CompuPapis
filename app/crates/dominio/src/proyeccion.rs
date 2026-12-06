@@ -109,6 +109,7 @@ pub(crate) struct ProyeccionLibro {
     pub(crate) monedas: Vec<Moneda>,
     pub(crate) tasas: Vec<TasaCambio>,
     pub(crate) moneda_base: String,
+    pub(crate) historial_valoraciones: HistorialValoraciones,
     pub(crate) eventos_servidor_aplicados: HashSet<String>,
 }
 
@@ -238,6 +239,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
     let mut monedas = catalogo_monedas();
     let mut tasas = Vec::new();
     let mut moneda_base = "USD".to_string();
+    let mut historial_valoraciones = HistorialValoraciones::default();
     let mut ids_movimientos = HashSet::new();
     let mut eventos_servidor_aplicados = HashSet::new();
     let mut gastos_por_servidor: HashMap<String, DatosGastoDeGrupoAplicado> = HashMap::new();
@@ -248,7 +250,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
 
     let ordenados = ordenar_eventos_determinista(eventos);
 
-    for ev in ordenados {
+    for (orden, ev) in ordenados.into_iter().enumerate() {
         if let Some(anterior) = eventos_aplicados.insert(ev.id.clone(), ev) {
             if !eventos_equivalentes(anterior, ev) {
                 return Err(error_libro());
@@ -303,6 +305,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 ) {
                     Ok(nueva) => {
                         if nueva == t {
+                            historial_valoraciones.registrar_tasa(
+                                &nueva, orden,
+                            )?;
                             tasas.push(nueva);
                         } else {
                             return Err(error_libro());
@@ -323,6 +328,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
 
                 match pos {
                     Some(i) => {
+                        historial_valoraciones.retirar_tasa(
+                            &dato.tasa_id, orden,
+                        )?;
                         tasas.remove(i);
                     }
                     None => return Err(error_libro()),
@@ -452,6 +460,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     }
                     TipoMovimiento::Gasto => {
                         cta.gastos = sumar_exacto(cta.gastos, cant)?;
+                        historial_valoraciones.registrar_gasto(
+                            &d.movimiento_id, orden,
+                        );
                         ("gasto", -cant)
                     }
                 };
@@ -606,6 +617,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 .cantidad();
 
                 cta.gastos = sumar_exacto(cta.gastos, cant)?;
+                historial_valoraciones.registrar_gasto(
+                    &d.movimiento_id, orden,
+                );
                 cta.originales.insert(
                     d.movimiento_id.clone(),
                     (
@@ -713,6 +727,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         monedas,
         tasas,
         moneda_base,
+        historial_valoraciones,    
         eventos_servidor_aplicados,
     })
 }

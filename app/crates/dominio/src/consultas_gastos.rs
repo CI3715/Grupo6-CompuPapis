@@ -1,7 +1,7 @@
 use crate::{
     CategoriaJerarquica, ErrorDominio, EventoLibro, Moneda,
     ProyeccionLibro, TasaAplicable, TasaCambio, TipoMovimiento,
-    buscar_moneda_en, buscar_tasa_aplicable, error_libro,
+    HistorialValoraciones, buscar_moneda_en, error_libro,
     ids_de_categoria, proyectar_libro,
 };
 use crate::eventos_e9::mes_valido;
@@ -43,6 +43,8 @@ pub struct DatosConsultaGastos {
     pub monedas: Vec<Moneda>,
     pub tasas: Vec<TasaCambio>,
     pub moneda_base: String,
+    #[serde(skip)]
+    pub(crate) historial_valoraciones: HistorialValoraciones,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -160,6 +162,7 @@ fn datos_desde_libro(
         monedas: libro.monedas,
         tasas: libro.tasas,
         moneda_base: libro.moneda_base,
+        historial_valoraciones: libro.historial_valoraciones,
     })
 }
 
@@ -207,13 +210,7 @@ pub fn tasa_para_gasto(
     datos: &DatosConsultaGastos,
 ) -> Result<TasaAplicable, ErrorDominio> {
     let base = buscar_moneda_en(moneda_base, &datos.monedas)?;
-
-    buscar_tasa_aplicable(
-        &gasto.moneda,
-        &base.codigo,
-        gasto.fecha,
-        &datos.tasas,
-    )
+    datos.historial_valoraciones.buscar(gasto, &base.codigo)
 }
 
 pub fn consultar_datos_gastos(
