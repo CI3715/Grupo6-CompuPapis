@@ -233,7 +233,6 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
     let mut eventos_aplicados = HashMap::new();
     let mut cuentas_orden = Vec::new();
     let mut cuentas: HashMap<String, EstadoCuentaInterno> = HashMap::new();
-    let mut categorias = categorias_de_fabrica();
     // Inicializa el catálogo con las monedas de fábrica y USD como base
     let mut monedas = catalogo_monedas();
     let mut tasas = Vec::new();
@@ -386,22 +385,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     },
                 );
             }
-            "CategoriaCreada" => {
-                let d: DatosCategoriaCreada =
-                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
-                if d.nombre.trim().is_empty() {
-                    return Err(error_libro());
-                }
-                if !categorias
-                    .iter()
-                    .any(|c| c.tipo == d.tipo && c.nombre.to_lowercase() == d.nombre.to_lowercase())
-                {
-                    categorias.push(Categoria {
-                        nombre: d.nombre,
-                        tipo: d.tipo,
-                    });
-                }
-            }
+            "CategoriaCreada" => {}
             "MovimientoRegistrado" => {
                 let almacenado: MovimientoAlmacenado =
                     serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
@@ -635,16 +619,25 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 gastos_por_servidor.insert(d.evento_servidor_id.clone(), d.clone());
 
                 let dec = moneda.decimales as usize;
-                let id = id_categoria_gasto_grupo(&ev.datos_json)?;
+                let (id, asignada) =
+                    crate::categorias_historicas::referencia_gasto_grupo(
+                        &ev.datos_json,
+                    )?;
 
                 let cat = resolver_categoria(
                     &catalogo, &id, &TipoMovimiento::Gasto,
                 )?;
+
+                let nombre = if asignada {
+                    cat.nombre.clone()
+                } else {
+                    d.concepto.clone()
+                };
                 cta.movimientos.push(MovimientoVista {
                     id: d.movimiento_id,
                     fecha: d.fecha,
                     tipo: "gasto".into(),
-                    categoria: cat.nombre.clone(),
+                    categoria: nombre,
                     categoria_id: Some(id),
                     nota: Some(d.concepto),
                     monto: format!("{:.*}", dec, -cant),
@@ -709,11 +702,8 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         destino.movimientos.push(vista);
         destino.saldo_actual()?;
     }
-    categorias = arbol_categorias
-        .iter()
-        .filter(|c| !c.archivada && !c.eliminada && c.padre_id.is_none())
-        .map(categoria_plana)
-        .collect();
+    let categorias =
+        crate::categorias_historicas::categorias_planas(&arbol_categorias);
     Ok(ProyeccionLibro {
         cuentas_orden,
         cuentas,

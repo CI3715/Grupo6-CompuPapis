@@ -405,9 +405,9 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
                     && c.nombre.to_lowercase() == cat_limpia.to_lowercase()
             })
         });
-    let cat_encontrada = seleccion.map(categoria_plana);
 
-    let cat_nombre_oficial = match &cat_encontrada {
+    let cat_nombre_oficial = match seleccion {
+
         Some(c) => c.nombre.clone(),
         None => {
             if proyeccion

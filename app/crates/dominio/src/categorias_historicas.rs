@@ -10,18 +10,16 @@ pub fn id_categoria_historica(
     nombre: &str,
     tipo: &TipoMovimiento,
 ) -> String {
-    // El formato del id debe ser el mismo en todos los dispositivos
-    let tipo = match tipo {
-        TipoMovimiento::Ingreso => "ingreso",
-        TipoMovimiento::Gasto => "gasto",
+    let prefijo = match tipo {
+        TipoMovimiento::Ingreso =>
+            "cuentas-claras:categoria-historica:ingreso",
+        TipoMovimiento::Gasto =>
+            "cuentas-claras:categoria-historica:gasto",
     };
 
-    let clave = format!("{tipo}:{}", nombre.trim().to_lowercase());
+    let nombre = nombre.trim().to_lowercase();
 
-    id_derivado_evento_servidor(
-        "cuentas-claras:categoria-historica",
-        &clave,
-    )
+    id_derivado_evento_servidor(prefijo, &nombre)
 }
 
 pub(crate) fn clave_categoria(
@@ -71,8 +69,17 @@ pub(crate) fn catalogo_historico(
         agregar(&mut cats, &mut ids, cat)?;
     }
 
-    // Recuperamos las categorias viejas antes de aplicar los cambios nuevos
+    let mut vistos: HashMap<&str, &EventoLibro> = HashMap::new();
+
+    // Revisamos cada evento una sola vez
     for ev in ordenar_eventos_determinista(eventos) {
+        if let Some(anterior) = vistos.insert(ev.id.as_str(), ev) {
+            if !crate::eventos_equivalentes(anterior, ev) {
+                return Err(error_libro());
+            }
+
+            continue;
+        }
         let cat = match ev.tipo.as_str() {
             "CategoriaCreada" => {
                 let d: DatosCategoriaCreada =
@@ -121,15 +128,46 @@ struct ReferenciaGrupo {
     categoria_id: Option<String>,
 }
 
-pub fn id_categoria_gasto_grupo(
+pub(crate) fn referencia_gasto_grupo(
     datos: &str,
-) -> Result<String, ErrorDominio> {
+) -> Result<(String, bool), ErrorDominio> {
     let d: ReferenciaGrupo = serde_json::from_str(datos)
         .map_err(|_| error_libro())?;
 
-    Ok(clave_categoria(
-        d.categoria_id.as_deref(),
-        "Otros gastos",
-        &TipoMovimiento::Gasto,
-    ))
+    match d.categoria_id {
+        Some(id) => Ok((id, true)),
+        None => Ok((
+            id_categoria_historica(
+                "Otros gastos",
+                &TipoMovimiento::Gasto,
+            ),
+            false,
+        )),
+    }
+}
+
+pub fn id_categoria_gasto_grupo(
+    datos: &str,
+) -> Result<String, ErrorDominio> {
+    let (id, _) = referencia_gasto_grupo(datos)?;
+    Ok(id)
+}
+
+pub(crate) fn categorias_planas(
+    cats: &[CategoriaJerarquica],
+) -> Vec<Categoria> {
+    let mut lista = Vec::new();
+
+    for c in cats {
+        if c.archivada || c.eliminada || c.padre_id.is_some() {
+            continue;
+        }
+
+        lista.push(Categoria {
+            nombre: c.nombre.clone(),
+            tipo: c.tipo.clone(),
+        });
+    }
+
+    lista
 }

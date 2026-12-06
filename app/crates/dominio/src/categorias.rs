@@ -1,6 +1,6 @@
 //! Categorías jerárquicas reconstruidas a partir del libro inmutable.
 use crate::{
-    Categoria, ErrorDominio, EventoLibro, TipoMovimiento,
+    ErrorDominio, EventoLibro, TipoMovimiento,
     ordenar_eventos_determinista,
 };
 use serde::{Deserialize, Serialize};
@@ -155,10 +155,4 @@ pub fn proyectar_categorias(
     Ok(categorias)
 }
 
-/// Vista anterior para consumidores de categorías planas.
-pub fn categoria_plana(c: &CategoriaJerarquica) -> Categoria {
-    Categoria {
-        nombre: c.nombre.clone(),
-        tipo: c.tipo.clone(),
-    }
-}
+
