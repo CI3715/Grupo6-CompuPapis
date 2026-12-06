@@ -11,6 +11,8 @@ import {
   trazoLinea,
 } from "@/lib/graficas";
 
+import type { TasaFaltante } from "@/lib/tipos";
+
 export interface ItemBarra {
   id: string;
   etiqueta: string;
@@ -97,13 +99,41 @@ const ANCHO = 600;
 const ALTO = 200;
 const MARGEN = 16;
 
+// Marca de un mes que no se dibuja porque falta una tasa.
+function MarcaFaltante({
+  x,
+  mes,
+  tasa,
+}: {
+  x: number;
+  mes: string;
+  tasa: TasaFaltante | null;
+}) {
+  const texto = tasa
+    ? `${etiquetaMes(mes)}: falta la tasa de ${tasa.origen} a ${tasa.destino}`
+    : `${etiquetaMes(mes)}: falta una tasa`;
+  return (
+    <g>
+      <title>{texto}</title>
+      <line
+        x1={x}
+        x2={x}
+        y1={MARGEN}
+        y2={ALTO - MARGEN}
+        className="grafica-faltante-linea"
+      />
+      <circle cx={x} cy={ALTO - MARGEN} r="5" className="grafica-faltante-punto" />
+    </g>
+  );
+}
+
 export function GraficaLinea({
   titulo,
   meses,
   formatear,
 }: {
   titulo: string;
-  meses: { mes: string; valor: string | null }[];
+  meses: { mes: string; valor: string | null; tasaFaltante?: TasaFaltante | null }[];
   formatear: (valor: string) => string;
 }) {
   const puntos = puntosLinea(
@@ -114,6 +144,7 @@ export function GraficaLinea({
   );
   const trazo = trazoLinea(puntos);
   const etiquetas = indicesEtiquetas(meses.length);
+  const hayFaltantes = meses.some((m) => m.valor === null);
 
   return (
     <figure className="grafica-linea">
@@ -130,6 +161,16 @@ export function GraficaLinea({
           y2={ALTO - MARGEN}
           className="grafica-eje"
         />
+        {meses.map((m, i) =>
+          m.valor === null ? (
+            <MarcaFaltante
+              key={`faltante-${m.mes}`}
+              x={posicionX(i, meses.length, ANCHO, MARGEN)}
+              mes={m.mes}
+              tasa={m.tasaFaltante ?? null}
+            />
+          ) : null,
+        )}
         {trazo && <path d={trazo} className="grafica-trazo" />}
         {puntos.map((p, i) => {
           const valor = meses[i].valor;
@@ -157,6 +198,12 @@ export function GraficaLinea({
           );
         })}
       </div>
+      {hayFaltantes && (
+        <p className="field-hint grafica-nota-faltante">
+          <i className="grafica-muestra grafica-muestra-faltante" aria-hidden="true" />
+          Línea punteada: mes sin tasa de cambio, no se dibuja.
+        </p>
+      )}
     </figure>
   );
 }
@@ -167,7 +214,13 @@ export function GraficaAgrupada({
   formatear,
 }: {
   titulo: string;
-  meses: { mes: string; ingresos: string | null; gastos: string | null; neto: string | null }[];
+  meses: {
+    mes: string;
+    ingresos: string | null;
+    gastos: string | null;
+    neto: string | null;
+    tasaFaltante?: TasaFaltante | null;
+  }[];
   formatear: (valor: string) => string;
 }) {
   const geo = geometriaAgrupada(meses, ANCHO, ALTO, MARGEN);
@@ -176,13 +229,29 @@ export function GraficaAgrupada({
   const trazo = trazoLinea(geo.meses.map((m) => m.neto));
   const etiquetas = indicesEtiquetas(meses.length);
   const texto = (v: string | null) => (v === null ? "falta tasa" : formatear(v));
+  const hayFaltantes = meses.some((m) => m.neto === null);
 
   return (
     <figure className="grafica-linea">
       <div className="grafica-leyenda" aria-hidden="true">
-        <span><i className="grafica-muestra grafica-muestra-ingreso" />Ingresos</span>
-        <span><i className="grafica-muestra grafica-muestra-gasto" />Gastos</span>
-        <span><i className="grafica-muestra grafica-muestra-neto" />Neto</span>
+        <span>
+          <i className="grafica-muestra grafica-muestra-ingreso" />
+          Ingresos
+        </span>
+        <span>
+          <i className="grafica-muestra grafica-muestra-gasto" />
+          Gastos
+        </span>
+        <span>
+          <i className="grafica-muestra grafica-muestra-neto" />
+          Neto
+        </span>
+        {hayFaltantes && (
+          <span>
+            <i className="grafica-muestra grafica-muestra-faltante" />
+            Mes sin tasa
+          </span>
+        )}
       </div>
       <svg
         viewBox={`0 0 ${ANCHO} ${ALTO}`}
@@ -190,7 +259,23 @@ export function GraficaAgrupada({
         aria-label={titulo}
         className="grafica-linea-svg"
       >
-        <line x1={MARGEN} x2={ANCHO - MARGEN} y1={geo.cero} y2={geo.cero} className="grafica-eje" />
+        <line
+          x1={MARGEN}
+          x2={ANCHO - MARGEN}
+          y1={geo.cero}
+          y2={geo.cero}
+          className="grafica-eje"
+        />
+        {geo.meses.map((m, i) =>
+          meses[i].neto === null ? (
+            <MarcaFaltante
+              key={`faltante-${meses[i].mes}`}
+              x={m.centro}
+              mes={meses[i].mes}
+              tasa={meses[i].tasaFaltante ?? null}
+            />
+          ) : null,
+        )}
         {geo.meses.map((m, i) => {
           const datos = meses[i];
           const mes = etiquetaMes(datos.mes);
@@ -224,7 +309,13 @@ export function GraficaAgrupada({
         {trazo && <path d={trazo} className="grafica-trazo" />}
         {geo.meses.map((m, i) =>
           m.neto ? (
-            <circle key={meses[i].mes} cx={m.neto.x} cy={m.neto.y} r="6" className="grafica-punto">
+            <circle
+              key={meses[i].mes}
+              cx={m.neto.x}
+              cy={m.neto.y}
+              r="6"
+              className="grafica-punto"
+            >
               <title>{`${etiquetaMes(meses[i].mes)} · Neto: ${texto(meses[i].neto)}`}</title>
             </circle>
           ) : null,
@@ -235,7 +326,9 @@ export function GraficaAgrupada({
           <span
             key={meses[i].mes}
             className="grafica-mes"
-            style={{ left: `${(centroBanda(i, meses.length, ANCHO, MARGEN) / ANCHO) * 100}%` }}
+            style={{
+              left: `${(centroBanda(i, meses.length, ANCHO, MARGEN) / ANCHO) * 100}%`,
+            }}
           >
             {etiquetaMes(meses[i].mes)}
           </span>

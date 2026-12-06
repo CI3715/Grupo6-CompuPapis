@@ -242,6 +242,7 @@ const TITULOS_PANTALLA: Record<Pantalla, string> = {
   informes: "Informes",
   respaldo: "Respaldo y sincronización",
   categorias: "Categorías",
+  version: "Acerca de",
 };
 
 export default function AppShell({
@@ -326,7 +327,18 @@ export default function AppShell({
               )}
             </div>
           </details>
-
+                    <button
+            type="button"
+            className={`btn btn-ghost btn-sm sidebar-acerca-btn ${
+              pantallaActual === "version" && vistaAuth === "ninguna" ? "is-active" : ""
+            }`}
+            onClick={() => {
+              onCambiarVistaAuth("ninguna");
+              onCambiarPantalla("version");
+            }}
+          >
+            Acerca de
+          </button>
           {usuario ? (
             <div className="sidebar-user-card">
               <button
@@ -490,6 +502,18 @@ export default function AppShell({
         <div className="app-content-scroll">{children}</div>
 
         {/* BARRA DE NAVEGACIÓN INFERIOR EN MÓVIL (ESTILO CASHEA) */}
+        <div className="app-mobile-infobar">
+          <button
+            type="button"
+            className="btn-link"
+            onClick={() => {
+              onCambiarVistaAuth("ninguna");
+              onCambiarPantalla("version");
+            }}
+          >
+            Acerca de
+          </button>
+        </div>
         <nav className="app-bottom-nav" aria-label="Navegación móvil">
           {ITEMS_NAV.map((item) => {
             const activo =

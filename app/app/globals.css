@@ -384,6 +384,26 @@ textarea {
   width: 100%;
 }
 
+.sidebar-acerca-btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.sidebar-acerca-btn.is-active {
+  background-color: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.app-mobile-infobar {
+  display: none;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 16px;
+  background-color: var(--bg-card);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
 /* Columna principal derecha */
 .fintech-main {
   flex: 1;
@@ -1969,6 +1989,37 @@ textarea {
   white-space: nowrap;
 }
 
+.grafica-faltante-linea {
+  stroke: var(--warning-border);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-faltante-punto {
+  fill: var(--bg-card);
+  stroke: var(--warning-border);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-muestra-faltante {
+  width: 3px;
+  height: 12px;
+  border-radius: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--warning-border) 0 3px,
+    transparent 3px 5px
+  );
+}
+
+.grafica-nota-faltante {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 640px) {
   .tabla-valores thead {
     display: none;
@@ -1996,6 +2047,8 @@ textarea {
   }
 }
 
+
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
@@ -2004,6 +2057,10 @@ textarea {
 @media (max-width: 860px) {
   .app-sidebar {
     display: none;
+  }
+
+  .app-mobile-infobar {
+    display: flex;
   }
 
   .app-bottom-nav {

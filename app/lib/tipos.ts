@@ -86,7 +86,7 @@ export interface DetalleCuenta {
 }
 
 export type Pantalla =
-  "cuentas" | "categorias" | "patrimonio" | "tasas" | "informes" | "social" | "respaldo";
+  "cuentas" | "categorias" | "patrimonio" | "tasas" | "informes" | "social" | "respaldo" | "version";
 
 export type TipoInforme = "patrimonio" | "gastos" | "evolucion";
 
