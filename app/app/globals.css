@@ -1918,6 +1918,84 @@ textarea {
   background-color: var(--brand-primary);
 }
 
+.tabla-valores-contenedor {
+  margin-top: 16px;
+}
+
+.tabla-valores {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.tabla-valores th,
+.tabla-valores td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabla-valores thead th {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.tabla-valores th:first-child {
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.tabla-valores thead th:first-child {
+  color: var(--text-muted);
+}
+
+.tabla-fila-secundaria th,
+.tabla-fila-secundaria td {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.solo-lectores {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .tabla-valores thead {
+    display: none;
+  }
+
+  .tabla-valores tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .tabla-valores th,
+  .tabla-valores td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    border-bottom: 0;
+  }
+
+  .tabla-valores td::before {
+    content: attr(data-etiqueta);
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+}
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */

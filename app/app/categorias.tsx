@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { agruparActivas, contarDuplicadas, contarSubcategorias, listarArchivadas, type CategoriaArchivada, } from "@/lib/categorias";
 import type {
-  Categoria,
   CategoriaConHijas,
   CategoriaNodo,
   ErrorDominio,

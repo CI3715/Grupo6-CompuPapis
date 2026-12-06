@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { GraficaAgrupada } from "@/app/graficas";
+import { GraficaAgrupada, TablaValores } from "@/app/graficas";
 import { etiquetaMes } from "@/lib/graficas";
 import { consultarInformeEvolucion, sinDatos, validarRango } from "@/lib/informes";
 import type { FiltrosInforme, InformeEvolucion } from "@/lib/tipos";
@@ -37,10 +37,7 @@ export default function InformeEvolucionPantalla({
         setEstado({
           clave,
           informe: null,
-          error:
-            e.campo === "general"
-              ? "Este informe todavía no está disponible."
-              : e.mensaje,
+          error: e.mensaje,
         });
       });
     return () => {
@@ -104,7 +101,7 @@ export default function InformeEvolucionPantalla({
             Consultando evolución…
           </p>
         ) : actual.error ? (
-          <div className="offline-notice" role="status">
+          <div className="error-alert" role="alert">
             {actual.error}
           </div>
         ) : informe &&
@@ -117,11 +114,26 @@ export default function InformeEvolucionPantalla({
           </div>
         ) : (
           informe && (
-            <GraficaAgrupada
-              titulo={`Ingresos, gastos y neto por mes en ${base}`}
-              meses={informe.meses}
-              formatear={formatear}
-            />
+            <>
+              <GraficaAgrupada
+                titulo={`Ingresos, gastos y neto por mes en ${base}`}
+                meses={informe.meses}
+                formatear={formatear}
+              />
+              <TablaValores
+                titulo={`Ingresos, gastos y neto por mes en ${base}`}
+                columnas={["Mes", "Ingresos", "Gastos", "Neto"]}
+                filas={informe.meses.map((m) => ({
+                  id: m.mes,
+                  celdas: [
+                    etiquetaMes(m.mes),
+                    ...[m.ingresos, m.gastos, m.neto].map((v) =>
+                      v === null ? "Falta tasa" : formatear(v),
+                    ),
+                  ],
+                }))}
+              />
+            </>
           )
         )}
       </section>

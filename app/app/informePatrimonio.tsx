@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { GraficaLinea } from "@/app/graficas";
+import { GraficaLinea, TablaValores } from "@/app/graficas";
 import { consultarInformePatrimonio, sinDatos, validarRango } from "@/lib/informes";
 import { etiquetaMes } from "@/lib/graficas";
 import type { FiltrosInforme, InformePatrimonio } from "@/lib/tipos";
@@ -38,10 +38,7 @@ export default function EvolucionPatrimonio({
           clave,
           informe: null,
           // Un fallo técnico (p. ej. el comando aún no existe) no es un error del usuario.
-          error:
-            e.campo === "general"
-              ? "La evolución mensual todavía no está disponible."
-              : e.mensaje,
+          error: e.mensaje,
         });
       });
     return () => {
@@ -67,8 +64,8 @@ export default function EvolucionPatrimonio({
           Consultando evolución…
         </p>
       ) : actual.error ? (
-        <div className="offline-notice" role="status">
-          {actual.error}
+        <div className="error-alert" role="alert">
+            {actual.error}
         </div>
       ) : informe && sinDatos(informe.evolucion.map((p) => p.valor)) ? (
         <div className="empty-state">
@@ -84,6 +81,19 @@ export default function EvolucionPatrimonio({
               titulo={`Evolución del patrimonio en ${informe.monedaBase}`}
               meses={informe.evolucion}
               formatear={(v) => formatearEnBase(informe.monedaBase, v)}
+            />
+            <TablaValores
+              titulo={`Patrimonio al cierre de cada mes en ${informe.monedaBase}`}
+              columnas={["Mes", `Patrimonio en ${informe.monedaBase}`]}
+              filas={informe.evolucion.map((p) => ({
+                id: p.mes,
+                celdas: [
+                  etiquetaMes(p.mes),
+                  p.valor === null
+                    ? "Falta tasa"
+                    : formatearEnBase(informe.monedaBase, p.valor),
+                ],
+              }))}
             />
             {faltantes.length > 0 && (
               <div className="warning-alert" role="status">

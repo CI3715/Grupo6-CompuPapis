@@ -47,10 +47,7 @@ export default function InformeGastosPantalla({
         setEstado({
           clave,
           informe: null,
-          error:
-            e.campo === "general"
-              ? "Este informe todavía no está disponible."
-              : e.mensaje,
+          error: e.mensaje,
         });
       });
     return () => {
@@ -121,7 +118,7 @@ export default function InformeGastosPantalla({
             Consultando gastos…
           </p>
         ) : actual.error ? (
-          <div className="offline-notice" role="status">
+          <div className="error-alert" role="alert">
             {actual.error}
           </div>
         ) : informe && sinDatos(informe.categorias.map((c) => c.total)) ? (

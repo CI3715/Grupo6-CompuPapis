@@ -244,3 +244,55 @@ export function GraficaAgrupada({
     </figure>
   );
 }
+
+export interface FilaTabla {
+  id: string;
+  celdas: string[]; // la primera es el encabezado de la fila
+  secundaria?: boolean; // p. ej. una subcategoría
+}
+
+export function TablaValores({
+  titulo,
+  columnas,
+  filas,
+}: {
+  titulo: string;
+  columnas: string[];
+  filas: FilaTabla[];
+}) {
+  if (filas.length === 0) return null;
+  return (
+    <details className="grafica-desglose tabla-valores-contenedor">
+      <summary>Ver valores exactos</summary>
+      <table className="tabla-valores">
+        <caption className="solo-lectores">{titulo}</caption>
+        <thead>
+          <tr>
+            {columnas.map((c) => (
+              <th key={c} scope="col">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((f) => (
+            <tr key={f.id} className={f.secundaria ? "tabla-fila-secundaria" : undefined}>
+              {f.celdas.map((celda, i) =>
+                i === 0 ? (
+                  <th key={columnas[i]} scope="row" data-etiqueta={columnas[i]}>
+                    {celda}
+                  </th>
+                ) : (
+                  <td key={columnas[i]} data-etiqueta={columnas[i]}>
+                    {celda}
+                  </td>
+                ),
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
