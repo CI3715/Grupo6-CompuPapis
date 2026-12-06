@@ -14,17 +14,7 @@ fn invalido() -> ErrorDominio {
     )
 }
 
-pub fn listar_categorias_jerarquicas<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
-    let eventos = repo.obtener_eventos().map_err(|_| {
-        ErrorDominio::nuevo("almacenamiento", "No se pudieron cargar las categorías.")
-    })?;
-    Ok(proyectar_categorias(&eventos)?
-        .into_iter()
-        .filter(|c| !c.eliminada)
-        .collect())
-}
+pub use crate::consultas_categorias::listar_categorias_jerarquicas;
 
 fn guardar<R: RepositorioEventos>(
     repo: &mut R,

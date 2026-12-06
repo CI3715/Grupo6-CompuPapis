@@ -1,5 +1,6 @@
 //! Casos de uso independientes de Tauri y de la persistencia concreta.
 pub mod categorias;
+pub mod consultas_categorias;
 pub mod fusion_eventos;
 pub mod respaldo;
 pub mod sincronizacion_personal;

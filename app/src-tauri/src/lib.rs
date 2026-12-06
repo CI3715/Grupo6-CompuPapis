@@ -441,12 +441,23 @@ fn crear_categoria(
 #[tauri::command]
 fn listar_categorias_jerarquicas(
     state: State<'_, AppState>,
+    estado: Option<String>,
+    tipo: Option<String>,
+    categoria_id: Option<String>,
 ) -> Result<Vec<domain::CategoriaJerarquica>, ErrorDominio> {
     let repo = state
         .repo
         .lock()
-        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    cuentas_claras_aplicacion::categorias::listar_categorias_jerarquicas(&*repo)
+        .map_err(|_| ErrorDominio::nuevo(
+            "general", "Error de acceso al almacenamiento."
+        ))?;
+
+    cuentas_claras_aplicacion::consultas_categorias::consultar_categorias_locales(
+        &*repo,
+        estado.as_deref(),
+        tipo.as_deref(),
+        categoria_id.as_deref(),
+    )
 }
 
 #[tauri::command]

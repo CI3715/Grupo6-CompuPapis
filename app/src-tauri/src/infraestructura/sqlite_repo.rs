@@ -1134,6 +1134,20 @@ impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizaci
 }
 
 impl RepositorioEventos for RepositorioSqlite {
+    fn obtener_eventos_categorias(&self) -> Result<Vec<EventoLibro>, String> {
+        let conn = self.abrir()?;
+
+        leer_eventos_sql(
+            &conn,
+            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+            FROM eventos_libro
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6)
+            ORDER BY rowid ASC",
+            rusqlite::params_from_iter(
+                crate::domain::TIPOS_EVENTOS_CATEGORIAS
+            ),
+        )
+    }
     fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
         let conn = self.abrir()?;
 

@@ -40,6 +40,15 @@ pub trait GeneradorId {
 pub use GeneradorId as GeneradorIdDominio;
 pub use Reloj as RelojDominio;
 
+pub const TIPOS_EVENTOS_CATEGORIAS: [&str; 6] = [
+    "CategoriaCreada",
+    "MovimientoRegistrado",
+    "CategoriaJerarquicaCreada",
+    "CategoriaRenombrada",
+    "CategoriaArchivada",
+    "CategoriaEliminada",
+];
+
 pub trait RepositorioEventos {
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String>;
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String>;
@@ -54,6 +63,16 @@ pub trait RepositorioEventos {
 
         let ordenados = ordenar_eventos_determinista(&nuevos);
         Ok(ordenados.into_iter().cloned().collect())
+    }
+    
+    fn obtener_eventos_categorias(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut eventos = self.obtener_eventos()?;
+
+        eventos.retain(|ev| {
+            TIPOS_EVENTOS_CATEGORIAS.contains(&ev.tipo.as_str())
+        });
+
+        Ok(eventos)
     }
 
     /// Solo para eventos recién creados: conserva el orden causal si el reloj retrocede.
