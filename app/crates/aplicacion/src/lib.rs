@@ -3,6 +3,7 @@ pub mod categorias;
 pub mod consultas_categorias;
 pub mod consultas_movimientos;
 pub mod consultas_presupuestos;
+pub mod consultas_gastos;
 pub mod fusion_eventos;
 pub mod respaldo;
 pub mod sincronizacion_personal;

@@ -462,6 +462,24 @@ fn consultar_historial_presupuestos(
 }
 
 #[tauri::command]
+fn consultar_datos_gastos(
+    state: State<'_, AppState>,
+    filtro: Option<domain::FiltroGastos>,
+) -> Result<domain::DatosConsultaGastos, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    let filtro = filtro.unwrap_or_default();
+
+    cuentas_claras_aplicacion::consultas_gastos::consultar_datos_gastos_locales(
+        &*repo, &filtro,
+    )
+}
+
+#[tauri::command]
 fn listar_categorias(state: State<'_, AppState>) -> Result<Vec<Categoria>, ErrorDominio> {
     let repo = state
         .repo
@@ -937,6 +955,7 @@ pub fn run() {
             consultar_movimientos,
             listar_presupuestos,
             consultar_historial_presupuestos,
+            consultar_datos_gastos,
             listar_categorias,
             crear_categoria,
             listar_categorias_jerarquicas,
