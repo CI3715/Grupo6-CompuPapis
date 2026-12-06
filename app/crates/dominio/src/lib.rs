@@ -28,7 +28,8 @@ pub use proyeccion::*;
 pub(crate) use proyeccion::{
     ProyeccionLibro, error_libro, proyectar_libro, sumar_exacto, validar_efecto_subtotal,
 };
-
+mod consultas_movimientos;
+pub use consultas_movimientos::*;
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }

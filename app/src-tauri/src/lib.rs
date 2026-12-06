@@ -410,6 +410,24 @@ fn obtener_detalle_cuenta(
 }
 
 #[tauri::command]
+fn consultar_movimientos(
+    state: State<'_, AppState>,
+    filtro: Option<domain::FiltroMovimientos>,
+) -> Result<domain::ResultadoMovimientos, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    let filtro = filtro.unwrap_or_default();
+
+    cuentas_claras_aplicacion::consultas_movimientos::consultar_movimientos_locales(
+        &*repo, &filtro,
+    )
+}
+
+#[tauri::command]
 fn listar_categorias(state: State<'_, AppState>) -> Result<Vec<Categoria>, ErrorDominio> {
     let repo = state
         .repo
@@ -882,6 +900,7 @@ pub fn run() {
             listar_cuentas,
             crear_cuenta,
             obtener_detalle_cuenta,
+            consultar_movimientos,
             listar_categorias,
             crear_categoria,
             listar_categorias_jerarquicas,

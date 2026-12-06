@@ -104,6 +104,7 @@ pub(crate) struct ProyeccionLibro {
     pub(crate) cuentas_orden: Vec<String>,
     pub(crate) cuentas: HashMap<String, EstadoCuentaInterno>,
     pub(crate) categorias: Vec<Categoria>,
+    pub(crate) arbol_categorias: Vec<CategoriaJerarquica>,
     // Almacena el catálogo dinámico de monedas y la moneda base activa
     pub(crate) monedas: Vec<Moneda>,
     pub(crate) tasas: Vec<TasaCambio>,
@@ -708,6 +709,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         cuentas_orden,
         cuentas,
         categorias,
+        arbol_categorias,
         monedas,
         tasas,
         moneda_base,
