@@ -10,6 +10,7 @@ import PantallaRespaldo from "@/app/respaldo";
 import DiagnosticoLibro from "@/app/diagnostico-libro";
 import PantallaSocial from "@/app/social";
 import PantallaTasas from "@/app/tasas";
+import PantallaInformes from "@/app/informes";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
 import {
@@ -535,6 +536,8 @@ export default function MisCuentasPage() {
         onIr={() => irAPantalla("tasas")}
       />
     );
+  } else if (pantalla === "informes") {
+    contenidoPantalla = <PantallaInformes onIrTasas={() => irAPantalla("tasas")} />;
   } else if (pantalla === "tasas") {
     contenidoPantalla = (
       <PantallaTasas
