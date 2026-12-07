@@ -1,29 +1,27 @@
+use crate::GeneradorUuid;
 use crate::domain::*;
-use crate::sqlite_repo::{RepositorioSqlite, EventoCambioRecibido};
 use crate::respaldo::*;
 use crate::sincronizacion_personal::{
-    TransporteCarpeta, InformeSyncPersonal,
-    ejecutar_sincronizacion_personal, TransporteMemoria, TransporteGit, TransporteSincronizacion,
-    ejecutar_sincronizacion_personal_con_cifrador, CLAVE_ULTIMA_SYNC, MAX_REINTENTOS_PUBLICACION,
+    CLAVE_ULTIMA_SYNC, InformeSyncPersonal, MAX_REINTENTOS_PUBLICACION, TransporteCarpeta,
+    TransporteGit, TransporteMemoria, TransporteSincronizacion, ejecutar_sincronizacion_personal,
+    ejecutar_sincronizacion_personal_con_cifrador,
 };
-use crate::GeneradorUuid;
+use crate::sqlite_repo::{EventoCambioRecibido, RepositorioSqlite};
 
 use cuentas_claras_aplicacion::categorias::*;
 use cuentas_claras_aplicacion::consultas_categorias::consultar_categorias_locales;
+use cuentas_claras_aplicacion::consultas_gastos::consultar_datos_gastos_locales;
 use cuentas_claras_aplicacion::consultas_movimientos::consultar_movimientos_locales;
 use cuentas_claras_aplicacion::consultas_presupuestos::{
-    listar_presupuestos_mes, consultar_historial_presupuestos,
+    consultar_historial_presupuestos, listar_presupuestos_mes,
 };
-use cuentas_claras_aplicacion::consultas_gastos::consultar_datos_gastos_locales;
+use cuentas_claras_aplicacion::tasas_monedas::{ejecutar_eliminar_tasa, ejecutar_registrar_tasa};
 use cuentas_claras_aplicacion::valoraciones_gastos::consultar_valoracion_gasto;
-use cuentas_claras_aplicacion::tasas_monedas::{
-    ejecutar_registrar_tasa, ejecutar_eliminar_tasa,
-};
 
 use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 use rusqlite::{Connection, params};
-use serde_json::{json, Value};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 
 const FRASE: &str = "clave-pruebas-entrega9";
@@ -33,9 +31,7 @@ struct LibroPrueba(PathBuf);
 impl LibroPrueba {
     // Creamos una carpeta distinta para cada prueba
     fn nuevo() -> Self {
-        let ruta = std::env::temp_dir().join(
-            format!("bd9-{}", uuid::Uuid::new_v4())
-        );
+        let ruta = std::env::temp_dir().join(format!("bd9-{}", uuid::Uuid::new_v4()));
 
         std::fs::create_dir_all(&ruta).unwrap();
 
@@ -79,28 +75,31 @@ fn evento(tipo: &str, datos: Value) -> EventoLibro {
     }
 }
 
-fn cuenta(
-    repo: &mut RepositorioSqlite,
-    nombre: &str,
-    moneda: &str,
-) -> String {
+fn cuenta(repo: &mut RepositorioSqlite, nombre: &str, moneda: &str) -> String {
     ejecutar_crear_cuenta_con_puertos(
-        repo, nombre, "banco", moneda, "100.00",
-        "prueba", &RelojPrueba, &GeneradorUuid,
+        repo,
+        nombre,
+        "banco",
+        moneda,
+        "100.00",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
     )
     .unwrap()
     .id()
     .to_string()
 }
 
-fn categoria(
-    repo: &mut RepositorioSqlite,
-    nombre: &str,
-    padre: Option<&str>,
-) -> String {
+fn categoria(repo: &mut RepositorioSqlite, nombre: &str, padre: Option<&str>) -> String {
     crear_categoria_jerarquica(
-        repo, nombre, "gasto", padre, "prueba",
-        &RelojPrueba, &GeneradorUuid,
+        repo,
+        nombre,
+        "gasto",
+        padre,
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
     )
     .unwrap()
     .id
@@ -131,29 +130,28 @@ fn movimiento(
     )
     .unwrap();
 
-    detalle.movimientos.iter()
+    detalle
+        .movimientos
+        .iter()
         .find(|m| m.nota.as_deref() == Some(nota))
         .unwrap()
-        .id.clone()
+        .id
+        .clone()
 }
 
-fn limite(
-    tipo: &str,
-    cat: &str,
-    monto: &str,
-    moneda: &str,
-    mes: &str,
-    umbral: u8,
-) -> EventoLibro {
-    evento(tipo, json!({
-        "categoria_id": cat,
-        "monto": {
-            "cantidad": monto,
-            "moneda": moneda
-        },
-        "mes_vigencia": mes,
-        "umbral_aviso": umbral
-    }))
+fn limite(tipo: &str, cat: &str, monto: &str, moneda: &str, mes: &str, umbral: u8) -> EventoLibro {
+    evento(
+        tipo,
+        json!({
+            "categoria_id": cat,
+            "monto": {
+                "cantidad": monto,
+                "moneda": moneda
+            },
+            "mes_vigencia": mes,
+            "umbral_aviso": umbral
+        }),
+    )
 }
 
 fn tasa(
@@ -164,8 +162,15 @@ fn tasa(
     fecha: &str,
 ) -> TasaCambio {
     ejecutar_registrar_tasa(
-        repo, origen, destino, valor, fecha, "manual",
-        "prueba", &RelojPrueba, &GeneradorUuid,
+        repo,
+        origen,
+        destino,
+        valor,
+        fecha,
+        "manual",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
     )
     .unwrap()
 }
@@ -174,9 +179,7 @@ fn comparar_libros(a: &[EventoLibro], b: &[EventoLibro]) {
     assert_eq!(a.len(), b.len());
 
     for ev in a {
-        let otro = b.iter()
-            .find(|e| e.id == ev.id)
-            .unwrap();
+        let otro = b.iter().find(|e| e.id == ev.id).unwrap();
 
         assert!(eventos_equivalentes(ev, otro));
     }
@@ -187,39 +190,51 @@ fn reabrir_libro_anterior() {
     let dir = LibroPrueba::nuevo();
 
     let mut eventos = vec![
-        evento("CuentaCreada", json!({
-            "cuenta_id": "cuenta-antigua",
-            "nombre": "Banco",
-            "tipo": "banco",
-            "saldo_inicial": {
-                "cantidad": "100.00",
-                "moneda": "USD"
-            }
-        })),
-        evento("CategoriaCreada", json!({
-            "nombre": "Despensa",
-            "tipo": "gasto"
-        })),
-        evento("MovimientoRegistrado", json!({
-            "movimiento_id": "gasto-antiguo-1",
-            "cuenta_id": "cuenta-antigua",
-            "tipo_movimiento": "gasto",
-            "monto": "10.00",
-            "categoria": "Despensa",
-            "nota": "Compra anterior"
-        })),
-        evento("MovimientoRegistrado", json!({
-            "movimiento_id": "gasto-antiguo-2",
-            "cuenta_id": "cuenta-antigua",
-            "tipo": "gasto",
-            "monto": {
-                "cantidad": "7.50",
-                "moneda": "USD"
-            },
-            "fecha": "2026-11-15",
-            "categoria": "Despensa",
-            "nota": "Otra compra"
-        })),
+        evento(
+            "CuentaCreada",
+            json!({
+                "cuenta_id": "cuenta-antigua",
+                "nombre": "Banco",
+                "tipo": "banco",
+                "saldo_inicial": {
+                    "cantidad": "100.00",
+                    "moneda": "USD"
+                }
+            }),
+        ),
+        evento(
+            "CategoriaCreada",
+            json!({
+                "nombre": "Despensa",
+                "tipo": "gasto"
+            }),
+        ),
+        evento(
+            "MovimientoRegistrado",
+            json!({
+                "movimiento_id": "gasto-antiguo-1",
+                "cuenta_id": "cuenta-antigua",
+                "tipo_movimiento": "gasto",
+                "monto": "10.00",
+                "categoria": "Despensa",
+                "nota": "Compra anterior"
+            }),
+        ),
+        evento(
+            "MovimientoRegistrado",
+            json!({
+                "movimiento_id": "gasto-antiguo-2",
+                "cuenta_id": "cuenta-antigua",
+                "tipo": "gasto",
+                "monto": {
+                    "cantidad": "7.50",
+                    "moneda": "USD"
+                },
+                "fecha": "2026-11-15",
+                "categoria": "Despensa",
+                "nota": "Otra compra"
+            }),
+        ),
     ];
 
     // Simulamos una bd de las otras entregas
@@ -233,16 +248,16 @@ fn reabrir_libro_anterior() {
                 momento_registro TEXT NOT NULL,
                 dispositivo_origen TEXT NOT NULL,
                 datos_json TEXT NOT NULL
-            );"
-        ).unwrap();
+            );",
+        )
+        .unwrap();
 
-        let fecha = DateTime::parse_from_rfc3339(
-            "2026-11-15T12:00:00Z"
-        ).unwrap().with_timezone(&Utc);
+        let fecha = DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
 
         for (i, ev) in eventos.iter_mut().enumerate() {
-            ev.momento_registro = fecha
-                + chrono::Duration::seconds(i as i64);
+            ev.momento_registro = fecha + chrono::Duration::seconds(i as i64);
 
             conn.execute(
                 "INSERT INTO eventos_libro
@@ -254,25 +269,20 @@ fn reabrir_libro_anterior() {
                     ev.dispositivo_origen,
                     ev.datos_json
                 ],
-            ).unwrap();
+            )
+            .unwrap();
         }
     }
 
     let repo = dir.abrir("viejo");
 
-    let cats = consultar_categorias_locales(
-        &repo, None, Some("gasto"), None,
-    ).unwrap();
+    let cats = consultar_categorias_locales(&repo, None, Some("gasto"), None).unwrap();
 
-    let cat = cats.iter()
-        .find(|c| c.nombre == "Despensa")
-        .unwrap();
+    let cat = cats.iter().find(|c| c.nombre == "Despensa").unwrap();
 
     let id = cat.id.clone();
 
-    let detalle = ejecutar_obtener_detalle_cuenta(
-        &repo, "cuenta-antigua"
-    ).unwrap();
+    let detalle = ejecutar_obtener_detalle_cuenta(&repo, "cuenta-antigua").unwrap();
 
     assert_eq!(detalle.saldo_actual, "82.50");
     assert_eq!(detalle.movimientos.len(), 2);
@@ -289,9 +299,7 @@ fn reabrir_libro_anterior() {
     // Volvemos a abrir el libro
     let repo = dir.abrir("viejo");
 
-    let detalle = ejecutar_obtener_detalle_cuenta(
-        &repo, "cuenta-antigua"
-    ).unwrap();
+    let detalle = ejecutar_obtener_detalle_cuenta(&repo, "cuenta-antigua").unwrap();
 
     assert_eq!(detalle.saldo_actual, "82.50");
 
@@ -305,45 +313,38 @@ fn reabrir_libro_anterior() {
 
     let antes = detalle_sin_nombre(&repo, "cuenta-antigua");
 
-    assert!(eliminar_categoria_jerarquica(
-        &mut repo, &id, "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).is_err());
+    assert!(
+        eliminar_categoria_jerarquica(&mut repo, &id, "prueba", &RelojPrueba, &GeneradorUuid,)
+            .is_err()
+    );
 
     assert_eq!(filas_libro(&dir, "viejo"), filas);
 
     // Cambiamos el nombre de la categoria vieja
     renombrar_categoria_jerarquica(
-        &mut repo, &id, "Mercado semanal", "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+        &mut repo,
+        &id,
+        "Mercado semanal",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
-    filas = comprobar_evento_categoria(
-        &dir, "viejo", &filas, "CategoriaRenombrada", &id,
-    );
+    filas = comprobar_evento_categoria(&dir, "viejo", &filas, "CategoriaRenombrada", &id);
 
-    let detalle = ejecutar_obtener_detalle_cuenta(
-        &repo, "cuenta-antigua"
-    ).unwrap();
+    let detalle = ejecutar_obtener_detalle_cuenta(&repo, "cuenta-antigua").unwrap();
 
     for mov in &detalle.movimientos {
         assert_eq!(mov.categoria, "Mercado semanal");
         assert_eq!(mov.categoria_id.as_deref(), Some(id.as_str()));
     }
 
-    assert_eq!(
-        detalle_sin_nombre(&repo, "cuenta-antigua"),
-        antes
-    );
+    assert_eq!(detalle_sin_nombre(&repo, "cuenta-antigua"), antes);
 
-    archivar_categoria_jerarquica(
-        &mut repo, &id, "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+    archivar_categoria_jerarquica(&mut repo, &id, "prueba", &RelojPrueba, &GeneradorUuid).unwrap();
 
-    filas = comprobar_evento_categoria(
-        &dir, "viejo", &filas, "CategoriaArchivada", &id,
-    );
+    filas = comprobar_evento_categoria(&dir, "viejo", &filas, "CategoriaArchivada", &id);
 
     drop(repo);
 
@@ -357,7 +358,8 @@ fn reabrir_libro_anterior() {
             categoria_id: Some(id.clone()),
             ..Default::default()
         },
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(resp.cantidad, 2);
 
@@ -365,16 +367,10 @@ fn reabrir_libro_anterior() {
         assert!(mov.categoria_archivada);
         assert_eq!(mov.movimiento.categoria, "Mercado semanal");
 
-        assert_eq!(
-            mov.movimiento.categoria_id.as_deref(),
-            Some(id.as_str())
-        );
+        assert_eq!(mov.movimiento.categoria_id.as_deref(), Some(id.as_str()));
     }
 
-    assert_eq!(
-        detalle_sin_nombre(&repo, "cuenta-antigua"),
-        antes
-    );
+    assert_eq!(detalle_sin_nombre(&repo, "cuenta-antigua"), antes);
 
     assert_eq!(filas_libro(&dir, "viejo"), filas);
 
@@ -404,8 +400,13 @@ fn consultar_categorias_y_movimientos() {
         ("", "gasto", padre.as_str()),
     ] {
         let resp = crear_categoria_jerarquica(
-            &mut repo, nombre, tipo, Some(id), "prueba",
-            &RelojPrueba, &GeneradorUuid,
+            &mut repo,
+            nombre,
+            tipo,
+            Some(id),
+            "prueba",
+            &RelojPrueba,
+            &GeneradorUuid,
         );
 
         assert!(resp.is_err());
@@ -415,25 +416,37 @@ fn consultar_categorias_y_movimientos() {
 
     let c1 = cuenta(&mut repo, "Caja", "USD");
     let c2 = cuenta(&mut repo, "Banco", "USD");
-// Añadimos gastos en distintas fechas y cuentas
+    // Añadimos gastos en distintas fechas y cuentas
     movimiento(
-        &mut repo, &c1, "gasto", "10.00",
-        "2026-11-01", &cafe, "Cafe de la mañana",
+        &mut repo,
+        &c1,
+        "gasto",
+        "10.00",
+        "2026-11-01",
+        &cafe,
+        "Cafe de la mañana",
+    );
+
+    movimiento(&mut repo, &c1, "gasto", "20.00", "2026-11-30", &pan, "Pan");
+
+    movimiento(
+        &mut repo,
+        &c2,
+        "gasto",
+        "5.00",
+        "2026-11-15",
+        &cafe,
+        "Otro cafe",
     );
 
     movimiento(
-        &mut repo, &c1, "gasto", "20.00",
-        "2026-11-30", &pan, "Pan",
-    );
-
-    movimiento(
-        &mut repo, &c2, "gasto", "5.00",
-        "2026-11-15", &cafe, "Otro cafe",
-    );
-
-    movimiento(
-        &mut repo, &c1, "gasto", "7.00",
-        "2026-12-01", &padre, "Compra de diciembre",
+        &mut repo,
+        &c1,
+        "gasto",
+        "7.00",
+        "2026-12-01",
+        &padre,
+        "Compra de diciembre",
     );
     // Buscamos los gastos de Noviembre
     let mut filtro = FiltroMovimientos {
@@ -443,9 +456,7 @@ fn consultar_categorias_y_movimientos() {
         ..Default::default()
     };
 
-    let resp = consultar_movimientos_locales(
-        &repo, &filtro
-    ).unwrap();
+    let resp = consultar_movimientos_locales(&repo, &filtro).unwrap();
 
     assert_eq!(resp.cantidad, 3);
     assert_eq!(resp.subtotales.len(), 1);
@@ -453,67 +464,58 @@ fn consultar_categorias_y_movimientos() {
 
     filtro.cuenta_id = Some(c1.clone());
 
-    let resp = consultar_movimientos_locales(
-        &repo, &filtro
-    ).unwrap();
+    let resp = consultar_movimientos_locales(&repo, &filtro).unwrap();
 
     assert_eq!(resp.cantidad, 2);
     assert_eq!(resp.subtotales[0].subtotal, "-30.00");
 
     filtro.subcategoria_id = Some(cafe.clone());
 
-    let resp = consultar_movimientos_locales(
-        &repo, &filtro
-    ).unwrap();
+    let resp = consultar_movimientos_locales(&repo, &filtro).unwrap();
 
     assert_eq!(resp.cantidad, 1);
     assert_eq!(resp.subtotales[0].subtotal, "-10.00");
 
     filtro.subcategoria_id = Some(otra_hija);
 
-    assert!(
-        consultar_movimientos_locales(&repo, &filtro).is_err()
-    );
+    assert!(consultar_movimientos_locales(&repo, &filtro).is_err());
 
     filtro.subcategoria_id = None;
 
-    let activas = consultar_categorias_locales(
-        &repo, Some("activas"), Some("gasto"), Some(&padre),
-    ).unwrap();
+    let activas =
+        consultar_categorias_locales(&repo, Some("activas"), Some("gasto"), Some(&padre)).unwrap();
 
     assert_eq!(activas.len(), 3);
     assert_eq!(activas[0].id, padre);
 
     renombrar_categoria_jerarquica(
-        &mut repo, &cafe, "Desayuno", "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+        &mut repo,
+        &cafe,
+        "Desayuno",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
-    archivar_categoria_jerarquica(
-        &mut repo, &padre, "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+    archivar_categoria_jerarquica(&mut repo, &padre, "prueba", &RelojPrueba, &GeneradorUuid)
+        .unwrap();
 
     drop(repo);
 
     let repo = dir.abrir("libro");
 
-    let activas = consultar_categorias_locales(
-        &repo, Some("activas"), None, Some(&padre),
-    ).unwrap();
+    let activas = consultar_categorias_locales(&repo, Some("activas"), None, Some(&padre)).unwrap();
 
     assert!(activas.is_empty());
 
-    let archivadas = consultar_categorias_locales(
-        &repo, Some("archivadas"), None, Some(&padre),
-    ).unwrap();
+    let archivadas =
+        consultar_categorias_locales(&repo, Some("archivadas"), None, Some(&padre)).unwrap();
 
     assert_eq!(archivadas.len(), 3);
 
     // Los gastos siguen saliendo aunque archivemos la categoria
-    let resp = consultar_movimientos_locales(
-        &repo, &filtro
-    ).unwrap();
+    let resp = consultar_movimientos_locales(&repo, &filtro).unwrap();
 
     assert_eq!(resp.cantidad, 2);
 
@@ -521,15 +523,16 @@ fn consultar_categorias_y_movimientos() {
         assert!(mov.categoria_archivada);
     }
 
-    let detalle = ejecutar_obtener_detalle_cuenta(
-        &repo, &c1
-    ).unwrap();
+    let detalle = ejecutar_obtener_detalle_cuenta(&repo, &c1).unwrap();
 
     assert_eq!(detalle.saldo_actual, "63.00");
 
-    assert!(detalle.movimientos.iter().any(
-        |m| m.categoria == "Desayuno"
-    ));
+    assert!(
+        detalle
+            .movimientos
+            .iter()
+            .any(|m| m.categoria == "Desayuno")
+    );
 }
 
 #[test]
@@ -540,19 +543,34 @@ fn presupuestos_por_mes_al_reabrir() {
     let cat = categoria(&mut repo, "Estudios", None);
 
     repo.guardar_evento_local(&limite(
-        "PresupuestoDefinido", &cat,
-        "100.00", "USD", "2026-10", 80,
-    )).unwrap();
+        "PresupuestoDefinido",
+        &cat,
+        "100.00",
+        "USD",
+        "2026-10",
+        80,
+    ))
+    .unwrap();
 
     repo.guardar_evento_local(&limite(
-        "PresupuestoCambiado", &cat,
-        "150.00", "USD", "2026-11", 85,
-    )).unwrap();
+        "PresupuestoCambiado",
+        &cat,
+        "150.00",
+        "USD",
+        "2026-11",
+        85,
+    ))
+    .unwrap();
 
     repo.guardar_evento_local(&limite(
-        "PresupuestoCambiado", &cat,
-        "160.00", "USD", "2026-11", 90,
-    )).unwrap();
+        "PresupuestoCambiado",
+        &cat,
+        "160.00",
+        "USD",
+        "2026-11",
+        90,
+    ))
+    .unwrap();
 
     repo.guardar_evento_local(&evento(
         "PresupuestoQuitado",
@@ -560,7 +578,8 @@ fn presupuestos_por_mes_al_reabrir() {
             "categoria_id": cat,
             "mes_vigencia": "2026-12"
         }),
-    )).unwrap();
+    ))
+    .unwrap();
 
     let antes = repo.obtener_eventos().unwrap();
 
@@ -578,27 +597,22 @@ fn presupuestos_por_mes_al_reabrir() {
     ];
 
     for (mes, esperado) in casos {
-        let lista = listar_presupuestos_mes(
-            &repo, Some(mes), &RelojPrueba,
-        ).unwrap();
+        let lista = listar_presupuestos_mes(&repo, Some(mes), &RelojPrueba).unwrap();
 
         match esperado {
             Some((monto, umbral)) => {
                 assert_eq!(lista.len(), 1);
                 assert_eq!(lista[0].categoria_id, cat);
-                assert_eq!(
-                    lista[0].monto.cantidad(),
-                    Decimal::from(monto)
-                );
+                assert_eq!(lista[0].monto.cantidad(), Decimal::from(monto));
                 assert_eq!(lista[0].umbral_aviso, umbral);
             }
             None => assert!(lista.is_empty()),
         }
     }
 
-    let historial = consultar_historial_presupuestos(
-        &repo, Some(&cat), Some("2026-11"), Some("2026-12"),
-    ).unwrap();
+    let historial =
+        consultar_historial_presupuestos(&repo, Some(&cat), Some("2026-11"), Some("2026-12"))
+            .unwrap();
 
     assert_eq!(historial.len(), 3);
     assert_eq!(historial[0].tipo, "PresupuestoCambiado");
@@ -606,9 +620,7 @@ fn presupuestos_por_mes_al_reabrir() {
     assert_eq!(historial[2].tipo, "PresupuestoQuitado");
     assert!(historial[2].monto.is_none());
 
-    assert!(listar_presupuestos_mes(
-        &repo, Some("2026-13"), &RelojPrueba
-    ).is_err());
+    assert!(listar_presupuestos_mes(&repo, Some("2026-13"), &RelojPrueba).is_err());
 
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
 }
@@ -620,38 +632,36 @@ fn presupuestos_invalidos_no_se_guardan() {
 
     let cat = categoria(&mut repo, "Mascotas", None);
 
-    let ingreso = consultar_categorias_locales(
-        &repo, Some("activas"), Some("ingreso"), None,
-    ).unwrap()
+    let ingreso = consultar_categorias_locales(&repo, Some("activas"), Some("ingreso"), None)
+        .unwrap()
         .into_iter()
         .find(|c| c.nombre == "Salario")
         .unwrap()
         .id;
 
     let casos = [
-        limite("PresupuestoDefinido", &cat,
-            "0.00", "USD", "2026-11", 80),
-
-        limite("PresupuestoDefinido", &cat,
-            "-5.00", "USD", "2026-11", 80),
-
-        limite("PresupuestoDefinido", &cat,
-            "50.00", "USD", "2026-11", 0),
-
-        limite("PresupuestoDefinido", &cat,
-            "50.00", "USD", "2026-11", 100),
-
-        limite("PresupuestoDefinido", &cat,
-            "50.00", "USD", "2026-13", 80),
-
-        limite("PresupuestoDefinido", &cat,
-            "50.00", "VES", "2026-11", 80),
-
-        limite("PresupuestoDefinido", &ingreso,
-            "50.00", "USD", "2026-11", 80),
-
-        limite("PresupuestoDefinido", "no-existe",
-            "50.00", "USD", "2026-11", 80),
+        limite("PresupuestoDefinido", &cat, "0.00", "USD", "2026-11", 80),
+        limite("PresupuestoDefinido", &cat, "-5.00", "USD", "2026-11", 80),
+        limite("PresupuestoDefinido", &cat, "50.00", "USD", "2026-11", 0),
+        limite("PresupuestoDefinido", &cat, "50.00", "USD", "2026-11", 100),
+        limite("PresupuestoDefinido", &cat, "50.00", "USD", "2026-13", 80),
+        limite("PresupuestoDefinido", &cat, "50.00", "VES", "2026-11", 80),
+        limite(
+            "PresupuestoDefinido",
+            &ingreso,
+            "50.00",
+            "USD",
+            "2026-11",
+            80,
+        ),
+        limite(
+            "PresupuestoDefinido",
+            "no-existe",
+            "50.00",
+            "USD",
+            "2026-11",
+            80,
+        ),
     ];
 
     let antes = repo.obtener_eventos().unwrap();
@@ -662,17 +672,22 @@ fn presupuestos_invalidos_no_se_guardan() {
     }
 
     repo.guardar_evento_local(&limite(
-        "PresupuestoDefinido", &cat,
-        "50.00", "USD", "2026-11", 80,
-    )).unwrap();
+        "PresupuestoDefinido",
+        &cat,
+        "50.00",
+        "USD",
+        "2026-11",
+        80,
+    ))
+    .unwrap();
 
     let antes = repo.obtener_eventos().unwrap();
 
     // No podemos eliminar una categoria con presupuesto
-    assert!(eliminar_categoria_jerarquica(
-        &mut repo, &cat, "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).is_err());
+    assert!(
+        eliminar_categoria_jerarquica(&mut repo, &cat, "prueba", &RelojPrueba, &GeneradorUuid,)
+            .is_err()
+    );
 
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
 }
@@ -687,30 +702,50 @@ fn consultar_gastos_con_ajustes_y_grupos() {
     let cta = cuenta(&mut repo, "Banco", "USD");
 
     let gasto = movimiento(
-        &mut repo, &cta, "gasto", "20.50",
-        "2026-11-15", &hija, "Hotel",
+        &mut repo,
+        &cta,
+        "gasto",
+        "20.50",
+        "2026-11-15",
+        &hija,
+        "Hotel",
     );
     // Corregimos el monto del gasto
     ejecutar_corregir_movimiento_con_puertos(
-        &mut repo, &cta, &gasto, "12.50", "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+        &mut repo,
+        &cta,
+        &gasto,
+        "12.50",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
     movimiento(
-        &mut repo, &cta, "ingreso", "10.00",
-        "2026-11-18", "Salario", "Pago",
+        &mut repo,
+        &cta,
+        "ingreso",
+        "10.00",
+        "2026-11-18",
+        "Salario",
+        "Pago",
     );
 
     movimiento(
-        &mut repo, &cta, "gasto", "5.00",
-        "2026-12-01", &hija, "Hotel diciembre",
+        &mut repo,
+        &cta,
+        "gasto",
+        "5.00",
+        "2026-12-01",
+        &hija,
+        "Hotel diciembre",
     );
 
     repo.guardar_moneda_grupo("grupo-1", "USD").unwrap();
 
-    repo.elegir_cuenta_grupo_verificada(
-        "grupo-1", &cta
-    ).unwrap();
+    repo.elegir_cuenta_grupo_verificada("grupo-1", &cta)
+        .unwrap();
     // Agregamos un gasto del grupo
     let parte = EventoCambioRecibido {
         id: "parte-1".into(),
@@ -731,10 +766,7 @@ fn consultar_gastos_con_ajustes_y_grupos() {
         1
     );
 
-    assert_eq!(
-        repo.aplicar_lote_cambios(1, vec![parte]).unwrap(),
-        0
-    );
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte]).unwrap(), 0);
 
     drop(repo);
 
@@ -745,14 +777,14 @@ fn consultar_gastos_con_ajustes_y_grupos() {
         ..Default::default()
     };
 
-    let datos = consultar_datos_gastos_locales(
-        &repo, &filtro
-    ).unwrap();
+    let datos = consultar_datos_gastos_locales(&repo, &filtro).unwrap();
 
     assert_eq!(datos.gastos.len(), 2);
     assert_eq!(datos.ajustes.len(), 1);
 
-    let personal = datos.gastos.iter()
+    let personal = datos
+        .gastos
+        .iter()
         .find(|g| g.movimiento_id == gasto)
         .unwrap();
 
@@ -764,13 +796,13 @@ fn consultar_gastos_con_ajustes_y_grupos() {
     assert_eq!(ajuste.diferencia, Decimal::from(8));
     assert_eq!(ajuste.fecha_gasto.to_string(), "2026-11-15");
 
-    let grupo = datos.gastos.iter()
-        .find(|g| g.es_gasto_de_grupo)
-        .unwrap();
+    let grupo = datos.gastos.iter().find(|g| g.es_gasto_de_grupo).unwrap();
 
     assert_eq!(grupo.monto_vigente, Decimal::new(725, 2));
 
-    let otros = datos.categorias.iter()
+    let otros = datos
+        .categorias
+        .iter()
         .find(|c| c.nombre == "Otros gastos")
         .unwrap();
 
@@ -782,21 +814,14 @@ fn consultar_gastos_con_ajustes_y_grupos() {
         ..Default::default()
     };
 
-    let datos = consultar_datos_gastos_locales(
-        &repo, &filtro
-    ).unwrap();
+    let datos = consultar_datos_gastos_locales(&repo, &filtro).unwrap();
 
     // El ajuste queda en el mismo mes del gasto
     assert_eq!(datos.gastos.len(), 1);
     assert_eq!(datos.ajustes.len(), 1);
-    assert_eq!(
-        datos.gastos[0].monto_vigente,
-        Decimal::new(1250, 2)
-    );
+    assert_eq!(datos.gastos[0].monto_vigente, Decimal::new(1250, 2));
 
-    let detalle = ejecutar_obtener_detalle_cuenta(
-        &repo, &cta
-    ).unwrap();
+    let detalle = ejecutar_obtener_detalle_cuenta(&repo, &cta).unwrap();
 
     assert_eq!(detalle.saldo_actual, "85.25");
 }
@@ -808,42 +833,47 @@ fn conservar_valoracion_al_cambiar_tasas() {
 
     let cta = cuenta(&mut repo, "Dolares", "USD");
 
-    let original = tasa(
-        &mut repo, "USD", "VES", "887.00", "2026-11-01",
-    );
+    let original = tasa(&mut repo, "USD", "VES", "887.00", "2026-11-01");
 
     let gasto = movimiento(
-        &mut repo, &cta, "gasto", "30.00",
-        "2026-11-10", "Alimentación", "Pizza",
+        &mut repo,
+        &cta,
+        "gasto",
+        "30.00",
+        "2026-11-10",
+        "Alimentación",
+        "Pizza",
     );
 
-    let valor = consultar_valoracion_gasto(
-        &repo, &gasto, Some("VES")
-    ).unwrap().unwrap();
+    let valor = consultar_valoracion_gasto(&repo, &gasto, Some("VES"))
+        .unwrap()
+        .unwrap();
 
     assert_eq!(valor.tasa_id, original.id);
-    assert_eq!(
-        Decimal::from(30) * valor.valor,
-        Decimal::from(26610)
-    );
+    assert_eq!(Decimal::from(30) * valor.valor, Decimal::from(26610));
 
-    let nueva = tasa(
-        &mut repo, "USD", "VES", "900.00", "2026-11-20",
-    );
+    let nueva = tasa(&mut repo, "USD", "VES", "900.00", "2026-11-20");
 
     // Añadimos una tasa con una fecha mas vieja
-    tasa(
-        &mut repo, "USD", "VES", "950.00", "2026-11-09",
-    );
+    tasa(&mut repo, "USD", "VES", "950.00", "2026-11-09");
 
     ejecutar_eliminar_tasa(
-        &mut repo, &original.id, "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+        &mut repo,
+        &original.id,
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
     let gasto_nuevo = movimiento(
-        &mut repo, &cta, "gasto", "10.00",
-        "2026-11-22", "Alimentación", "Mercado",
+        &mut repo,
+        &cta,
+        "gasto",
+        "10.00",
+        "2026-11-22",
+        "Alimentación",
+        "Mercado",
     );
 
     let antes = repo.obtener_eventos().unwrap();
@@ -852,13 +882,13 @@ fn conservar_valoracion_al_cambiar_tasas() {
 
     let repo = dir.abrir("libro");
 
-    let viejo = consultar_valoracion_gasto(
-        &repo, &gasto, Some("VES")
-    ).unwrap().unwrap();
+    let viejo = consultar_valoracion_gasto(&repo, &gasto, Some("VES"))
+        .unwrap()
+        .unwrap();
 
-    let reciente = consultar_valoracion_gasto(
-        &repo, &gasto_nuevo, Some("VES")
-    ).unwrap().unwrap();
+    let reciente = consultar_valoracion_gasto(&repo, &gasto_nuevo, Some("VES"))
+        .unwrap()
+        .unwrap();
 
     assert_eq!(viejo.tasa_id, original.id);
     assert_eq!(viejo.valor, Decimal::from(887));
@@ -878,47 +908,45 @@ fn gasto_sin_tasa_y_conversion_inversa() {
     let cta = cuenta(&mut repo, "Euros", "EUR");
 
     let gasto = movimiento(
-        &mut repo, &cta, "gasto", "20.00",
-        "2026-11-12", "Transporte", "Taxi",
+        &mut repo,
+        &cta,
+        "gasto",
+        "20.00",
+        "2026-11-12",
+        "Transporte",
+        "Taxi",
     );
 
-    let error = consultar_valoracion_gasto(
-        &repo, &gasto, Some("USD")
-    ).unwrap_err();
+    let error = consultar_valoracion_gasto(&repo, &gasto, Some("USD")).unwrap_err();
 
     assert_eq!(error.campo, "tasa");
 
     // Si la moneda es la misma no usamos ninguna tasa
-    assert!(consultar_valoracion_gasto(
-        &repo, &gasto, Some("EUR")
-    ).unwrap().is_none());
-
-    let primera = tasa(
-        &mut repo, "USD", "EUR", "0.80", "2026-11-01",
+    assert!(
+        consultar_valoracion_gasto(&repo, &gasto, Some("EUR"))
+            .unwrap()
+            .is_none()
     );
 
-    let valor = consultar_valoracion_gasto(
-        &repo, &gasto, Some("USD")
-    ).unwrap().unwrap();
+    let primera = tasa(&mut repo, "USD", "EUR", "0.80", "2026-11-01");
+
+    let valor = consultar_valoracion_gasto(&repo, &gasto, Some("USD"))
+        .unwrap()
+        .unwrap();
 
     assert!(valor.inversa);
     assert_eq!(valor.tasa_id, primera.id);
-    assert_eq!(
-        Decimal::from(20) / valor.valor,
-        Decimal::from(25)
-    );
+    assert_eq!(Decimal::from(20) / valor.valor, Decimal::from(25));
 
-    tasa(
-        &mut repo, "USD", "EUR", "0.90", "2026-11-10",
-    );
+    tasa(&mut repo, "USD", "EUR", "0.90", "2026-11-10");
 
     drop(repo);
 
     let repo = dir.abrir("libro");
 
-    let valor = consultar_valoracion_gasto(
-        &repo, &gasto, Some("USD")
-    ).unwrap().unwrap();
+    let valor = consultar_valoracion_gasto(&repo, &gasto, Some("USD"))
+        .unwrap()
+        .unwrap();
 
     assert_eq!(valor.tasa_id, primera.id);
     assert_eq!(valor.valor, Decimal::new(80, 2));
@@ -931,9 +959,7 @@ fn fallo_al_guardar_valoracion_revierte_el_gasto() {
 
     let cta = cuenta(&mut repo, "Banco", "USD");
 
-    tasa(
-        &mut repo, "USD", "VES", "887.00", "2026-11-01",
-    );
+    tasa(&mut repo, "USD", "VES", "887.00", "2026-11-01");
 
     let antes = repo.obtener_eventos().unwrap();
     let conn = Connection::open(dir.ruta("libro")).unwrap();
@@ -945,8 +971,9 @@ fn fallo_al_guardar_valoracion_revierte_el_gasto() {
          WHEN NEW.tipo = 'ValoracionGastoFijada'
          BEGIN
              SELECT RAISE(ABORT, 'Fallo de prueba');
-         END;"
-    ).unwrap();
+         END;",
+    )
+    .unwrap();
 
     let resp = ejecutar_registrar_movimiento_con_puertos(
         &mut repo,
@@ -972,30 +999,32 @@ fn fallo_al_guardar_valoracion_revierte_el_gasto() {
     // Revisamos que todo siga igual
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
 
-    let datos = ejecutar_obtener_detalle_cuenta(
-        &repo, &cta
-    ).unwrap();
+    let datos = ejecutar_obtener_detalle_cuenta(&repo, &cta).unwrap();
 
     assert_eq!(datos.saldo_actual, "100.00");
     assert!(datos.movimientos.is_empty());
 
     // Quitamos el trigger y volvemos a guardar el gasto
-    conn.execute_batch("DROP TRIGGER fallo_valoracion;").unwrap();
+    conn.execute_batch("DROP TRIGGER fallo_valoracion;")
+        .unwrap();
 
     drop(conn);
 
     movimiento(
-        &mut repo, &cta, "gasto", "15.00",
-        "2026-11-10", "Alimentación", "Compra",
+        &mut repo,
+        &cta,
+        "gasto",
+        "15.00",
+        "2026-11-10",
+        "Alimentación",
+        "Compra",
     );
 
     let despues = repo.obtener_eventos().unwrap();
 
     assert_eq!(despues.len(), antes.len() + 2);
 
-    let datos = ejecutar_obtener_detalle_cuenta(
-        &repo, &cta
-    ).unwrap();
+    let datos = ejecutar_obtener_detalle_cuenta(&repo, &cta).unwrap();
 
     assert_eq!(datos.saldo_actual, "85.00");
 }
@@ -1009,20 +1038,27 @@ fn libro_completo(repo: &mut RepositorioSqlite) -> String {
 
     tasa(repo, "USD", "VES", "887.00", "2026-11-01");
 
-    movimiento(
-        repo, &cta, "gasto", "30.00",
-        "2026-11-10", &hija, "Pizza",
-    );
+    movimiento(repo, &cta, "gasto", "30.00", "2026-11-10", &hija, "Pizza");
 
     repo.guardar_evento_local(&limite(
-        "PresupuestoDefinido", &padre,
-        "100.00", "USD", "2026-11", 80,
-    )).unwrap();
+        "PresupuestoDefinido",
+        &padre,
+        "100.00",
+        "USD",
+        "2026-11",
+        80,
+    ))
+    .unwrap();
 
     repo.guardar_evento_local(&limite(
-        "PresupuestoCambiado", &padre,
-        "120.00", "USD", "2026-11", 90,
-    )).unwrap();
+        "PresupuestoCambiado",
+        &padre,
+        "120.00",
+        "USD",
+        "2026-11",
+        90,
+    ))
+    .unwrap();
 
     repo.guardar_evento_local(&evento(
         "PresupuestoQuitado",
@@ -1030,22 +1066,22 @@ fn libro_completo(repo: &mut RepositorioSqlite) -> String {
             "categoria_id": padre,
             "mes_vigencia": "2026-12"
         }),
-    )).unwrap();
+    ))
+    .unwrap();
 
     renombrar_categoria_jerarquica(
-        repo, &hija, "Comida fuera", "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+        repo,
+        &hija,
+        "Comida fuera",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
-    archivar_categoria_jerarquica(
-        repo, &hija, "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+    archivar_categoria_jerarquica(repo, &hija, "prueba", &RelojPrueba, &GeneradorUuid).unwrap();
 
-    eliminar_categoria_jerarquica(
-        repo, &vacia, "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+    eliminar_categoria_jerarquica(repo, &vacia, "prueba", &RelojPrueba, &GeneradorUuid).unwrap();
 
     padre
 }
@@ -1064,20 +1100,22 @@ fn exportar_e_importar_todos_los_eventos_e9() {
         assert!(nuevos.iter().any(|e| e.tipo == tipo));
     }
 
-    let cifrador = CifradorArgon2AesGcm::con_parametros(
-        ParametrosKdf::para_pruebas()
-    );
+    let cifrador = CifradorArgon2AesGcm::con_parametros(ParametrosKdf::para_pruebas());
 
     // Probamos con y sin cifrado
     for cifrado in [false, true] {
         let nombre = if cifrado { "cifrado" } else { "claro" };
         let frase = cifrado.then_some(FRASE);
 
-        let (bytes, cantidad, _) =
-            exportar_bytes_con_cifrador_y_reloj(
-                &origen, cifrado, frase, frase,
-                &cifrador, &RelojPrueba,
-            ).unwrap();
+        let (bytes, cantidad, _) = exportar_bytes_con_cifrador_y_reloj(
+            &origen,
+            cifrado,
+            frase,
+            frase,
+            &cifrador,
+            &RelojPrueba,
+        )
+        .unwrap();
 
         assert_eq!(cantidad, antes.len());
         assert_eq!(es_archivo_cifrado(&bytes), cifrado);
@@ -1091,39 +1129,38 @@ fn exportar_e_importar_todos_los_eventos_e9() {
         let mut destino = dir.abrir(nombre);
         // Probamos con una clave incorrecta
         if cifrado {
-            assert!(importar_bytes_con_cifrador(
-                &mut destino, &archivo,
-                Some("clave-incorrecta-123"), &cifrador,
-            ).is_err());
+            assert!(
+                importar_bytes_con_cifrador(
+                    &mut destino,
+                    &archivo,
+                    Some("clave-incorrecta-123"),
+                    &cifrador,
+                )
+                .is_err()
+            );
 
             assert!(destino.obtener_eventos().unwrap().is_empty());
         }
 
-        let primera = importar_bytes_con_cifrador(
-            &mut destino, &archivo, frase, &cifrador,
-        ).unwrap();
+        let primera =
+            importar_bytes_con_cifrador(&mut destino, &archivo, frase, &cifrador).unwrap();
 
         assert_eq!(primera.nuevos, antes.len());
         assert!(primera.rechazados.is_empty());
 
-        comparar_libros(
-            &antes, &destino.obtener_eventos().unwrap()
-        );
+        comparar_libros(&antes, &destino.obtener_eventos().unwrap());
 
         drop(destino);
 
         let mut destino = dir.abrir(nombre);
         // Importamos de nuevo el mismo archivo
-        let segunda = importar_bytes_con_cifrador(
-            &mut destino, &archivo, frase, &cifrador,
-        ).unwrap();
+        let segunda =
+            importar_bytes_con_cifrador(&mut destino, &archivo, frase, &cifrador).unwrap();
 
         assert_eq!(segunda.nuevos, 0);
         assert_eq!(segunda.ya_existian, antes.len());
 
-        comparar_libros(
-            &antes, &destino.obtener_eventos().unwrap()
-        );
+        comparar_libros(&antes, &destino.obtener_eventos().unwrap());
     }
 
     assert_eq!(origen.obtener_eventos().unwrap(), antes);
@@ -1140,15 +1177,11 @@ fn error_en_importacion_no_deja_eventos_a_medias() {
 
     let antes = destino.obtener_eventos().unwrap();
 
-    let cifrador = CifradorArgon2AesGcm::con_parametros(
-        ParametrosKdf::para_pruebas()
-    );
+    let cifrador = CifradorArgon2AesGcm::con_parametros(ParametrosKdf::para_pruebas());
 
     let (bytes, cantidad, _) =
-        exportar_bytes_con_cifrador_y_reloj(
-            &origen, false, None, None,
-            &cifrador, &RelojPrueba,
-        ).unwrap();
+        exportar_bytes_con_cifrador_y_reloj(&origen, false, None, None, &cifrador, &RelojPrueba)
+            .unwrap();
 
     {
         let conn = Connection::open(dir.ruta("destino")).unwrap();
@@ -1159,13 +1192,12 @@ fn error_en_importacion_no_deja_eventos_a_medias() {
              WHEN NEW.tipo = 'PresupuestoDefinido'
              BEGIN
                  SELECT RAISE(ABORT, 'Error de prueba');
-             END;"
-        ).unwrap();
+             END;",
+        )
+        .unwrap();
     }
 
-    let resp = importar_bytes_con_cifrador(
-        &mut destino, &bytes, None, &cifrador,
-    );
+    let resp = importar_bytes_con_cifrador(&mut destino, &bytes, None, &cifrador);
 
     assert!(resp.is_err());
 
@@ -1179,14 +1211,11 @@ fn error_en_importacion_no_deja_eventos_a_medias() {
     {
         let conn = Connection::open(dir.ruta("destino")).unwrap();
 
-        conn.execute_batch(
-            "DROP TRIGGER fallo_importacion;"
-        ).unwrap();
+        conn.execute_batch("DROP TRIGGER fallo_importacion;")
+            .unwrap();
     }
     // Volvemos a importar el archivo
-    let resp = importar_bytes_con_cifrador(
-        &mut destino, &bytes, None, &cifrador,
-    ).unwrap();
+    let resp = importar_bytes_con_cifrador(&mut destino, &bytes, None, &cifrador).unwrap();
 
     assert_eq!(resp.nuevos, cantidad);
 
@@ -1216,7 +1245,8 @@ fn eventos_repetidos_no_modifican_el_libro() {
     assert_eq!(resp.ya_existian, antes.len());
     assert!(resp.rechazados.is_empty());
 
-    let original = antes.iter()
+    let original = antes
+        .iter()
         .find(|e| e.tipo == "CategoriaJerarquicaCreada")
         .unwrap();
 
@@ -1224,9 +1254,8 @@ fn eventos_repetidos_no_modifican_el_libro() {
 
     let mut cambiado = original.clone();
 
-    let mut datos: Value =
-        serde_json::from_str(&cambiado.datos_json).unwrap();
-     // Cambiamos el nombre pero dejamos el mismo ID
+    let mut datos: Value = serde_json::from_str(&cambiado.datos_json).unwrap();
+    // Cambiamos el nombre pero dejamos el mismo ID
     datos["nombre"] = json!("Otro nombre");
     cambiado.datos_json = datos.to_string();
 
@@ -1245,16 +1274,17 @@ fn eventos_repetidos_no_modifican_el_libro() {
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
 }
 
-fn sincronizar(
-    repo: &mut RepositorioSqlite,
-    ruta: PathBuf,
-) -> InformeSyncPersonal {
+fn sincronizar(repo: &mut RepositorioSqlite, ruta: PathBuf) -> InformeSyncPersonal {
     let mut transporte = TransporteCarpeta::nuevo(ruta);
 
     ejecutar_sincronizacion_personal(
-        repo, &mut transporte, "destino-prueba",
-        FRASE, ParametrosKdf::para_pruebas(),
-    ).unwrap()
+        repo,
+        &mut transporte,
+        "destino-prueba",
+        FRASE,
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -1280,30 +1310,41 @@ fn sincronizar_libros_y_reabrir_sin_duplicados() {
     assert_eq!(resp.recibidos, originales.len());
     assert!(resp.rechazados.is_empty());
 
-    comparar_libros(
-        &originales, &b.obtener_eventos().unwrap()
-    );
+    comparar_libros(&originales, &b.obtener_eventos().unwrap());
 
     // Hacemos algunos cambios en el libro b
     renombrar_categoria_jerarquica(
-        &mut b, &padre, "Alimentos", "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+        &mut b,
+        &padre,
+        "Alimentos",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
     b.guardar_evento_local(&limite(
-        "PresupuestoDefinido", &padre,
-        "200.00", "USD", "2026-12", 80,
-    )).unwrap();
+        "PresupuestoDefinido",
+        &padre,
+        "200.00",
+        "USD",
+        "2026-12",
+        80,
+    ))
+    .unwrap();
 
-    let cuenta = ejecutar_listar_cuentas(&b)
-        .unwrap()
-        .cuentas[0]
+    let cuenta = ejecutar_listar_cuentas(&b).unwrap().cuentas[0]
         .id()
         .to_string();
 
     movimiento(
-        &mut b, &cuenta, "gasto", "10.00",
-        "2026-11-25", &padre, "Desayuno",
+        &mut b,
+        &cuenta,
+        "gasto",
+        "10.00",
+        "2026-11-25",
+        &padre,
+        "Desayuno",
     );
 
     let despues = b.obtener_eventos().unwrap();
@@ -1316,9 +1357,7 @@ fn sincronizar_libros_y_reabrir_sin_duplicados() {
 
     assert_eq!(resp.recibidos, despues.len() - originales.len());
 
-    comparar_libros(
-        &a.obtener_eventos().unwrap(), &despues
-    );
+    comparar_libros(&a.obtener_eventos().unwrap(), &despues);
 
     drop(a);
     drop(b);
@@ -1334,24 +1373,15 @@ fn sincronizar_libros_y_reabrir_sin_duplicados() {
         assert_eq!(resp.recibidos, 0);
         assert!(resp.rechazados.is_empty());
 
-        comparar_libros(
-            &repo.obtener_eventos().unwrap(), &despues
-        );
+        comparar_libros(&repo.obtener_eventos().unwrap(), &despues);
         // Revisamos el presupuesto de Diciembre
-        let lista = listar_presupuestos_mes(
-            repo, Some("2026-12"), &RelojPrueba,
-        ).unwrap();
+        let lista = listar_presupuestos_mes(repo, Some("2026-12"), &RelojPrueba).unwrap();
 
         assert_eq!(lista.len(), 1);
         assert_eq!(lista[0].categoria_nombre, "Alimentos");
-        assert_eq!(
-            lista[0].monto.cantidad(),
-            Decimal::from(200)
-        );
+        assert_eq!(lista[0].monto.cantidad(), Decimal::from(200));
 
-        let detalle = ejecutar_obtener_detalle_cuenta(
-            repo, &cuenta
-        ).unwrap();
+        let detalle = ejecutar_obtener_detalle_cuenta(repo, &cuenta).unwrap();
 
         assert_eq!(detalle.saldo_actual, "60.00");
     }
@@ -1362,24 +1392,22 @@ type FilaLibro = (i64, [String; 5]);
 fn filas_libro(dir: &LibroPrueba, nombre: &str) -> Vec<FilaLibro> {
     let conn = Connection::open(dir.ruta(nombre)).unwrap();
 
-    let mut stmt = conn.prepare(
-        "SELECT rowid, id, tipo, momento_registro,
+    let mut stmt = conn
+        .prepare(
+            "SELECT rowid, id, tipo, momento_registro,
          dispositivo_origen, datos_json
-         FROM eventos_libro ORDER BY rowid ASC"
-    ).unwrap();
+         FROM eventos_libro ORDER BY rowid ASC",
+        )
+        .unwrap();
 
-    let filas = stmt.query_map([], |f| {
-        Ok((
-            f.get(0)?,
-            [
-                f.get(1)?,
-                f.get(2)?,
-                f.get(3)?,
-                f.get(4)?,
-                f.get(5)?,
-            ],
-        ))
-    }).unwrap();
+    let filas = stmt
+        .query_map([], |f| {
+            Ok((
+                f.get(0)?,
+                [f.get(1)?, f.get(2)?, f.get(3)?, f.get(4)?, f.get(5)?],
+            ))
+        })
+        .unwrap();
 
     filas.map(|f| f.unwrap()).collect()
 }
@@ -1408,13 +1436,8 @@ fn comprobar_evento_categoria(
     despues
 }
 
-fn detalle_sin_nombre(
-    repo: &RepositorioSqlite,
-    cuenta: &str,
-) -> Value {
-    let detalle = ejecutar_obtener_detalle_cuenta(
-        repo, cuenta
-    ).unwrap();
+fn detalle_sin_nombre(repo: &RepositorioSqlite, cuenta: &str) -> Value {
+    let detalle = ejecutar_obtener_detalle_cuenta(repo, cuenta).unwrap();
 
     let mut datos = serde_json::to_value(detalle).unwrap();
 
@@ -1426,11 +1449,7 @@ fn detalle_sin_nombre(
     datos
 }
 
-fn rechazar_gasto(
-    repo: &mut RepositorioSqlite,
-    cuenta: &str,
-    cat: &str,
-) {
+fn rechazar_gasto(repo: &mut RepositorioSqlite, cuenta: &str, cat: &str) {
     let resp = ejecutar_registrar_movimiento_con_puertos(
         repo,
         RegistrarMovimiento {
@@ -1462,44 +1481,78 @@ fn cambios_de_categorias_no_alteran_el_libro() {
     let c1 = cuenta(&mut repo, "Banco", "USD");
     let c2 = cuenta(&mut repo, "Efectivo", "EUR");
 
-    tasa(
-        &mut repo, "USD", "EUR", "0.80", "2026-11-01",
-    );
+    tasa(&mut repo, "USD", "EUR", "0.80", "2026-11-01");
 
     movimiento(
-        &mut repo, &c1, "gasto", "8.00",
-        "2026-11-05", &padre, "Paseo",
+        &mut repo,
+        &c1,
+        "gasto",
+        "8.00",
+        "2026-11-05",
+        &padre,
+        "Paseo",
     );
 
     let gasto = movimiento(
-        &mut repo, &c1, "gasto", "20.50",
-        "2026-11-10", &hija, "Hotel",
+        &mut repo,
+        &c1,
+        "gasto",
+        "20.50",
+        "2026-11-10",
+        &hija,
+        "Hotel",
     );
 
     ejecutar_corregir_movimiento_con_puertos(
-        &mut repo, &c1, &gasto, "12.50", "prueba",
-        &RelojPrueba, &GeneradorUuid,
-    ).unwrap();
+        &mut repo,
+        &c1,
+        &gasto,
+        "12.50",
+        "prueba",
+        &RelojPrueba,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
     let gasto_euros = movimiento(
-        &mut repo, &c2, "gasto", "15.00",
-        "2026-11-12", &hija, "Habitacion",
+        &mut repo,
+        &c2,
+        "gasto",
+        "15.00",
+        "2026-11-12",
+        &hija,
+        "Habitacion",
     );
 
     movimiento(
-        &mut repo, &c1, "gasto", "4.00",
-        "2026-11-15", &otra, "Regalo",
+        &mut repo,
+        &c1,
+        "gasto",
+        "4.00",
+        "2026-11-15",
+        &otra,
+        "Regalo",
     );
 
     movimiento(
-        &mut repo, &c1, "ingreso", "10.00",
-        "2026-11-18", "Salario", "Pago",
+        &mut repo,
+        &c1,
+        "ingreso",
+        "10.00",
+        "2026-11-18",
+        "Salario",
+        "Pago",
     );
 
     repo.guardar_evento_local(&limite(
-        "PresupuestoDefinido", &padre,
-        "100.00", "USD", "2026-11", 80,
-    )).unwrap();
+        "PresupuestoDefinido",
+        &padre,
+        "100.00",
+        "USD",
+        "2026-11",
+        80,
+    ))
+    .unwrap();
 
     // Guardamos como estaba el libro antes de los cambios
     let mut filas = filas_libro(&dir, "libro");
@@ -1516,25 +1569,23 @@ fn cambios_de_categorias_no_alteran_el_libro() {
         ..Default::default()
     };
 
-    let datos = consultar_datos_gastos_locales(
-        &repo, &filtro
-    ).unwrap();
+    let datos = consultar_datos_gastos_locales(&repo, &filtro).unwrap();
 
     assert_eq!(datos.gastos.len(), 3);
     assert_eq!(datos.ajustes.len(), 1);
 
     let ajustes = serde_json::to_value(&datos.ajustes).unwrap();
 
-    let valoracion = consultar_valoracion_gasto(
-        &repo, &gasto_euros, Some("USD")
-    ).unwrap().unwrap();
+    let valoracion = consultar_valoracion_gasto(&repo, &gasto_euros, Some("USD"))
+        .unwrap()
+        .unwrap();
 
     // No se pueden eliminar las categorias que ya usamos
     for id in [&padre, &hija] {
-        assert!(eliminar_categoria_jerarquica(
-            &mut repo, id, "prueba",
-            &RelojPrueba, &GeneradorUuid,
-        ).is_err());
+        assert!(
+            eliminar_categoria_jerarquica(&mut repo, id, "prueba", &RelojPrueba, &GeneradorUuid,)
+                .is_err()
+        );
     }
 
     assert_eq!(filas_libro(&dir, "libro"), filas);
@@ -1543,51 +1594,58 @@ fn cambios_de_categorias_no_alteran_el_libro() {
 
     let cambios = [
         (
-            padre.as_str(), Some("Vacaciones"),
-            "Vacaciones", "Hospedaje", false, false,
+            padre.as_str(),
+            Some("Vacaciones"),
+            "Vacaciones",
+            "Hospedaje",
+            false,
+            false,
         ),
         (
-            hija.as_str(), Some("Hotel"),
-            "Vacaciones", "Hotel", false, false,
+            hija.as_str(),
+            Some("Hotel"),
+            "Vacaciones",
+            "Hotel",
+            false,
+            false,
         ),
-        (
-            hija.as_str(), None,
-            "Vacaciones", "Hotel", false, true,
-        ),
-        (
-            padre.as_str(), None,
-            "Vacaciones", "Hotel", true, true,
-        ),
+        (hija.as_str(), None, "Vacaciones", "Hotel", false, true),
+        (padre.as_str(), None, "Vacaciones", "Hotel", true, true),
     ];
 
-    for (id, nuevo, nom_padre, nom_hija, arch_padre, arch_hija)
-        in cambios
-    {
+    for (id, nuevo, nom_padre, nom_hija, arch_padre, arch_hija) in cambios {
         let mut repo = dir.abrir("libro");
 
         let tipo = match nuevo {
             Some(nombre) => {
                 renombrar_categoria_jerarquica(
-                    &mut repo, id, nombre, "prueba",
-                    &RelojPrueba, &GeneradorUuid,
-                ).unwrap();
+                    &mut repo,
+                    id,
+                    nombre,
+                    "prueba",
+                    &RelojPrueba,
+                    &GeneradorUuid,
+                )
+                .unwrap();
 
                 "CategoriaRenombrada"
             }
 
             None => {
                 archivar_categoria_jerarquica(
-                    &mut repo, id, "prueba",
-                    &RelojPrueba, &GeneradorUuid,
-                ).unwrap();
+                    &mut repo,
+                    id,
+                    "prueba",
+                    &RelojPrueba,
+                    &GeneradorUuid,
+                )
+                .unwrap();
 
                 "CategoriaArchivada"
             }
         };
 
-        filas = comprobar_evento_categoria(
-            &dir, "libro", &filas, tipo, id,
-        );
+        filas = comprobar_evento_categoria(&dir, "libro", &filas, tipo, id);
 
         drop(repo);
 
@@ -1597,9 +1655,7 @@ fn cambios_de_categorias_no_alteran_el_libro() {
         assert_eq!(detalle_sin_nombre(&repo, &c1), antes1);
         assert_eq!(detalle_sin_nombre(&repo, &c2), antes2);
 
-        let cats = consultar_categorias_locales(
-            &repo, None, None, Some(&padre),
-        ).unwrap();
+        let cats = consultar_categorias_locales(&repo, None, None, Some(&padre)).unwrap();
 
         assert_eq!(cats.len(), 3);
 
@@ -1610,17 +1666,13 @@ fn cambios_de_categorias_no_alteran_el_libro() {
         ];
 
         for (id, nombre, archivada) in esperadas {
-            let cat = cats.iter()
-                .find(|c| c.id == *id)
-                .unwrap();
+            let cat = cats.iter().find(|c| c.id == *id).unwrap();
 
             assert_eq!(cat.nombre, nombre);
             assert_eq!(cat.archivada, archivada);
         }
 
-        let activas = consultar_categorias_locales(
-            &repo, Some("activas"), None, None,
-        ).unwrap();
+        let activas = consultar_categorias_locales(&repo, Some("activas"), None, None).unwrap();
 
         assert!(activas.iter().any(|c| c.id == otra));
 
@@ -1629,10 +1681,7 @@ fn cambios_de_categorias_no_alteran_el_libro() {
             (&hija, arch_hija),
             (&otra_hija, arch_padre),
         ] {
-            assert_eq!(
-                activas.iter().any(|c| c.id == *id),
-                !archivada
-            );
+            assert_eq!(activas.iter().any(|c| c.id == *id), !archivada);
 
             if archivada {
                 rechazar_gasto(&mut repo, &c1, id);
@@ -1645,19 +1694,15 @@ fn cambios_de_categorias_no_alteran_el_libro() {
                 categoria_id: Some(padre.clone()),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
 
         // Añadimos el gasto original y su ajuste
         assert_eq!(resp.cantidad, 4);
         assert_eq!(resp.subtotales.len(), 2);
 
-        for (moneda, total) in [
-            ("USD", "-20.50"),
-            ("EUR", "-15.00"),
-        ] {
-            let subtotal = resp.subtotales.iter()
-                .find(|s| s.codigo == moneda)
-                .unwrap();
+        for (moneda, total) in [("USD", "-20.50"), ("EUR", "-15.00")] {
+            let subtotal = resp.subtotales.iter().find(|s| s.codigo == moneda).unwrap();
 
             assert_eq!(subtotal.subtotal, total);
         }
@@ -1669,31 +1714,21 @@ fn cambios_de_categorias_no_alteran_el_libro() {
                 assert_eq!(m.categoria, nom_padre);
                 assert_eq!(mov.categoria_archivada, arch_padre);
             } else {
-                assert_eq!(
-                    m.categoria_id.as_deref(),
-                    Some(hija.as_str())
-                );
+                assert_eq!(m.categoria_id.as_deref(), Some(hija.as_str()));
 
                 assert_eq!(m.categoria, nom_hija);
                 assert_eq!(mov.categoria_archivada, arch_hija);
             }
         }
 
-        // Volvemos a revisar los gastos de Noviembre 
-        let actuales = consultar_datos_gastos_locales(
-            &repo, &filtro
-        ).unwrap();
+        // Volvemos a revisar los gastos de Noviembre
+        let actuales = consultar_datos_gastos_locales(&repo, &filtro).unwrap();
 
         assert_eq!(actuales.gastos, datos.gastos);
 
-        assert_eq!(
-            serde_json::to_value(&actuales.ajustes).unwrap(),
-            ajustes
-        );
+        assert_eq!(serde_json::to_value(&actuales.ajustes).unwrap(), ajustes);
 
-        let lista = listar_presupuestos_mes(
-            &repo, Some("2026-11"), &RelojPrueba,
-        ).unwrap();
+        let lista = listar_presupuestos_mes(&repo, Some("2026-11"), &RelojPrueba).unwrap();
 
         assert_eq!(lista.len(), 1);
         assert_eq!(lista[0].categoria_id, padre);
@@ -1701,9 +1736,9 @@ fn cambios_de_categorias_no_alteran_el_libro() {
         assert_eq!(lista[0].monto.cantidad(), Decimal::from(100));
         assert_eq!(lista[0].umbral_aviso, 80);
 
-        let valor_actual = consultar_valoracion_gasto(
-            &repo, &gasto_euros, Some("USD")
-        ).unwrap().unwrap();
+        let valor_actual = consultar_valoracion_gasto(&repo, &gasto_euros, Some("USD"))
+            .unwrap()
+            .unwrap();
 
         assert_eq!(valor_actual, valoracion);
 
@@ -1714,7 +1749,13 @@ fn cambios_de_categorias_no_alteran_el_libro() {
 // Armamos 2 libros con el mismo gasto de grupo pero en cuentas diferentes
 fn libros_con_conflicto(
     dir: &LibroPrueba,
-) -> (RepositorioSqlite, RepositorioSqlite, EventoLibro, String, String) {
+) -> (
+    RepositorioSqlite,
+    RepositorioSqlite,
+    EventoLibro,
+    String,
+    String,
+) {
     let mut a = dir.abrir("a");
     let mut b = dir.abrir("b");
 
@@ -1723,20 +1764,29 @@ fn libros_con_conflicto(
 
     b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
 
-    let mut original = evento("GastoDeGrupoAplicado", json!({
-        "movimiento_id": uuid::Uuid::new_v4().to_string(),
-        "cuenta_id": c1,
-        "evento_servidor_id": uuid::Uuid::new_v4().to_string(),
-        "grupo_id": "grupo-1",
-        "gasto_id": "gasto-1",
-        "concepto": "Cena",
-        "fecha": "2026-12-01",
-        "monto": {"cantidad": "20.00", "moneda": "USD"},
-        "incluye_centimos_redondeo": false
-    }));
+    let mut original = evento(
+        "GastoDeGrupoAplicado",
+        json!({
+            "movimiento_id": uuid::Uuid::new_v4().to_string(),
+            "cuenta_id": c1,
+            "evento_servidor_id": uuid::Uuid::new_v4().to_string(),
+            "grupo_id": "grupo-1",
+            "gasto_id": "gasto-1",
+            "concepto": "Cena",
+            "fecha": "2026-12-01",
+            "monto": {"cantidad": "20.00", "moneda": "USD"},
+            "incluye_centimos_redondeo": false
+        }),
+    );
 
-    original.momento_registro = a.obtener_eventos().unwrap().iter()
-        .map(|e| e.momento_registro).max().unwrap() + chrono::Duration::seconds(1);
+    original.momento_registro = a
+        .obtener_eventos()
+        .unwrap()
+        .iter()
+        .map(|e| e.momento_registro)
+        .max()
+        .unwrap()
+        + chrono::Duration::seconds(1);
 
     let mut otro = original.clone();
     let mut datos: Value = serde_json::from_str(&otro.datos_json).unwrap();
@@ -1801,7 +1851,8 @@ fn conflicto_sync_no_se_duplica() {
 
     // Leemos el lote de nuevo
     let conn = Connection::open(dir.ruta("a")).unwrap();
-    conn.execute("DELETE FROM sync_personal_lotes_leidos", []).unwrap();
+    conn.execute("DELETE FROM sync_personal_lotes_leidos", [])
+        .unwrap();
     drop(conn);
 
     let inf = sincronizar(&mut a, ruta);
@@ -1839,8 +1890,18 @@ fn conflicto_sync_resuelto_se_conserva_al_reabrir() {
         assert!(a.obtener_eventos().unwrap().contains(&ev));
     }
 
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "100.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "80.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
 
     let inf = sincronizar(&mut a, ruta);
 
@@ -1857,7 +1918,15 @@ fn conflicto_sync_no_impide_recibir_eventos_validos() {
     let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
     let antes = a.obtener_eventos().unwrap();
 
-    movimiento(&mut b, &c2, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+    movimiento(
+        &mut b,
+        &c2,
+        "ingreso",
+        "5.00",
+        "2026-11-30",
+        "Salario",
+        "Pago",
+    );
 
     sincronizar(&mut b, ruta.clone());
     let inf = sincronizar(&mut a, ruta);
@@ -1874,8 +1943,18 @@ fn conflicto_sync_no_impide_recibir_eventos_validos() {
         assert!(despues.contains(&ev));
     }
 
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "105.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "105.00"
+    );
 }
 
 #[test]
@@ -1915,18 +1994,24 @@ fn conflicto_sync_generico_tambien_queda_guardado() {
 
 fn resolucion_prueba(gasto: &EventoLibro, cuenta_id: &str, segundos: i64) -> EventoLibro {
     let datos: Value = serde_json::from_str(&gasto.datos_json).unwrap();
-    let mut res = evento("GastoDeGrupoCuentaResuelta", json!({
-        "evento_servidor_id": datos["evento_servidor_id"],
-        "cuenta_id": cuenta_id
-    }));
+    let mut res = evento(
+        "GastoDeGrupoCuentaResuelta",
+        json!({
+            "evento_servidor_id": datos["evento_servidor_id"],
+            "cuenta_id": cuenta_id
+        }),
+    );
 
     res.momento_registro = gasto.momento_registro + chrono::Duration::seconds(segundos);
     res
 }
 
 fn gasto_en_conflicto(repo: &RepositorioSqlite, id: &str) -> EventoLibro {
-    repo.obtener_eventos().unwrap().into_iter()
-        .find(|e| e.id == id).unwrap()
+    repo.obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == id)
+        .unwrap()
 }
 
 #[test]
@@ -1946,12 +2031,19 @@ fn resolucion_sync_cuenta_inexistente() {
     assert_eq!(inf.rechazados.len(), 1);
     assert_eq!(inf.conflictos_pendientes.len(), 1);
     assert!(!inf.rechazados[0].resuelto);
-    assert!(inf.rechazados[0].motivo.contains("La cuenta destino no existe"));
+    assert!(
+        inf.rechazados[0]
+            .motivo
+            .contains("La cuenta destino no existe")
+    );
     assert_eq!(inf.conflictos_pendientes[0], inf.rechazados[0]);
 
     drop(a);
     let mut a = dir.abrir("a");
-    assert_eq!(a.listar_conflictos_sync().unwrap(), inf.conflictos_pendientes);
+    assert_eq!(
+        a.listar_conflictos_sync().unwrap(),
+        inf.conflictos_pendientes
+    );
 
     let eventos = a.obtener_eventos().unwrap();
     assert_eq!(eventos.len(), antes.len() + 1);
@@ -1960,8 +2052,18 @@ fn resolucion_sync_cuenta_inexistente() {
         assert!(eventos.contains(&ev));
     }
 
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
 
     // Revisamos que el conflicto siga pendiente al importar
     let otro = gasto_en_conflicto(&b, &original.id);
@@ -1982,7 +2084,11 @@ fn resolucion_sync_moneda_distinta() {
     let inf = a.fusionar_eventos_sync(&[otro, res.clone()]).unwrap();
     assert_eq!(inf.rechazados.len(), 1);
     assert!(!inf.rechazados[0].resuelto);
-    assert!(inf.rechazados[0].motivo.contains("La moneda de la cuenta no coincide"));
+    assert!(
+        inf.rechazados[0]
+            .motivo
+            .contains("La moneda de la cuenta no coincide")
+    );
     assert_eq!(a.listar_conflictos_sync().unwrap(), inf.rechazados);
 
     let eventos = a.obtener_eventos().unwrap();
@@ -1992,9 +2098,24 @@ fn resolucion_sync_moneda_distinta() {
         assert!(eventos.contains(&ev));
     }
 
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &euros).unwrap().saldo_actual, "100.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &euros)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
 }
 
 #[test]
@@ -2016,8 +2137,18 @@ fn resolucion_sync_valida_en_el_mismo_lote() {
     assert_eq!(a.listar_conflictos_sync().unwrap(), inf.rechazados);
     assert!(a.obtener_eventos().unwrap().contains(&original));
     assert!(a.obtener_eventos().unwrap().contains(&res));
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "100.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "80.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
 }
 
 #[test]
@@ -2029,11 +2160,27 @@ fn resolucion_sync_gana_la_ultima_decision() {
     let segunda = resolucion_prueba(&original, "cuenta-inexistente", 2);
 
     // Llegan en otro orden, pero la ultima decision sigue siendo la segunda
-    let inf = a.fusionar_eventos_sync(&[otro.clone(), segunda.clone(), primera.clone()]).unwrap();
+    let inf = a
+        .fusionar_eventos_sync(&[otro.clone(), segunda.clone(), primera.clone()])
+        .unwrap();
     assert!(!inf.rechazados[0].resuelto);
-    assert!(inf.rechazados[0].motivo.contains("La cuenta destino no existe"));
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+    assert!(
+        inf.rechazados[0]
+            .motivo
+            .contains("La cuenta destino no existe")
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
 
     // Elegir la cuenta donde ya esta el gasto tambien es una decision valida.
     let ultima = resolucion_prueba(&original, &c1, 3);
@@ -2048,8 +2195,18 @@ fn resolucion_sync_gana_la_ultima_decision() {
     for ev in [original, primera, segunda, ultima] {
         assert!(eventos.contains(&ev));
     }
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
 }
 
 #[test]
@@ -2061,9 +2218,13 @@ fn resolucion_sync_local_invalida_no_se_guarda() {
     a.fusionar_eventos_sync(&[otro]).unwrap();
     let antes = a.obtener_eventos().unwrap();
 
-    let err = a.resolver_conflicto_gasto_grupo(&original.id, "cuenta-inexistente").unwrap_err();
+    let err = a
+        .resolver_conflicto_gasto_grupo(&original.id, "cuenta-inexistente")
+        .unwrap_err();
     assert!(err.contains("no existe"));
-    let err = a.resolver_conflicto_gasto_grupo(&original.id, &euros).unwrap_err();
+    let err = a
+        .resolver_conflicto_gasto_grupo(&original.id, &euros)
+        .unwrap_err();
     assert!(err.contains("moneda"));
     assert_eq!(a.obtener_eventos().unwrap(), antes);
     assert!(!a.listar_conflictos_sync().unwrap()[0].resuelto);
@@ -2081,7 +2242,11 @@ fn resolucion_sync_no_oculta_otros_datos_distintos() {
     let res = resolucion_prueba(&original, &c2, 1);
     let inf = a.fusionar_eventos_sync(&[otro, res.clone()]).unwrap();
     assert!(!inf.rechazados[0].resuelto);
-    assert!(inf.rechazados[0].motivo.contains("no se resuelve solo eligiendo una cuenta"));
+    assert!(
+        inf.rechazados[0]
+            .motivo
+            .contains("no se resuelve solo eligiendo una cuenta")
+    );
     assert_eq!(a.listar_conflictos_sync().unwrap(), inf.rechazados);
     let antes = a.obtener_eventos().unwrap();
     assert!(antes.contains(&original));
@@ -2098,7 +2263,12 @@ fn resolucion_sync_invalida_vuelve_a_dejar_pendiente_el_conflicto() {
     let valida = resolucion_prueba(&original, &c2, 1);
     a.fusionar_eventos_sync(&[otro, valida.clone()]).unwrap();
     assert!(a.listar_conflictos_sync().unwrap()[0].resuelto);
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "80.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
 
     let invalida = resolucion_prueba(&original, "cuenta-inexistente", 2);
     a.fusionar_eventos_sync(&[invalida.clone()]).unwrap();
@@ -2109,8 +2279,18 @@ fn resolucion_sync_invalida_vuelve_a_dejar_pendiente_el_conflicto() {
     assert_eq!(conflictos.len(), 1);
     assert!(!conflictos[0].resuelto);
     assert!(conflictos[0].motivo.contains("La cuenta destino no existe"));
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
     let eventos = a.obtener_eventos().unwrap();
     for ev in [original, valida, invalida] {
         assert!(eventos.contains(&ev));
@@ -2118,10 +2298,15 @@ fn resolucion_sync_invalida_vuelve_a_dejar_pendiente_el_conflicto() {
 }
 
 fn sincronizar_reintento(
-    repo: &mut RepositorioSqlite, transporte: &mut dyn TransporteSincronizacion,
+    repo: &mut RepositorioSqlite,
+    transporte: &mut dyn TransporteSincronizacion,
 ) -> Result<InformeSyncPersonal, ErrorDominio> {
     ejecutar_sincronizacion_personal_con_cifrador(
-        repo, transporte, &CifradorMemoria::nuevo(), "destino-prueba", FRASE,
+        repo,
+        transporte,
+        &CifradorMemoria::nuevo(),
+        "destino-prueba",
+        FRASE,
     )
 }
 
@@ -2131,7 +2316,15 @@ fn probar_fallo_recepcion(tabla: &str) {
     let mut transporte = TransporteMemoria::nuevo();
     let antes = a.obtener_eventos().unwrap();
 
-    movimiento(&mut b, &c2, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+    movimiento(
+        &mut b,
+        &c2,
+        "ingreso",
+        "5.00",
+        "2026-11-30",
+        "Salario",
+        "Pago",
+    );
     sincronizar_reintento(&mut b, &mut transporte).unwrap();
 
     // Hacemos que falle una de las escrituras en SQLite
@@ -2139,7 +2332,8 @@ fn probar_fallo_recepcion(tabla: &str) {
     conn.execute_batch(&format!(
         "CREATE TRIGGER fallo_recepcion BEFORE INSERT ON {tabla}
          BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END;"
-    )).unwrap();
+    ))
+    .unwrap();
     drop(conn);
 
     assert!(sincronizar_reintento(&mut a, &mut transporte).is_err());
@@ -2149,10 +2343,24 @@ fn probar_fallo_recepcion(tabla: &str) {
     assert_eq!(a.obtener_eventos().unwrap(), antes);
     assert!(a.listar_conflictos_sync().unwrap().is_empty());
     assert!(a.lotes_leidos_destino("destino-prueba").unwrap().is_empty());
-    assert!(a.eventos_enviados_destino("destino-prueba").unwrap().is_empty());
+    assert!(
+        a.eventos_enviados_destino("destino-prueba")
+            .unwrap()
+            .is_empty()
+    );
     assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_none());
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "100.00"
+    );
 
     // Quitamos el fallo y volvemos a recibir el mismo lote
     let conn = Connection::open(dir.ruta("a")).unwrap();
@@ -2165,7 +2373,10 @@ fn probar_fallo_recepcion(tabla: &str) {
     assert_eq!(inf.conflictos_pendientes.len(), 1);
     assert_eq!(inf.conflictos_pendientes[0].evento_id, original.id);
     assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 1);
-    assert_eq!(a.eventos_enviados_destino("destino-prueba").unwrap().len(), b.obtener_eventos().unwrap().len());
+    assert_eq!(
+        a.eventos_enviados_destino("destino-prueba").unwrap().len(),
+        b.obtener_eventos().unwrap().len()
+    );
 
     let despues = a.obtener_eventos().unwrap();
     assert_eq!(despues.len(), antes.len() + 1);
@@ -2174,8 +2385,18 @@ fn probar_fallo_recepcion(tabla: &str) {
         assert!(despues.contains(&ev));
     }
 
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "105.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "80.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "105.00"
+    );
     drop(a);
 
     let mut a = dir.abrir("a");
@@ -2215,14 +2436,34 @@ fn reintento_sync_publicacion_interrumpida() {
     let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
     let mut transporte = TransporteMemoria::nuevo();
 
-    movimiento(&mut b, &c2, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+    movimiento(
+        &mut b,
+        &c2,
+        "ingreso",
+        "5.00",
+        "2026-11-30",
+        "Salario",
+        "Pago",
+    );
     sincronizar_reintento(&mut b, &mut transporte).unwrap();
 
     let antes = a.obtener_eventos().unwrap();
-    movimiento(&mut a, &c1, "ingreso", "10.00", "2026-11-30", "Salario", "Otro pago");
+    movimiento(
+        &mut a,
+        &c1,
+        "ingreso",
+        "10.00",
+        "2026-11-30",
+        "Salario",
+        "Otro pago",
+    );
 
-    let nuevo = a.obtener_eventos().unwrap().into_iter()
-        .find(|ev| !antes.contains(ev)).unwrap();
+    let nuevo = a
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .find(|ev| !antes.contains(ev))
+        .unwrap();
 
     // Recibimos los eventos de b pero falla la publicacion de los nuestros
     transporte.simular_conflicto_remoto(MAX_REINTENTOS_PUBLICACION);
@@ -2246,7 +2487,11 @@ fn reintento_sync_publicacion_interrumpida() {
     assert_eq!(conflictos.len(), 1);
     assert!(!conflictos[0].resuelto);
     assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 1);
-    assert!(!a.eventos_enviados_destino("destino-prueba").unwrap().contains(&nuevo.id));
+    assert!(
+        !a.eventos_enviados_destino("destino-prueba")
+            .unwrap()
+            .contains(&nuevo.id)
+    );
     assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_none());
     drop(a);
 
@@ -2258,14 +2503,33 @@ fn reintento_sync_publicacion_interrumpida() {
     assert_eq!(inf.conflictos_pendientes, conflictos);
     assert_eq!(a.obtener_eventos().unwrap(), despues);
     assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 2);
-    assert!(a.eventos_enviados_destino("destino-prueba").unwrap().contains(&nuevo.id));
+    assert!(
+        a.eventos_enviados_destino("destino-prueba")
+            .unwrap()
+            .contains(&nuevo.id)
+    );
     assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_some());
     assert_eq!(transporte.total_lotes(), 2);
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "90.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "105.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c1)
+            .unwrap()
+            .saldo_actual,
+        "90.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c2)
+            .unwrap()
+            .saldo_actual,
+        "105.00"
+    );
 
     sincronizar_reintento(&mut b, &mut transporte).unwrap();
-    assert!(b.obtener_eventos().unwrap().iter().any(|ev| eventos_equivalentes(ev, &nuevo)));
+    assert!(
+        b.obtener_eventos()
+            .unwrap()
+            .iter()
+            .any(|ev| eventos_equivalentes(ev, &nuevo))
+    );
 
     let inf = sincronizar_reintento(&mut b, &mut transporte).unwrap();
     assert_eq!(inf.recibidos, 0);
@@ -2278,7 +2542,15 @@ fn probar_fallo_publicado(tabla: &str, condicion: &str) {
     let mut a = dir.abrir("a");
     let c = cuenta(&mut a, "Banco", "USD");
 
-    movimiento(&mut a, &c, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+    movimiento(
+        &mut a,
+        &c,
+        "ingreso",
+        "5.00",
+        "2026-11-30",
+        "Salario",
+        "Pago",
+    );
 
     let antes = a.obtener_eventos().unwrap();
     let ruta = dir.0.join("compartida");
@@ -2290,7 +2562,8 @@ fn probar_fallo_publicado(tabla: &str, condicion: &str) {
     conn.execute_batch(&format!(
         "CREATE TRIGGER fallo_publicado BEFORE INSERT ON {tabla} {condicion}
          BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END;"
-    )).unwrap();
+    ))
+    .unwrap();
     drop(conn);
 
     // Se escribe el lote pero falla el guardado de los marcadores
@@ -2304,7 +2577,11 @@ fn probar_fallo_publicado(tabla: &str, condicion: &str) {
 
     assert_eq!(a.obtener_eventos().unwrap(), antes);
     assert!(a.lotes_leidos_destino("destino-prueba").unwrap().is_empty());
-    assert!(a.eventos_enviados_destino("destino-prueba").unwrap().is_empty());
+    assert!(
+        a.eventos_enviados_destino("destino-prueba")
+            .unwrap()
+            .is_empty()
+    );
     assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_none());
 
     let conn = Connection::open(dir.ruta("a")).unwrap();
@@ -2317,8 +2594,14 @@ fn probar_fallo_publicado(tabla: &str, condicion: &str) {
     assert_eq!(inf.recibidos, 0);
     assert_eq!(transporte.listar_lotes().unwrap(), lotes);
     assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 1);
-    assert_eq!(a.eventos_enviados_destino("destino-prueba").unwrap().len(), antes.len());
-    assert_eq!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap(), Some(inf.ultima_sincronizacion));
+    assert_eq!(
+        a.eventos_enviados_destino("destino-prueba").unwrap().len(),
+        antes.len()
+    );
+    assert_eq!(
+        a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap(),
+        Some(inf.ultima_sincronizacion)
+    );
     assert_eq!(a.obtener_eventos().unwrap(), antes);
 
     let mut b = dir.abrir("b");
@@ -2333,7 +2616,12 @@ fn probar_fallo_publicado(tabla: &str, condicion: &str) {
         assert!(recibidos.iter().any(|r| eventos_equivalentes(r, ev)));
     }
 
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&b, &c).unwrap().saldo_actual, "105.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&b, &c)
+            .unwrap()
+            .saldo_actual,
+        "105.00"
+    );
 
     let inf = sincronizar_reintento(&mut b, &mut transporte).unwrap();
     assert_eq!(inf.recibidos, 0);
@@ -2356,7 +2644,10 @@ fn reintento_sync_git_con_lote_pendiente() {
     let remoto = dir.0.join("remoto.git");
 
     let salida = std::process::Command::new("git")
-        .args(["init", "--bare", "-b", "main"]).arg(&remoto).output().unwrap();
+        .args(["init", "--bare", "-b", "main"])
+        .arg(&remoto)
+        .output()
+        .unwrap();
     assert!(salida.status.success());
 
     let ruta_a = dir.0.join("git-a");
@@ -2374,33 +2665,59 @@ fn reintento_sync_git_con_lote_pendiente() {
     sincronizar_reintento(&mut a, &mut ta).unwrap();
 
     let antes = a.obtener_eventos().unwrap();
-    movimiento(&mut a, &c, "ingreso", "5.00", "2026-11-30", "Salario", "Pago a");
+    movimiento(
+        &mut a,
+        &c,
+        "ingreso",
+        "5.00",
+        "2026-11-30",
+        "Salario",
+        "Pago a",
+    );
 
-    let faltantes: Vec<_> = a.obtener_eventos().unwrap().into_iter()
-        .filter(|ev| !antes.contains(ev)).collect();
+    let faltantes: Vec<_> = a
+        .obtener_eventos()
+        .unwrap()
+        .into_iter()
+        .filter(|ev| !antes.contains(ev))
+        .collect();
 
     let datos = serializar_eventos_ndjson(&faltantes, RelojPrueba.ahora()).unwrap();
-    let bytes = CifradorMemoria::nuevo().cifrar(datos.as_bytes(), FRASE).unwrap();
+    let bytes = CifradorMemoria::nuevo()
+        .cifrar(datos.as_bytes(), FRASE)
+        .unwrap();
     let disp = a.dispositivo_id().unwrap();
 
     ta.escribir_lote(&disp, "pendiente.ccsync", &bytes).unwrap();
 
     // Simulamos que cerramos la aplicacion despues de hacer git add
-    let salida = std::process::Command::new("git").current_dir(&ruta_a)
-        .args(["add", "dispositivos"]).output().unwrap();
+    let salida = std::process::Command::new("git")
+        .current_dir(&ruta_a)
+        .args(["add", "dispositivos"])
+        .output()
+        .unwrap();
 
     assert!(salida.status.success());
 
     std::fs::write(
         ruta_a.join("dispositivos").join(&disp).join(".lote.tmp-1"),
         b"incompleto",
-    ).unwrap();
+    )
+    .unwrap();
 
     drop(ta);
     drop(a);
 
     // Mientras tanto b manda otro ingreso
-    movimiento(&mut b, &c, "ingreso", "7.00", "2026-11-30", "Salario", "Pago b");
+    movimiento(
+        &mut b,
+        &c,
+        "ingreso",
+        "7.00",
+        "2026-11-30",
+        "Salario",
+        "Pago b",
+    );
     sincronizar_reintento(&mut b, &mut tb).unwrap();
 
     let mut a = dir.abrir("a");
@@ -2423,8 +2740,18 @@ fn reintento_sync_git_con_lote_pendiente() {
         assert!(eventos_b.iter().any(|e| eventos_equivalentes(e, ev)));
     }
 
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c).unwrap().saldo_actual, "112.00");
-    assert_eq!(ejecutar_obtener_detalle_cuenta(&b, &c).unwrap().saldo_actual, "112.00");
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&a, &c)
+            .unwrap()
+            .saldo_actual,
+        "112.00"
+    );
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&b, &c)
+            .unwrap()
+            .saldo_actual,
+        "112.00"
+    );
 
     let inf = sincronizar_reintento(&mut a, &mut ta).unwrap();
 
@@ -2432,12 +2759,19 @@ fn reintento_sync_git_con_lote_pendiente() {
     assert_eq!(inf.enviados, 0);
     assert_eq!(ta.listar_lotes().unwrap().len(), 3);
 
-    let salida = std::process::Command::new("git").arg("--git-dir").arg(&remoto)
-        .args(["ls-tree", "-r", "--name-only", "main"]).output().unwrap();
+    let salida = std::process::Command::new("git")
+        .arg("--git-dir")
+        .arg(&remoto)
+        .args(["ls-tree", "-r", "--name-only", "main"])
+        .output()
+        .unwrap();
 
     assert!(salida.status.success());
 
     let archivos = String::from_utf8(salida.stdout).unwrap();
     assert!(!archivos.contains(".tmp-"));
-    assert_eq!(archivos.lines().filter(|l| l.ends_with(".ccsync")).count(), 3);
+    assert_eq!(
+        archivos.lines().filter(|l| l.ends_with(".ccsync")).count(),
+        3
+    );
 }

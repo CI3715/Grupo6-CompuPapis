@@ -1,9 +1,8 @@
 //! Casos de uso de categorías con repositorio, reloj e identificadores inyectados.
 use cuentas_claras_dominio::{
     CategoriaCreadaV2, CategoriaJerarquica, CategoriaModificada, CategoriaRenombrada, ErrorDominio,
-    EventoLibro, GeneradorId, Reloj, RepositorioEventos, TipoMovimiento,
-    id_categoria_gasto_grupo, id_categoria_movimiento,
-    normalizar_nombre_categoria, proyectar_categorias,
+    EventoLibro, GeneradorId, Reloj, RepositorioEventos, TipoMovimiento, id_categoria_gasto_grupo,
+    id_categoria_movimiento, normalizar_nombre_categoria, proyectar_categorias,
 };
 use serde::Serialize;
 

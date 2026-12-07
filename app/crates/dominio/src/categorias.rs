@@ -1,8 +1,5 @@
 //! Categorías jerárquicas reconstruidas a partir del libro inmutable.
-use crate::{
-    ErrorDominio, EventoLibro, TipoMovimiento,
-    ordenar_eventos_determinista,
-};
+use crate::{ErrorDominio, EventoLibro, TipoMovimiento, ordenar_eventos_determinista};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -56,8 +53,7 @@ fn invalido() -> ErrorDominio {
 pub fn proyectar_categorias(
     eventos: &[EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
-    let mut categorias =
-        crate::categorias_historicas::catalogo_historico(eventos)?;
+    let mut categorias = crate::categorias_historicas::catalogo_historico(eventos)?;
     let mut vistos = HashSet::new();
     for ev in ordenar_eventos_determinista(eventos) {
         if !vistos.insert(ev.id.clone()) {
@@ -154,5 +150,3 @@ pub fn proyectar_categorias(
     }
     Ok(categorias)
 }
-
-

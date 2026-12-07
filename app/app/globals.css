@@ -1246,6 +1246,75 @@ textarea {
   border-color: var(--brand-border);
 }
 
+.badge-sugerida {
+  background-color: var(--brand-soft);
+  color: var(--brand-primary);
+  border-color: var(--brand-border);
+}
+
+/* Bloque de sugerencia de categoría en formulario de gastos (Entrega 9) */
+.suggestion-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  background-color: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  border-left: 4px solid var(--brand-primary);
+  border-radius: var(--radius-sm);
+}
+
+.suggestion-box-content {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.suggestion-box-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.suggestion-category {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.suggestion-reason {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.45;
+}
+
+.suggestion-box-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.label-with-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-category-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
 /* =========================================================
    TARJETAS DE CUENTAS Y MOVIMIENTOS (CON ÍCONOS ESTILO CASHEA)
    ========================================================= */

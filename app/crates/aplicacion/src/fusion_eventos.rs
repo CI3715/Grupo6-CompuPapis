@@ -2,8 +2,8 @@
 use std::collections::HashMap;
 
 use cuentas_claras_dominio::{
-    ErrorDominio, EventoLibro, EventoRechazado, ResultadoFusion, eventos_equivalentes,
-    estado_resoluciones_gastos, servidor_id_de_gasto_de_grupo, validar_proyeccion_eventos,
+    ErrorDominio, EventoLibro, EventoRechazado, ResultadoFusion, estado_resoluciones_gastos,
+    eventos_equivalentes, servidor_id_de_gasto_de_grupo, validar_proyeccion_eventos,
 };
 
 pub(crate) const DETALLE_RESOLUCION: &str = " No se pudo aplicar la resolución: ";
@@ -25,9 +25,9 @@ pub(crate) fn servidor_del_conflicto(a: &EventoLibro, b: &EventoLibro) -> Option
         return None;
     }
 
-    datos_a.as_object_mut()?.insert(
-        "cuenta_id".into(), datos_b.get("cuenta_id")?.clone(),
-    );
+    datos_a
+        .as_object_mut()?
+        .insert("cuenta_id".into(), datos_b.get("cuenta_id")?.clone());
 
     if datos_a == datos_b {
         Some(servidor_id)
@@ -37,7 +37,8 @@ pub(crate) fn servidor_del_conflicto(a: &EventoLibro, b: &EventoLibro) -> Option
 }
 
 pub(crate) fn actualizar_estado_conflicto(
-    rechazo: &mut EventoRechazado, estado: Option<&Result<(), String>>,
+    rechazo: &mut EventoRechazado,
+    estado: Option<&Result<(), String>>,
 ) {
     rechazo.resuelto = false;
 
@@ -93,7 +94,9 @@ pub fn preparar_fusion(
                 if let Some(servidor_id) = servidor_del_conflicto(&libro[indice], evento) {
                     conflictos_gasto.push((pos, servidor_id));
                 } else if evento.tipo == "GastoDeGrupoAplicado" {
-                    resultado.rechazados[pos].motivo.push_str(CONFLICTO_NO_RESOLUBLE);
+                    resultado.rechazados[pos]
+                        .motivo
+                        .push_str(CONFLICTO_NO_RESOLUBLE);
                 }
             }
             continue;
@@ -108,7 +111,8 @@ pub fn preparar_fusion(
 
         for (posicion, servidor_id) in conflictos_gasto {
             actualizar_estado_conflicto(
-                &mut resultado.rechazados[posicion], estados.get(&servidor_id),
+                &mut resultado.rechazados[posicion],
+                estados.get(&servidor_id),
             );
         }
     }

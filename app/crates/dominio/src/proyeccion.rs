@@ -1,8 +1,6 @@
 //! Proyección inmutable del libro local y vistas derivadas (INV-04, INV-05, INV-13).
 use super::*;
-use crate::categorias_historicas::{
-    clave_categoria, resolver_categoria,
-};
+use crate::categorias_historicas::{clave_categoria, resolver_categoria};
 use std::collections::HashMap;
 use std::str::FromStr;
 
@@ -48,7 +46,10 @@ pub fn estado_resoluciones_gastos(
         let gasto = match gastos.get(&id) {
             Some(g) => g,
             None => {
-                estados.insert(id, Err("El gasto de grupo no existe en el libro.".to_string()));
+                estados.insert(
+                    id,
+                    Err("El gasto de grupo no existe en el libro.".to_string()),
+                );
                 continue;
             }
         };
@@ -63,9 +64,15 @@ pub fn estado_resoluciones_gastos(
 
         // Revisamos la moneda y donde quedo el gasto
         if gasto.monto.moneda() != cta.moneda {
-            estados.insert(id, Err("La moneda de la cuenta no coincide con la del gasto.".to_string()));
+            estados.insert(
+                id,
+                Err("La moneda de la cuenta no coincide con la del gasto.".to_string()),
+            );
         } else if !cta.gastos_de_grupo.contains(&gasto.movimiento_id) {
-            estados.insert(id, Err("El gasto no quedo aplicado en la cuenta elegida.".to_string()));
+            estados.insert(
+                id,
+                Err("El gasto no quedo aplicado en la cuenta elegida.".to_string()),
+            );
         } else {
             estados.insert(id, Ok(()));
         }
@@ -208,8 +215,7 @@ enum MovimientoAlmacenado {
 pub(crate) fn categoria_movimiento_historico(
     datos: &str,
 ) -> Result<Option<Categoria>, ErrorDominio> {
-    let mov: MovimientoAlmacenado =
-        serde_json::from_str(datos).map_err(|_| error_libro())?;
+    let mov: MovimientoAlmacenado = serde_json::from_str(datos).map_err(|_| error_libro())?;
 
     let (nombre, tipo) = match mov {
         MovimientoAlmacenado::Actual(d) => {
@@ -228,11 +234,8 @@ pub(crate) fn categoria_movimiento_historico(
 
     Ok(Some(Categoria { nombre, tipo }))
 }
-pub fn id_categoria_movimiento(
-    datos: &str,
-) -> Result<String, ErrorDominio> {
-    let mov: MovimientoAlmacenado =
-        serde_json::from_str(datos).map_err(|_| error_libro())?;
+pub fn id_categoria_movimiento(datos: &str) -> Result<String, ErrorDominio> {
+    let mov: MovimientoAlmacenado = serde_json::from_str(datos).map_err(|_| error_libro())?;
 
     match mov {
         MovimientoAlmacenado::Actual(d) => Ok(clave_categoria(
@@ -242,9 +245,7 @@ pub fn id_categoria_movimiento(
         )),
 
         MovimientoAlmacenado::Historico(d) => {
-            let tipo = TipoMovimiento::desde_str(
-                &d.tipo_movimiento
-            )?;
+            let tipo = TipoMovimiento::desde_str(&d.tipo_movimiento)?;
 
             Ok(clave_categoria(None, &d.categoria, &tipo))
         }
@@ -283,8 +284,7 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos).is_ok(),
         "TasaEliminada" => serde_json::from_str::<DatosTasaEliminada>(datos).is_ok(),
         "MonedaBaseCambiada" => serde_json::from_str::<DatosMonedaBaseCambiada>(datos).is_ok(),
-        _ => crate::eventos_e9::leer_cambio(tipo, datos)
-            .is_ok_and(|c| c.is_some()),
+        _ => crate::eventos_e9::leer_cambio(tipo, datos).is_ok_and(|c| c.is_some()),
     }
 }
 
@@ -368,9 +368,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 ) {
                     Ok(nueva) => {
                         if nueva == t {
-                            historial_valoraciones.registrar_tasa(
-                                &nueva, orden,
-                            )?;
+                            historial_valoraciones.registrar_tasa(&nueva, orden)?;
                             tasas.push(nueva);
                         } else {
                             return Err(error_libro());
@@ -391,9 +389,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
 
                 match pos {
                     Some(i) => {
-                        historial_valoraciones.retirar_tasa(
-                            &dato.tasa_id, orden,
-                        )?;
+                        historial_valoraciones.retirar_tasa(&dato.tasa_id, orden)?;
                         tasas.remove(i);
                     }
                     None => return Err(error_libro()),
@@ -488,15 +484,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     }
                 };
 
-                let id = clave_categoria(
-                    d.categoria_id.as_deref(),
-                    &d.categoria,
-                    &d.tipo,
-                );
+                let id = clave_categoria(d.categoria_id.as_deref(), &d.categoria, &d.tipo);
 
-                let cat = resolver_categoria(
-                    &catalogo, &id, &d.tipo,
-                )?;
+                let cat = resolver_categoria(&catalogo, &id, &d.tipo)?;
                 let cta = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
                 // Valida el monto y formatea con los decimales propios de la moneda
                 let moneda = buscar_moneda_en(&cta.moneda, &monedas).map_err(|_| error_libro())?;
@@ -523,9 +513,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     }
                     TipoMovimiento::Gasto => {
                         cta.gastos = sumar_exacto(cta.gastos, cant)?;
-                        historial_valoraciones.registrar_gasto(
-                            &d.movimiento_id, orden,
-                        );
+                        historial_valoraciones.registrar_gasto(&d.movimiento_id, orden);
                         ("gasto", -cant)
                     }
                 };
@@ -620,7 +608,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 *vigente = nuevo;
                 cta.ajustes = sumar_exacto(cta.ajustes, d.diferencia)?;
 
-                let mov = cta.movimientos.iter_mut()
+                let mov = cta
+                    .movimientos
+                    .iter_mut()
                     .find(|m| m.id == d.movimiento_original_id)
                     .ok_or_else(error_libro)?;
 
@@ -680,9 +670,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 .cantidad();
 
                 cta.gastos = sumar_exacto(cta.gastos, cant)?;
-                historial_valoraciones.registrar_gasto(
-                    &d.movimiento_id, orden,
-                );
+                historial_valoraciones.registrar_gasto(&d.movimiento_id, orden);
                 cta.originales.insert(
                     d.movimiento_id.clone(),
                     (
@@ -698,13 +686,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
 
                 let dec = moneda.decimales as usize;
                 let (id, asignada) =
-                    crate::categorias_historicas::referencia_gasto_grupo(
-                        &ev.datos_json,
-                    )?;
+                    crate::categorias_historicas::referencia_gasto_grupo(&ev.datos_json)?;
 
-                let cat = resolver_categoria(
-                    &catalogo, &id, &TipoMovimiento::Gasto,
-                )?;
+                let cat = resolver_categoria(&catalogo, &id, &TipoMovimiento::Gasto)?;
 
                 let nombre = if asignada {
                     cat.nombre.clone()
@@ -734,7 +718,10 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 resoluciones.insert(r.evento_servidor_id, r.cuenta_id);
             }
             _ => crate::eventos_e9::validar_cambio_en_libro(
-                ev, &arbol_categorias, &moneda_base, &monedas,
+                ev,
+                &arbol_categorias,
+                &moneda_base,
+                &monedas,
             )?,
         }
     }
@@ -781,8 +768,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         destino.saldo_actual()?;
     }
     historial_valoraciones.cargar_fijaciones(eventos, &cuentas)?;
-    let categorias =
-        crate::categorias_historicas::categorias_planas(&arbol_categorias);
+    let categorias = crate::categorias_historicas::categorias_planas(&arbol_categorias);
     Ok(ProyeccionLibro {
         cuentas_orden,
         cuentas,
@@ -791,7 +777,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         monedas,
         tasas,
         moneda_base,
-        historial_valoraciones,    
+        historial_valoraciones,
         eventos_servidor_aplicados,
     })
 }

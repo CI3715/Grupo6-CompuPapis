@@ -10,18 +10,23 @@ mod categorias;
 pub use categorias::*;
 
 mod categorias_historicas;
-pub use categorias_historicas::{
-    id_categoria_gasto_grupo, id_categoria_historica,
-};
+pub use categorias_historicas::{id_categoria_gasto_grupo, id_categoria_historica};
+mod presupuestos;
+pub use presupuestos::*;
 
 mod eventos;
 pub use eventos::*;
 mod eventos_e9;
-pub use eventos_e9::{
-    DatosPresupuestoCambiado, DatosPresupuestoDefinido,
-    DatosPresupuestoQuitado, TIPOS_EVENTOS_E9,
-    validar_datos_evento_e9,
-};
+pub use eventos_e9::{TIPOS_EVENTOS_E9, validar_datos_evento_e9};
+
+mod gasto_mensual;
+pub use gasto_mensual::*;
+
+mod avisos_presupuesto;
+pub use avisos_presupuesto::*;
+
+mod informe_gastos;
+pub use informe_gastos::*;
 
 mod proyeccion;
 pub use proyeccion::*;
@@ -35,8 +40,8 @@ pub use consultas_presupuestos::*;
 mod consultas_gastos;
 pub use consultas_gastos::*;
 mod valoraciones_gastos;
-pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
+pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }
@@ -72,13 +77,11 @@ pub trait RepositorioEventos {
         let ordenados = ordenar_eventos_determinista(&nuevos);
         Ok(ordenados.into_iter().cloned().collect())
     }
-    
+
     fn obtener_eventos_categorias(&self) -> Result<Vec<EventoLibro>, String> {
         let mut eventos = self.obtener_eventos()?;
 
-        eventos.retain(|ev| {
-            TIPOS_EVENTOS_CATEGORIAS.contains(&ev.tipo.as_str())
-        });
+        eventos.retain(|ev| TIPOS_EVENTOS_CATEGORIAS.contains(&ev.tipo.as_str()));
 
         Ok(eventos)
     }
@@ -87,8 +90,7 @@ pub trait RepositorioEventos {
 
         eventos.retain(|ev| {
             let tipo = ev.tipo.as_str();
-            TIPOS_EVENTOS_CATEGORIAS.contains(&tipo)
-                || TIPOS_EVENTOS_PRESUPUESTOS.contains(&tipo)
+            TIPOS_EVENTOS_CATEGORIAS.contains(&tipo) || TIPOS_EVENTOS_PRESUPUESTOS.contains(&tipo)
         });
 
         Ok(eventos)
@@ -428,7 +430,6 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
         });
 
     let cat_nombre_oficial = match seleccion {
-
         Some(c) => c.nombre.clone(),
         None => {
             if proyeccion

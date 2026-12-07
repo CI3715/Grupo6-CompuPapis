@@ -1,10 +1,9 @@
-use crate::{
-    CategoriaJerarquica, ErrorDominio, EventoLibro, Moneda,
-    ProyeccionLibro, TasaAplicable, TasaCambio, TipoMovimiento,
-    HistorialValoraciones, buscar_moneda_en, error_libro,
-    ids_de_categoria, proyectar_libro,
-};
 use crate::eventos_e9::mes_valido;
+use crate::{
+    CategoriaJerarquica, ErrorDominio, EventoLibro, HistorialValoraciones, Moneda, ProyeccionLibro,
+    TasaAplicable, TasaCambio, TipoMovimiento, buscar_moneda_en, error_libro, ids_de_categoria,
+    proyectar_libro,
+};
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -63,20 +62,15 @@ fn leer_decimal(monto: &str) -> Result<Decimal, ErrorDominio> {
 }
 
 fn leer_fecha(fecha: &str) -> Result<NaiveDate, ErrorDominio> {
-    NaiveDate::parse_from_str(fecha, "%Y-%m-%d")
-        .map_err(|_| error_libro())
+    NaiveDate::parse_from_str(fecha, "%Y-%m-%d").map_err(|_| error_libro())
 }
 
-fn fecha_filtro(
-    fecha: Option<&str>,
-    campo: &str,
-) -> Result<Option<NaiveDate>, ErrorDominio> {
+fn fecha_filtro(fecha: Option<&str>, campo: &str) -> Result<Option<NaiveDate>, ErrorDominio> {
     match fecha {
         Some(f) => {
-            let dia = NaiveDate::parse_from_str(f, "%Y-%m-%d")
-                .map_err(|_| ErrorDominio::nuevo(
-                    campo, "La fecha debe tener el formato YYYY-MM-DD."
-                ))?;
+            let dia = NaiveDate::parse_from_str(f, "%Y-%m-%d").map_err(|_| {
+                ErrorDominio::nuevo(campo, "La fecha debe tener el formato YYYY-MM-DD.")
+            })?;
 
             Ok(Some(dia))
         }
@@ -84,9 +78,7 @@ fn fecha_filtro(
     }
 }
 
-fn datos_desde_libro(
-    libro: ProyeccionLibro,
-) -> Result<DatosConsultaGastos, ErrorDominio> {
+fn datos_desde_libro(libro: ProyeccionLibro) -> Result<DatosConsultaGastos, ErrorDominio> {
     let mut gastos = Vec::new();
     let mut ajustes = Vec::new();
 
@@ -96,8 +88,7 @@ fn datos_desde_libro(
         for mov in &cta.movimientos {
             // El monto vigente ya tiene las correcciones aplicadas
             if mov.tipo == "gasto" && !mov.es_ajuste {
-                let categoria = mov.categoria_id.clone()
-                    .ok_or_else(error_libro)?;
+                let categoria = mov.categoria_id.clone().ok_or_else(error_libro)?;
 
                 let monto = leer_decimal(&mov.monto_vigente)?;
 
@@ -122,11 +113,9 @@ fn datos_desde_libro(
                 continue;
             }
 
-            let referencia = mov.referencia_id.as_deref()
-                .ok_or_else(error_libro)?;
+            let referencia = mov.referencia_id.as_deref().ok_or_else(error_libro)?;
 
-            let original = cta.originales.get(referencia)
-                .ok_or_else(error_libro)?;
+            let original = cta.originales.get(referencia).ok_or_else(error_libro)?;
 
             // No tomamos los ajustes de ingresos
             if original.0 != TipoMovimiento::Gasto {
@@ -146,12 +135,14 @@ fn datos_desde_libro(
     }
 
     gastos.sort_by(|a, b| {
-        a.fecha.cmp(&b.fecha)
+        a.fecha
+            .cmp(&b.fecha)
             .then_with(|| a.movimiento_id.cmp(&b.movimiento_id))
     });
 
     ajustes.sort_by(|a, b| {
-        a.fecha.cmp(&b.fecha)
+        a.fecha
+            .cmp(&b.fecha)
             .then_with(|| a.ajuste_id.cmp(&b.ajuste_id))
     });
 
@@ -223,7 +214,8 @@ pub fn consultar_datos_gastos(
     if let (Some(d), Some(h)) = (desde, hasta) {
         if d > h {
             return Err(ErrorDominio::nuevo(
-                "hasta", "La fecha final es menor que la inicial."
+                "hasta",
+                "La fecha final es menor que la inicial.",
             ));
         }
     }
@@ -232,21 +224,20 @@ pub fn consultar_datos_gastos(
         Some(m) => {
             if desde.is_some() || hasta.is_some() {
                 return Err(ErrorDominio::nuevo(
-                    "mes", "Indica un mes o un rango de fechas."
+                    "mes",
+                    "Indica un mes o un rango de fechas.",
                 ));
             }
 
             if !mes_valido(m) {
                 return Err(ErrorDominio::nuevo(
-                    "mes", "El mes debe tener el formato YYYY-MM."
+                    "mes",
+                    "El mes debe tener el formato YYYY-MM.",
                 ));
             }
 
-            let dia = NaiveDate::parse_from_str(
-                &format!("{}-01", m), "%Y-%m-%d"
-            ).map_err(|_| ErrorDominio::nuevo(
-                "mes", "El mes no es valido."
-            ))?;
+            let dia = NaiveDate::parse_from_str(&format!("{}-01", m), "%Y-%m-%d")
+                .map_err(|_| ErrorDominio::nuevo("mes", "El mes no es valido."))?;
 
             Some((dia.year(), dia.month()))
         }
@@ -257,9 +248,7 @@ pub fn consultar_datos_gastos(
 
     if let Some(id) = &filtro.cuenta_id {
         if !libro.cuentas.contains_key(id) {
-            return Err(ErrorDominio::nuevo(
-                "cuenta", "La cuenta no existe."
-            ));
+            return Err(ErrorDominio::nuevo("cuenta", "La cuenta no existe."));
         }
     }
 
@@ -270,15 +259,16 @@ pub fn consultar_datos_gastos(
 
     let ids = match &filtro.categoria_id {
         Some(id) => {
-            let cat = libro.arbol_categorias.iter()
+            let cat = libro
+                .arbol_categorias
+                .iter()
                 .find(|c| c.id == *id && !c.eliminada)
-                .ok_or_else(|| ErrorDominio::nuevo(
-                    "categoria", "La categoria no existe."
-                ))?;
+                .ok_or_else(|| ErrorDominio::nuevo("categoria", "La categoria no existe."))?;
 
             if cat.tipo != TipoMovimiento::Gasto {
                 return Err(ErrorDominio::nuevo(
-                    "categoria", "La categoria debe ser de gasto."
+                    "categoria",
+                    "La categoria debe ser de gasto.",
                 ));
             }
 
@@ -301,9 +291,7 @@ pub fn consultar_datos_gastos(
             }
         }
 
-        if desde.is_some_and(|d| g.fecha < d)
-            || hasta.is_some_and(|h| g.fecha > h)
-        {
+        if desde.is_some_and(|d| g.fecha < d) || hasta.is_some_and(|h| g.fecha > h) {
             return false;
         }
 
@@ -328,14 +316,16 @@ pub fn consultar_datos_gastos(
         true
     });
 
-    let seleccionados: HashSet<&str> = datos.gastos.iter()
+    let seleccionados: HashSet<&str> = datos
+        .gastos
+        .iter()
         .map(|g| g.movimiento_id.as_str())
         .collect();
 
     // Dejamos los ajustes de los gastos que hallamos
-    datos.ajustes.retain(|a| {
-        seleccionados.contains(a.movimiento_id.as_str())
-    });
+    datos
+        .ajustes
+        .retain(|a| seleccionados.contains(a.movimiento_id.as_str()));
 
     Ok(datos)
 }

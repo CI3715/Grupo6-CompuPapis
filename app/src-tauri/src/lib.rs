@@ -25,8 +25,23 @@ mod pruebas_categorias_jerarquicas;
 
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_bd9.rs"]
-
 mod pruebas_bd9;
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/presupuestos.rs"]
+mod pruebas_presupuestos;
+
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/gasto_mensual.rs"]
+mod pruebas_gasto_mensual;
+
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/informe_y_avisos.rs"]
+mod pruebas_informe_y_avisos;
+
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/entrega9_cierre.rs"]
+mod pruebas_entrega9_cierre;
+
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
@@ -56,7 +71,6 @@ use domain::{
     ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_categoria_con_puertos,
     ejecutar_crear_cuenta_con_puertos, ejecutar_listar_categorias, ejecutar_listar_cuentas,
     ejecutar_listar_monedas, ejecutar_obtener_detalle_cuenta, ejecutar_obtener_moneda_base,
-    ejecutar_registrar_movimiento_con_puertos,
 };
 
 use sqlite_repo::RepositorioSqlite;
@@ -418,17 +432,14 @@ fn consultar_movimientos(
     state: State<'_, AppState>,
     filtro: Option<domain::FiltroMovimientos>,
 ) -> Result<domain::ResultadoMovimientos, ErrorDominio> {
-    let repo = state.repo.lock().map_err(|_| {
-        ErrorDominio::nuevo(
-            "almacenamiento", "No se pudo acceder al libro local."
-        )
-    })?;
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo acceder al libro local."))?;
 
     let filtro = filtro.unwrap_or_default();
 
-    cuentas_claras_aplicacion::consultas_movimientos::consultar_movimientos_locales(
-        &*repo, &filtro,
-    )
+    cuentas_claras_aplicacion::consultas_movimientos::consultar_movimientos_locales(&*repo, &filtro)
 }
 
 #[tauri::command]
@@ -436,14 +447,15 @@ fn listar_presupuestos(
     state: State<'_, AppState>,
     mes: Option<String>,
 ) -> Result<Vec<domain::PresupuestoMensual>, ErrorDominio> {
-    let repo = state.repo.lock().map_err(|_| {
-        ErrorDominio::nuevo(
-            "almacenamiento", "No se pudo acceder al libro local."
-        )
-    })?;
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo acceder al libro local."))?;
 
     cuentas_claras_aplicacion::consultas_presupuestos::listar_presupuestos_mes(
-        &*repo, mes.as_deref(), &RelojSistema,
+        &*repo,
+        mes.as_deref(),
+        &RelojSistema,
     )
 }
 
@@ -454,14 +466,16 @@ fn consultar_historial_presupuestos(
     desde: Option<String>,
     hasta: Option<String>,
 ) -> Result<Vec<domain::CambioPresupuesto>, ErrorDominio> {
-    let repo = state.repo.lock().map_err(|_| {
-        ErrorDominio::nuevo(
-            "almacenamiento", "No se pudo acceder al libro local."
-        )
-    })?;
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo acceder al libro local."))?;
 
     cuentas_claras_aplicacion::consultas_presupuestos::consultar_historial_presupuestos(
-        &*repo, categoria_id.as_deref(), desde.as_deref(), hasta.as_deref(),
+        &*repo,
+        categoria_id.as_deref(),
+        desde.as_deref(),
+        hasta.as_deref(),
     )
 }
 
@@ -470,17 +484,14 @@ fn consultar_datos_gastos(
     state: State<'_, AppState>,
     filtro: Option<domain::FiltroGastos>,
 ) -> Result<domain::DatosConsultaGastos, ErrorDominio> {
-    let repo = state.repo.lock().map_err(|_| {
-        ErrorDominio::nuevo(
-            "almacenamiento", "No se pudo acceder al libro local."
-        )
-    })?;
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo acceder al libro local."))?;
 
     let filtro = filtro.unwrap_or_default();
 
-    cuentas_claras_aplicacion::consultas_gastos::consultar_datos_gastos_locales(
-        &*repo, &filtro,
-    )
+    cuentas_claras_aplicacion::consultas_gastos::consultar_datos_gastos_locales(&*repo, &filtro)
 }
 
 #[tauri::command]
@@ -489,14 +500,15 @@ fn consultar_valoracion_gasto(
     movimiento_id: String,
     moneda_base: Option<String>,
 ) -> Result<Option<domain::TasaAplicadaGasto>, ErrorDominio> {
-    let repo = state.repo.lock().map_err(|_| {
-        ErrorDominio::nuevo(
-            "almacenamiento", "No se pudo acceder al libro local."
-        )
-    })?;
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("almacenamiento", "No se pudo acceder al libro local."))?;
 
     cuentas_claras_aplicacion::valoraciones_gastos::consultar_valoracion_gasto(
-        &*repo, &movimiento_id, moneda_base.as_deref(),
+        &*repo,
+        &movimiento_id,
+        moneda_base.as_deref(),
     )
 }
 
@@ -539,9 +551,7 @@ fn listar_categorias_jerarquicas(
     let repo = state
         .repo
         .lock()
-        .map_err(|_| ErrorDominio::nuevo(
-            "general", "Error de acceso al almacenamiento."
-        ))?;
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
 
     cuentas_claras_aplicacion::consultas_categorias::consultar_categorias_locales(
         &*repo,
@@ -629,6 +639,132 @@ fn eliminar_categoria_jerarquica(
     )
 }
 
+/// Define un presupuesto mensual para una categoría de gasto activa.
+#[tauri::command]
+fn definir_presupuesto(
+    state: State<'_, AppState>,
+    categoria_id: String,
+    monto: String,
+    moneda: String,
+    umbral_aviso: Option<u8>,
+) -> Result<domain::PresupuestoMensual, ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::presupuestos::definir_presupuesto(
+        &mut *repo,
+        &categoria_id,
+        &monto,
+        &moneda,
+        umbral_aviso,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+/// Actualiza el monto o umbral de un presupuesto vigente desde el mes actual.
+#[tauri::command]
+fn cambiar_presupuesto(
+    state: State<'_, AppState>,
+    categoria_id: String,
+    monto: String,
+    moneda: String,
+    umbral_aviso: Option<u8>,
+) -> Result<domain::PresupuestoMensual, ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::presupuestos::cambiar_presupuesto(
+        &mut *repo,
+        &categoria_id,
+        &monto,
+        &moneda,
+        umbral_aviso,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+/// Retira la vigencia de un presupuesto desde el mes actual sin borrar historial.
+#[tauri::command]
+fn quitar_presupuesto(
+    state: State<'_, AppState>,
+    categoria_id: String,
+) -> Result<(), ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::presupuestos::quitar_presupuesto(
+        &mut *repo,
+        &categoria_id,
+        &state.dispositivo_id,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+/// Consulta el resumen mensual de gastos de una categoría en la moneda base.
+#[tauri::command]
+fn consultar_gasto_mensual_categoria(
+    state: State<'_, AppState>,
+    categoria_id: String,
+    mes: Option<String>,
+) -> Result<domain::ResumenGastoMensual, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::gasto_mensual::consultar_gasto_mensual_categoria(
+        &*repo,
+        &categoria_id,
+        mes.as_deref(),
+        &RelojSistema,
+    )
+}
+
+/// Consulta el avance mensual de los presupuestos vigentes frente al gasto real.
+#[tauri::command]
+fn consultar_avance_presupuestos(
+    state: State<'_, AppState>,
+    mes: Option<String>,
+) -> Result<Vec<cuentas_claras_aplicacion::gasto_mensual::AvancePresupuestoMensual>, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::gasto_mensual::consultar_avance_presupuestos_mes(
+        &*repo,
+        mes.as_deref(),
+        &RelojSistema,
+    )
+}
+
+/// Consulta el informe jerárquico de gastos por categoría para un rango y cuenta opcional.
+#[tauri::command]
+fn consultar_informe_gastos_por_categoria(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<domain::InformeGastosPorCategoria, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::informe_gastos::consultar_informe_gastos_por_categoria(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        &RelojSistema,
+    )
+}
+
 #[tauri::command]
 fn registrar_movimiento(
     state: State<'_, AppState>,
@@ -638,12 +774,13 @@ fn registrar_movimiento(
     fecha: String,
     categoria: String,
     nota: Option<String>,
-) -> Result<DetalleCuenta, ErrorDominio> {
+) -> Result<cuentas_claras_aplicacion::avisos_presupuesto::ResultadoRegistroMovimiento, ErrorDominio>
+{
     let mut repo = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    ejecutar_registrar_movimiento_con_puertos(
+    cuentas_claras_aplicacion::avisos_presupuesto::registrar_movimiento_con_avisos(
         &mut *repo,
         RegistrarMovimiento {
             cuenta_id: &cuenta_id,
@@ -834,12 +971,12 @@ fn consultar_conflictos_sync(
     state: State<'_, AppState>,
     solo_pendientes: Option<bool>,
 ) -> Result<Vec<domain::EventoRechazado>, ErrorDominio> {
-    let repo = state.repo.lock()
+    let repo = state
+        .repo
+        .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
 
-    sincronizacion_personal::consultar_conflictos_sync(
-        &*repo, solo_pendientes.unwrap_or(true),
-    )
+    sincronizacion_personal::consultar_conflictos_sync(&*repo, solo_pendientes.unwrap_or(true))
 }
 
 #[tauri::command]
@@ -998,6 +1135,12 @@ pub fn run() {
             renombrar_categoria_jerarquica,
             archivar_categoria_jerarquica,
             eliminar_categoria_jerarquica,
+            definir_presupuesto,
+            cambiar_presupuesto,
+            quitar_presupuesto,
+            consultar_gasto_mensual_categoria,
+            consultar_avance_presupuestos,
+            consultar_informe_gastos_por_categoria,
             registrar_movimiento,
             corregir_movimiento,
             sincronizacion::sincronizar,

@@ -595,32 +595,45 @@ impl TransporteGit {
 
         let ruta = ":(glob)dispositivos/*/*.ccsync";
 
-        let (ok, _, _) = self.ejecutar_git(
-            Some(&self.directorio_clon), &["add", "--", ruta],
-        )?;
+        let (ok, _, _) = self.ejecutar_git(Some(&self.directorio_clon), &["add", "--", ruta])?;
 
         if !ok {
-            return Err(ErrorTransporte::ErrorOperacion("No se pudieron preparar los lotes de Git.".into()));
+            return Err(ErrorTransporte::ErrorOperacion(
+                "No se pudieron preparar los lotes de Git.".into(),
+            ));
         }
 
         let (ok, cambios, _) = self.ejecutar_git(
-            Some(&self.directorio_clon), &["diff", "--cached", "--name-only", "--", ruta],
+            Some(&self.directorio_clon),
+            &["diff", "--cached", "--name-only", "--", ruta],
         )?;
 
         if !ok {
-            return Err(ErrorTransporte::ErrorOperacion("No se pudieron revisar los lotes de Git.".into()));
+            return Err(ErrorTransporte::ErrorOperacion(
+                "No se pudieron revisar los lotes de Git.".into(),
+            ));
         }
 
         if !cambios.trim().is_empty() {
             let (ok, _, _) = self.ejecutar_git(
-                Some(&self.directorio_clon), &[
-                    "-c", "user.name=Cuentas Claras", "-c", "user.email=sync@cuentas-claras.local",
-                    "commit", "-m", mensaje, "--", ruta,
+                Some(&self.directorio_clon),
+                &[
+                    "-c",
+                    "user.name=Cuentas Claras",
+                    "-c",
+                    "user.email=sync@cuentas-claras.local",
+                    "commit",
+                    "-m",
+                    mensaje,
+                    "--",
+                    ruta,
                 ],
             )?;
 
             if !ok {
-                return Err(ErrorTransporte::ErrorOperacion("No se pudieron confirmar los lotes de Git.".into()));
+                return Err(ErrorTransporte::ErrorOperacion(
+                    "No se pudieron confirmar los lotes de Git.".into(),
+                ));
             }
         }
 

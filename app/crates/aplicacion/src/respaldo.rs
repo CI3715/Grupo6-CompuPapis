@@ -389,8 +389,7 @@ pub fn parsear_eventos_ndjson(
             datos_json: datos,
         };
 
-        cuentas_claras_dominio::validar_datos_evento_e9(&evento)
-            .map_err(|e| error(&e.mensaje))?;
+        cuentas_claras_dominio::validar_datos_evento_e9(&evento).map_err(|e| error(&e.mensaje))?;
 
         eventos.push(evento);
     }

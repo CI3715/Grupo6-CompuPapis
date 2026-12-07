@@ -1,15 +1,14 @@
 use cuentas_claras_dominio::{
-    DatosConsultaGastos, ErrorDominio, EventoLibro, FiltroGastos,
-    RepositorioEventos, consultar_datos_gastos, reconstruir_datos_gastos,
+    DatosConsultaGastos, ErrorDominio, EventoLibro, FiltroGastos, RepositorioEventos,
+    consultar_datos_gastos, reconstruir_datos_gastos,
 };
 
-fn leer_libro<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<Vec<EventoLibro>, ErrorDominio> {
+fn leer_libro<R: RepositorioEventos>(repo: &R) -> Result<Vec<EventoLibro>, ErrorDominio> {
     match repo.obtener_eventos() {
         Ok(datos) => Ok(datos),
         Err(_) => Err(ErrorDominio::nuevo(
-            "almacenamiento", "No se pudo leer el libro."
+            "almacenamiento",
+            "No se pudo leer el libro.",
         )),
     }
 }

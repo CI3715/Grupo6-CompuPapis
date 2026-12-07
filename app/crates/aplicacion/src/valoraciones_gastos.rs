@@ -1,7 +1,6 @@
 use crate::consultas_gastos::leer_datos_gastos;
 use cuentas_claras_dominio::{
-    DatosConsultaGastos, ErrorDominio, EventoLibro,
-    RepositorioEventos, TasaAplicadaGasto,
+    DatosConsultaGastos, ErrorDominio, EventoLibro, RepositorioEventos, TasaAplicadaGasto,
     reconstruir_datos_gastos, tasa_para_gasto,
 };
 use std::collections::HashMap;
@@ -42,9 +41,7 @@ impl ValoracionesDelLibro {
         self.datos = Some(datos);
     }
 
-    pub fn desde_repo<R: RepositorioEventos>(
-        repo: &R,
-    ) -> Result<Self, ErrorDominio> {
+    pub fn desde_repo<R: RepositorioEventos>(repo: &R) -> Result<Self, ErrorDominio> {
         let datos = leer_datos_gastos(repo)?;
         let mut resp = Self::default();
 
@@ -58,17 +55,15 @@ impl ValoracionesDelLibro {
         movimiento_id: &str,
         moneda_base: Option<&str>,
     ) -> Result<Option<TasaAplicadaGasto>, ErrorDominio> {
-        let datos = self.datos.as_ref().ok_or_else(|| {
-            ErrorDominio::nuevo(
-                "almacenamiento", "No se ha cargado el libro."
-            )
-        })?;
+        let datos = self
+            .datos
+            .as_ref()
+            .ok_or_else(|| ErrorDominio::nuevo("almacenamiento", "No se ha cargado el libro."))?;
 
-        let pos = self.indices.get(movimiento_id).ok_or_else(|| {
-            ErrorDominio::nuevo(
-                "movimiento", "El gasto no existe."
-            )
-        })?;
+        let pos = self
+            .indices
+            .get(movimiento_id)
+            .ok_or_else(|| ErrorDominio::nuevo("movimiento", "El gasto no existe."))?;
 
         let gasto = &datos.gastos[*pos];
         let base = moneda_base.unwrap_or(&datos.moneda_base);
@@ -110,9 +105,7 @@ impl RepositorioValoracionesGasto for ValoracionesDelLibro {
         tasa: &TasaAplicadaGasto,
     ) -> Result<(), String> {
         // Buscamos la tasa de gasto
-        let guardada = self.obtener_valoracion(
-            movimiento_id, moneda_base,
-        )?;
+        let guardada = self.obtener_valoracion(movimiento_id, moneda_base)?;
 
         // No hace falta guardar la tasa otra vez
         if guardada.as_ref() == Some(tasa) {
@@ -125,10 +118,9 @@ impl RepositorioValoracionesGasto for ValoracionesDelLibro {
     fn actualizar(
         &mut self,
         eventos: &[EventoLibro],
-      // Reconstruimos los gastos con los nuevos eventos
+        // Reconstruimos los gastos con los nuevos eventos
     ) -> Result<(), String> {
-        let datos = reconstruir_datos_gastos(eventos)
-            .map_err(|e| e.mensaje)?;
+        let datos = reconstruir_datos_gastos(eventos).map_err(|e| e.mensaje)?;
 
         self.cargar(datos);
 

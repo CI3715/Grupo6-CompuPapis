@@ -1,7 +1,6 @@
 use crate::{
-    CategoriaCreadaV2, CategoriaJerarquica, CategoriaModificada,
-    CategoriaRenombrada, ErrorDominio, EventoLibro, Moneda,
-    Monto, TipoMovimiento, buscar_moneda_en,
+    CategoriaCreadaV2, CategoriaJerarquica, CategoriaModificada, CategoriaRenombrada, ErrorDominio,
+    EventoLibro, Moneda, Monto, TipoMovimiento, buscar_moneda_en,
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -48,9 +47,7 @@ fn invalido() -> ErrorDominio {
     )
 }
 
-fn leer<T: serde::de::DeserializeOwned>(
-    datos: &str,
-) -> Result<T, ErrorDominio> {
+fn leer<T: serde::de::DeserializeOwned>(datos: &str) -> Result<T, ErrorDominio> {
     serde_json::from_str(datos).map_err(|_| invalido())
 }
 
@@ -62,24 +59,18 @@ pub(crate) fn mes_valido(mes: &str) -> bool {
         && b[..4].iter().all(u8::is_ascii_digit)
         && b[5..].iter().all(u8::is_ascii_digit)
         && &b[..4] != b"0000"
-        && NaiveDate::parse_from_str(
-            &format!("{mes}-01"), "%Y-%m-%d"
-        ).is_ok()
+        && NaiveDate::parse_from_str(&format!("{mes}-01"), "%Y-%m-%d").is_ok()
 }
 
 // Leemos los eventos nuevos sin modificar los datos guardados
-pub(crate) fn leer_cambio(
-    tipo: &str,
-    datos: &str,
-) -> Result<Option<CambioE9>, ErrorDominio> {
+pub(crate) fn leer_cambio(tipo: &str, datos: &str) -> Result<Option<CambioE9>, ErrorDominio> {
     let cambio = match tipo {
         "CategoriaJerarquicaCreada" => {
             let d: CategoriaCreadaV2 = leer(datos)?;
 
             if d.categoria_id.trim().is_empty()
                 || d.nombre.trim().is_empty()
-                || d.padre_id.as_ref()
-                    .is_some_and(|id| id.trim().is_empty())
+                || d.padre_id.as_ref().is_some_and(|id| id.trim().is_empty())
             {
                 return Err(invalido());
             }
@@ -90,9 +81,7 @@ pub(crate) fn leer_cambio(
         "CategoriaRenombrada" => {
             let d: CategoriaRenombrada = leer(datos)?;
 
-            if d.categoria_id.trim().is_empty()
-                || d.nombre.trim().is_empty()
-            {
+            if d.categoria_id.trim().is_empty() || d.nombre.trim().is_empty() {
                 return Err(invalido());
             }
 
@@ -127,9 +116,7 @@ pub(crate) fn leer_cambio(
         "PresupuestoQuitado" => {
             let d: DatosPresupuestoQuitado = leer(datos)?;
 
-            if d.categoria_id.trim().is_empty()
-                || !mes_valido(&d.mes_vigencia)
-            {
+            if d.categoria_id.trim().is_empty() || !mes_valido(&d.mes_vigencia) {
                 return Err(invalido());
             }
 
@@ -145,15 +132,12 @@ pub(crate) fn leer_cambio(
     Ok(Some(cambio))
 }
 
-pub fn validar_datos_evento_e9(
-    ev: &EventoLibro,
-) -> Result<(), ErrorDominio> {
+pub fn validar_datos_evento_e9(ev: &EventoLibro) -> Result<(), ErrorDominio> {
     if ev.tipo == "ValoracionGastoFijada" {
         return crate::valoraciones_gastos::validar_evento_fijacion(ev);
     }
     if leer_cambio(&ev.tipo, &ev.datos_json)?.is_some()
-        && (ev.id.trim().is_empty()
-            || ev.dispositivo_origen.trim().is_empty())
+        && (ev.id.trim().is_empty() || ev.dispositivo_origen.trim().is_empty())
     {
         return Err(invalido());
     }
@@ -167,14 +151,11 @@ pub(crate) fn validar_cambio_en_libro(
     base: &str,
     monedas: &[Moneda],
 ) -> Result<(), ErrorDominio> {
-    if ev.id.trim().is_empty()
-        || ev.dispositivo_origen.trim().is_empty()
-    {
+    if ev.id.trim().is_empty() || ev.dispositivo_origen.trim().is_empty() {
         return Err(invalido());
     }
 
-    let cambio = leer_cambio(&ev.tipo, &ev.datos_json)?
-        .ok_or_else(invalido)?;
+    let cambio = leer_cambio(&ev.tipo, &ev.datos_json)?.ok_or_else(invalido)?;
 
     let id = match &cambio {
         CambioE9::Categoria | CambioE9::Valoracion => return Ok(()),
@@ -184,10 +165,12 @@ pub(crate) fn validar_cambio_en_libro(
 
     // Las categorias que se archivaron tienen sus presupuestos anteriores
     if !categorias.iter().any(|c| {
-        c.id == *id && c.tipo == TipoMovimiento::Gasto && !c.eliminada
-            && !categorias.iter().any(|p| {
-                p.eliminada && c.padre_id.as_deref() == Some(p.id.as_str())
-            })
+        c.id == *id
+            && c.tipo == TipoMovimiento::Gasto
+            && !c.eliminada
+            && !categorias
+                .iter()
+                .any(|p| p.eliminada && c.padre_id.as_deref() == Some(p.id.as_str()))
     }) {
         return Err(invalido());
     }
@@ -197,15 +180,10 @@ pub(crate) fn validar_cambio_en_libro(
             return Err(invalido());
         }
 
-        let moneda = buscar_moneda_en(base, monedas)
-            .map_err(|_| invalido())?;
+        let moneda = buscar_moneda_en(base, monedas).map_err(|_| invalido())?;
 
-        Monto::desde_str_con_moneda(
-            &d.monto.cantidad().to_string(),
-            &moneda,
-            "monto",
-            false,
-        ).map_err(|_| invalido())?;
+        Monto::desde_str_con_moneda(&d.monto.cantidad().to_string(), &moneda, "monto", false)
+            .map_err(|_| invalido())?;
     }
 
     Ok(())

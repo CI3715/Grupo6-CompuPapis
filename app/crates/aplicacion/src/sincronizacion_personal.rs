@@ -1,6 +1,9 @@
 //! Contratos, DTOs y casos de uso de sincronización personal incremental en cuatro pasos
 //! (RF-INT-03 a RF-INT-07, RNF-10), independientes de SQLite, disco, Git y llavero del SO.
 
+use crate::fusion_eventos::{
+    CONFLICTO_NO_RESOLUBLE, DETALLE_RESOLUCION, actualizar_estado_conflicto, servidor_del_conflicto,
+};
 use crate::respaldo::{
     CifradorRespaldo, RepositorioFusion, parsear_eventos_ndjson, serializar_eventos_ndjson,
     validar_frase_minima,
@@ -10,11 +13,7 @@ use crate::transporte_sincronizacion::{
 };
 use cuentas_claras_dominio::{
     ErrorDominio, EventoLibro, EventoRechazado, GeneradorId, Reloj, RepositorioEventos,
-    ResultadoFusion, eventos_equivalentes, estado_resoluciones_gastos,
-};
-use crate::fusion_eventos::{
-    CONFLICTO_NO_RESOLUBLE, DETALLE_RESOLUCION, actualizar_estado_conflicto,
-    servidor_del_conflicto,
+    ResultadoFusion, estado_resoluciones_gastos, eventos_equivalentes,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -40,8 +39,11 @@ pub trait AlmacenSecretos {
 /// Puerto de persistencia local para la configuración y el estado de sincronización personal.
 pub trait RepositorioSincronizacionPersonal: RepositorioEventos + RepositorioFusion {
     fn recibir_lotes_sync(
-        &mut self, entrantes: &[EventoLibro], destino: &str,
-        lotes: &[String], ids: &[String],
+        &mut self,
+        entrantes: &[EventoLibro],
+        destino: &str,
+        lotes: &[String],
+        ids: &[String],
     ) -> Result<ResultadoFusion, String>;
 
     fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String>;
@@ -53,7 +55,11 @@ pub trait RepositorioSincronizacionPersonal: RepositorioEventos + RepositorioFus
     fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String>;
 
     fn confirmar_publicacion_sync(
-        &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
+        &self,
+        destino: &str,
+        lotes: &[String],
+        ids: &[String],
+        ultima: &str,
     ) -> Result<(), String>;
 }
 
@@ -126,7 +132,8 @@ pub struct ConflictoSync {
 }
 
 pub fn conflictos_para_guardar(
-    libro: &[EventoLibro], entrantes: &[EventoLibro],
+    libro: &[EventoLibro],
+    entrantes: &[EventoLibro],
     rechazados: &[EventoRechazado],
 ) -> Vec<ConflictoSync> {
     let mut conflictos = Vec::new();
@@ -136,8 +143,7 @@ pub fn conflictos_para_guardar(
 
         if let Some(original) = libro.iter().find(|ev| ev.id == r.evento_id) {
             let mut variantes = entrantes.iter().filter(|ev| {
-                ev.id == r.evento_id && ev.tipo == r.tipo
-                    && !eventos_equivalentes(original, ev)
+                ev.id == r.evento_id && ev.tipo == r.tipo && !eventos_equivalentes(original, ev)
             });
 
             if let Some(ev) = variantes.next() {
@@ -155,14 +161,18 @@ pub fn conflictos_para_guardar(
         if let Some((motivo, _)) = rechazo.motivo.split_once(DETALLE_RESOLUCION) {
             rechazo.motivo = motivo.to_string();
         }
-        conflictos.push(ConflictoSync { rechazo, servidor_id });
+        conflictos.push(ConflictoSync {
+            rechazo,
+            servidor_id,
+        });
     }
 
     conflictos
 }
 
 pub fn conflictos_con_estado(
-    conflictos: Vec<ConflictoSync>, eventos: &[EventoLibro],
+    conflictos: Vec<ConflictoSync>,
+    eventos: &[EventoLibro],
 ) -> Result<Vec<EventoRechazado>, String> {
     let estados = if conflictos.iter().any(|c| c.servidor_id.is_some()) {
         estado_resoluciones_gastos(eventos).map_err(|e| e.mensaje)?
@@ -178,7 +188,8 @@ pub fn conflictos_con_estado(
         let estado = c.servidor_id.as_ref().and_then(|id| estados.get(id));
         actualizar_estado_conflicto(&mut r, estado);
 
-        if c.servidor_id.is_none() && r.tipo == "GastoDeGrupoAplicado"
+        if c.servidor_id.is_none()
+            && r.tipo == "GastoDeGrupoAplicado"
             && !r.motivo.ends_with(CONFLICTO_NO_RESOLUBLE)
         {
             r.motivo.push_str(CONFLICTO_NO_RESOLUBLE);
@@ -465,10 +476,14 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
         }
 
         if !claves_lotes_nuevos.is_empty() || !eventos_recibidos_lotes.is_empty() {
-            let res_fusion = repo.recibir_lotes_sync(
-                &eventos_recibidos_lotes, destino_clave,
-                &claves_lotes_nuevos, &ids_en_destino,
-            ).map_err(|e| ErrorDominio::nuevo("sincronizacion", &e))?;
+            let res_fusion = repo
+                .recibir_lotes_sync(
+                    &eventos_recibidos_lotes,
+                    destino_clave,
+                    &claves_lotes_nuevos,
+                    &ids_en_destino,
+                )
+                .map_err(|e| ErrorDominio::nuevo("sincronizacion", &e))?;
 
             total_recibidos += res_fusion.nuevos;
             total_ya_existian += res_fusion.ya_existian;
@@ -529,22 +544,27 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
                 let conflictos = consultar_conflictos_sync(repo, false)?;
 
                 for r in &mut todos_rechazados {
-                    if let Some(c) = conflictos.iter().find(|c| {
-                        c.evento_id == r.evento_id && c.tipo == r.tipo
-                    }) {
+                    if let Some(c) = conflictos
+                        .iter()
+                        .find(|c| c.evento_id == r.evento_id && c.tipo == r.tipo)
+                    {
                         r.resuelto = c.resuelto;
                         r.motivo = c.motivo.clone();
                     }
                 }
 
-                let conflictos_pendientes = conflictos.into_iter()
-                    .filter(|c| !c.resuelto).collect();
+                let conflictos_pendientes =
+                    conflictos.into_iter().filter(|c| !c.resuelto).collect();
                 let ahora_iso = reloj.ahora().to_rfc3339();
                 let lotes: Vec<String> = lotes_por_publicar.into_iter().collect();
 
                 repo.confirmar_publicacion_sync(
-                    destino_clave, &lotes, &pendientes_publicados, &ahora_iso,
-                ).map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+                    destino_clave,
+                    &lotes,
+                    &pendientes_publicados,
+                    &ahora_iso,
+                )
+                .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
                 return Ok(InformeSyncPersonal {
                     enviados: total_enviados,
                     recibidos: total_recibidos,
@@ -645,16 +665,18 @@ mod tests {
 
     impl RepositorioSincronizacionPersonal for RepoSyncMemoria {
         fn recibir_lotes_sync(
-            &mut self, entrantes: &[EventoLibro], destino: &str,
-            lotes: &[String], ids: &[String],
+            &mut self,
+            entrantes: &[EventoLibro],
+            destino: &str,
+            lotes: &[String],
+            ids: &[String],
         ) -> Result<ResultadoFusion, String> {
             let res = self.fusionar_eventos(entrantes)?;
             let nuevos = conflictos_para_guardar(&self.eventos, entrantes, &res.rechazados);
 
             for c in nuevos {
                 if let Some(anterior) = self.conflictos.iter_mut().find(|a| {
-                    a.rechazo.evento_id == c.rechazo.evento_id
-                        && a.rechazo.tipo == c.rechazo.tipo
+                    a.rechazo.evento_id == c.rechazo.evento_id && a.rechazo.tipo == c.rechazo.tipo
                 }) {
                     if anterior.servidor_id != c.servidor_id {
                         anterior.servidor_id = None;
@@ -706,7 +728,11 @@ mod tests {
                 .unwrap_or_default())
         }
         fn confirmar_publicacion_sync(
-            &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
+            &self,
+            destino: &str,
+            lotes: &[String],
+            ids: &[String],
+            ultima: &str,
         ) -> Result<(), String> {
             self.guardar_marcas_sync(destino, lotes, ids);
             self.guardar_config_local(CLAVE_ULTIMA_SYNC, ultima)

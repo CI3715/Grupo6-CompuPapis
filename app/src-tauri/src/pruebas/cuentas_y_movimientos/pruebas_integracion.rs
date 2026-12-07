@@ -63,10 +63,8 @@ fn movimiento_historico<R: RepositorioEventos>(
 fn recuperar_categoria_de_movimientos_antiguos() {
     let mut r = RepositorioEnMemoria::default();
 
-    let cuenta = ejecutar_crear_cuenta(
-        &mut r, "Cuenta", "banco", "USD", "100.00", "prueba",
-    )
-    .unwrap();
+    let cuenta =
+        ejecutar_crear_cuenta(&mut r, "Cuenta", "banco", "USD", "100.00", "prueba").unwrap();
 
     let id = movimiento_historico(&mut r, cuenta.id(), "gasto", "20.00");
     movimiento_historico(&mut r, cuenta.id(), "gasto", "10.00");
@@ -99,8 +97,7 @@ fn recuperar_categoria_de_movimientos_antiguos() {
 
     // Corregimos uno de los gastos antiguos
     let detalle =
-        ejecutar_corregir_movimiento(&mut r, cuenta.id(), &id, "15.00", "prueba")
-            .unwrap();
+        ejecutar_corregir_movimiento(&mut r, cuenta.id(), &id, "15.00", "prueba").unwrap();
 
     assert_eq!(detalle.saldo_actual, "75.00");
 

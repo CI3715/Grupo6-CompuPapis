@@ -1,9 +1,19 @@
 "use client";
 
+import CategoriaGrupoCard from "@/app/CategoriaGrupoCard";
 import VistaGasto from "@/app/VistaGasto";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
-import type { Cuenta, GastoEnCola, PendienteAplicar } from "@/lib/tipos";
+import type {
+  Categoria,
+  Cuenta,
+  GastoEnCola,
+  PendienteAplicar,
+} from "@/lib/tipos";
+import {
+  guardarCategoriaGrupo,
+  obtenerCategoriaGrupo,
+} from "@/lib/servicio-entrega9";
 import {
   claveCacheGrupos,
   guardarCacheSocial,
@@ -88,6 +98,7 @@ export default function PantallaSocial({
   sesionVencida,
   onSesionVencida,
   cuentas,
+  categorias = [],
   sincronizar,
   ultimaSync,
   alCambiarLibro,
@@ -99,6 +110,7 @@ export default function PantallaSocial({
   sesionVencida: boolean;
   onSesionVencida: () => void;
   cuentas: Cuenta[];
+  categorias?: Categoria[];
   sincronizar: () => Promise<void>;
   ultimaSync: string | null;
   alCambiarLibro: () => Promise<void>;
@@ -119,6 +131,7 @@ export default function PantallaSocial({
   const [ocupado, setOcupado] = useState(false);
   const [cargandoInicial, setCargandoInicial] = useState(true);
   const [cuentaGrupo, setCuentaGrupo] = useState("");
+  const [categoriaGrupo, setCategoriaGrupo] = useState<string | null>(null);
   const [pendientes, setPendientes] = useState<PendienteAplicar[]>([]);
   const [cola, setCola] = useState<GastoEnCola[]>([]);
   const [confirmarDatosAnteriores, setConfirmarDatosAnteriores] =
@@ -245,6 +258,7 @@ export default function PantallaSocial({
       (await invoke<string | null>("obtener_cuenta_grupo", { grupoId: id })) ??
         "",
     );
+    setCategoriaGrupo(await obtenerCategoriaGrupo(usuarioId, id));
   }
 
   async function elegirCuenta(grupoId: string, cuentaId: string) {
@@ -252,6 +266,14 @@ export default function PantallaSocial({
     setCuentaGrupo(cuentaId);
     await cargarLocal();
     await alCambiarLibro();
+  }
+
+  async function elegirCategoriaDeGrupo(
+    grupoId: string,
+    categoria: string | null,
+  ) {
+    const guardada = await guardarCategoriaGrupo(usuarioId, grupoId, categoria);
+    setCategoriaGrupo(guardada);
   }
 
   const admin =
@@ -749,6 +771,20 @@ export default function PantallaSocial({
                   </p>
                 )}
               </section>
+              <CategoriaGrupoCard
+                grupoId={detalle.id}
+                categoriaElegida={categoriaGrupo}
+                categorias={categorias}
+                ocupado={ocupado}
+                onCambiarCategoria={(cat) => {
+                  void ejecutar(
+                    () => elegirCategoriaDeGrupo(detalle.id, cat),
+                    cat
+                      ? `Categoría «${cat}» guardada para las partes futuras de este grupo.`
+                      : "Categoría restablecida a «Otros gastos» (por defecto).",
+                  );
+                }}
+              />
               <VistaGasto
                 key={detalle.id}
                 miembros={detalle.miembros}

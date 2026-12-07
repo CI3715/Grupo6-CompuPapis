@@ -56,6 +56,9 @@ pub struct DatosGastoDeGrupoAplicado {
     pub fecha: String,
     pub monto: Monto,
     pub incluye_centimos_redondeo: bool,
+    /// Identificador opcional de la categoría asignada al gasto de grupo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categoria_id: Option<String>,
 }
 
 /// Decisión del usuario sobre a qué cuenta se aplica un gasto de grupo. Es un evento

@@ -1,9 +1,8 @@
-use crate::{
-    ErrorDominio, EventoLibro, Monto, TipoMovimiento,
-    error_libro, normalizar_nombre_categoria, ordenar_eventos_determinista,
-    proyectar_categorias,
-};
 use crate::eventos_e9::{CambioE9, leer_cambio, mes_valido};
+use crate::{
+    ErrorDominio, EventoLibro, Monto, TipoMovimiento, error_libro, normalizar_nombre_categoria,
+    ordenar_eventos_determinista, proyectar_categorias,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -44,16 +43,15 @@ fn validar_mes(mes: &str) -> Result<&str, ErrorDominio> {
 
     if !mes_valido(mes) {
         return Err(ErrorDominio::nuevo(
-            "mes", "El mes debe tener el formato YYYY-MM."
+            "mes",
+            "El mes debe tener el formato YYYY-MM.",
         ));
     }
 
     Ok(mes)
 }
 
-fn leer_historial(
-    eventos: &[EventoLibro],
-) -> Result<Vec<CambioPresupuesto>, ErrorDominio> {
+fn leer_historial(eventos: &[EventoLibro]) -> Result<Vec<CambioPresupuesto>, ErrorDominio> {
     let categorias = proyectar_categorias(eventos)?;
     let mut cats = HashMap::new();
 
@@ -82,12 +80,12 @@ fn leer_historial(
 
         let (id, mes, monto, umbral) = match cambio {
             Some(CambioE9::Limite(d)) => (
-                d.categoria_id, d.mes_vigencia,
-                Some(d.monto), Some(d.umbral_aviso),
+                d.categoria_id,
+                d.mes_vigencia,
+                Some(d.monto),
+                Some(d.umbral_aviso),
             ),
-            Some(CambioE9::Retiro(d)) => (
-                d.categoria_id, d.mes_vigencia, None, None,
-            ),
+            Some(CambioE9::Retiro(d)) => (d.categoria_id, d.mes_vigencia, None, None),
             _ => return Err(error_libro()),
         };
 
@@ -153,10 +151,12 @@ fn vigentes(
         }
     }
 
-    resp.sort_by_cached_key(|p| (
-        normalizar_nombre_categoria(&p.categoria_nombre),
-        p.categoria_id.clone(),
-    ));
+    resp.sort_by_cached_key(|p| {
+        (
+            normalizar_nombre_categoria(&p.categoria_nombre),
+            p.categoria_id.clone(),
+        )
+    });
 
     resp
 }
@@ -195,7 +195,8 @@ pub fn cambios_de_presupuestos(
     if let (Some(d), Some(h)) = (desde, hasta) {
         if d > h {
             return Err(ErrorDominio::nuevo(
-                "hasta", "El mes final es menor que el inicial."
+                "hasta",
+                "El mes final es menor que el inicial.",
             ));
         }
     }
@@ -204,7 +205,8 @@ pub fn cambios_de_presupuestos(
 
     if categoria_id == Some("") {
         return Err(ErrorDominio::nuevo(
-            "categoria", "Falta el id de la categoria."
+            "categoria",
+            "Falta el id de la categoria.",
         ));
     }
 

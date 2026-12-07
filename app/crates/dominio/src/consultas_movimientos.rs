@@ -1,7 +1,6 @@
 use crate::{
-    CategoriaJerarquica, ErrorDominio, EventoLibro, MovimientoVista,
-    SubtotalMoneda, buscar_moneda_en, error_libro,
-    normalizar_nombre_categoria, proyectar_libro, sumar_exacto,
+    CategoriaJerarquica, ErrorDominio, EventoLibro, MovimientoVista, SubtotalMoneda,
+    buscar_moneda_en, error_libro, normalizar_nombre_categoria, proyectar_libro, sumar_exacto,
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -41,16 +40,12 @@ pub struct ResultadoMovimientos {
     pub subtotales: Vec<SubtotalMoneda>,
 }
 
-fn leer_fecha(
-    fecha: Option<&str>,
-    campo: &str,
-) -> Result<Option<NaiveDate>, ErrorDominio> {
+fn leer_fecha(fecha: Option<&str>, campo: &str) -> Result<Option<NaiveDate>, ErrorDominio> {
     match fecha {
         Some(f) => {
-            let dia = NaiveDate::parse_from_str(f, "%Y-%m-%d")
-                .map_err(|_| ErrorDominio::nuevo(
-                    campo, "La fecha debe tener el formato YYYY-MM-DD."
-                ))?;
+            let dia = NaiveDate::parse_from_str(f, "%Y-%m-%d").map_err(|_| {
+                ErrorDominio::nuevo(campo, "La fecha debe tener el formato YYYY-MM-DD.")
+            })?;
 
             Ok(Some(dia))
         }
@@ -73,9 +68,7 @@ pub fn ids_de_categoria(
     }
 
     if ids.is_empty() {
-        return Err(ErrorDominio::nuevo(
-            "categoria", "La categoria no existe."
-        ));
+        return Err(ErrorDominio::nuevo("categoria", "La categoria no existe."));
     }
 
     for c in cats {
@@ -87,11 +80,7 @@ pub fn ids_de_categoria(
     Ok(ids)
 }
 
-fn cumple_fecha(
-    fecha: NaiveDate,
-    desde: Option<NaiveDate>,
-    hasta: Option<NaiveDate>,
-) -> bool {
+fn cumple_fecha(fecha: NaiveDate, desde: Option<NaiveDate>, hasta: Option<NaiveDate>) -> bool {
     if let Some(d) = desde {
         if fecha < d {
             return false;
@@ -128,10 +117,7 @@ fn cumple_categoria(
     true
 }
 
-fn cumple_texto(
-    mov: &MovimientoVista,
-    texto: Option<&str>,
-) -> bool {
+fn cumple_texto(mov: &MovimientoVista, texto: Option<&str>) -> bool {
     match texto {
         Some(t) => {
             if t.is_empty() {
@@ -139,9 +125,7 @@ fn cumple_texto(
             }
 
             match &mov.nota {
-                Some(nota) => {
-                    normalizar_nombre_categoria(nota).contains(t)
-                }
+                Some(nota) => normalizar_nombre_categoria(nota).contains(t),
                 None => false,
             }
         }
@@ -159,7 +143,8 @@ pub fn filtrar_movimientos(
     if let (Some(d), Some(h)) = (desde, hasta) {
         if d > h {
             return Err(ErrorDominio::nuevo(
-                "hasta", "La fecha final es menor que la inicial."
+                "hasta",
+                "La fecha final es menor que la inicial.",
             ));
         }
     }
@@ -169,9 +154,7 @@ pub fn filtrar_movimientos(
 
     if let Some(id) = &filtro.cuenta_id {
         if !libro.cuentas.contains_key(id) {
-            return Err(ErrorDominio::nuevo(
-                "cuenta", "La cuenta no existe."
-            ));
+            return Err(ErrorDominio::nuevo("cuenta", "La cuenta no existe."));
         }
     }
 
@@ -192,15 +175,14 @@ pub fn filtrar_movimientos(
     }
 
     if let Some(id) = &filtro.subcategoria_id {
-        let c = cats.get(id.as_str()).ok_or_else(|| {
-            ErrorDominio::nuevo(
-                "subcategoria", "La subcategoria no existe."
-            )
-        })?;
+        let c = cats
+            .get(id.as_str())
+            .ok_or_else(|| ErrorDominio::nuevo("subcategoria", "La subcategoria no existe."))?;
 
         if c.eliminada || c.padre_id.is_none() {
             return Err(ErrorDominio::nuevo(
-                "subcategoria", "La subcategoria no es valida."
+                "subcategoria",
+                "La subcategoria no es valida.",
             ));
         }
 
@@ -208,14 +190,13 @@ pub fn filtrar_movimientos(
             if !ids.contains(id) {
                 return Err(ErrorDominio::nuevo(
                     "subcategoria",
-                    "La subcategoria no pertenece a la categoria elegida."
+                    "La subcategoria no pertenece a la categoria elegida.",
                 ));
             }
         }
     }
 
-    let texto = filtro.texto.as_deref()
-        .map(normalizar_nombre_categoria);
+    let texto = filtro.texto.as_deref().map(normalizar_nombre_categoria);
 
     let mut resp = Vec::new();
     let mut sumas: BTreeMap<String, Decimal> = BTreeMap::new();
@@ -237,17 +218,14 @@ pub fn filtrar_movimientos(
 
         // Revisamos los movimientos de la cuenta
         for mov in &cta.movimientos {
-            let fecha = NaiveDate::parse_from_str(
-                &mov.fecha, "%Y-%m-%d"
-            ).map_err(|_| error_libro())?;
+            let fecha =
+                NaiveDate::parse_from_str(&mov.fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
 
             if !cumple_fecha(fecha, desde, hasta) {
                 continue;
             }
 
-            if !cumple_categoria(
-                mov, ids.as_ref(), filtro.subcategoria_id.as_deref()
-            ) {
+            if !cumple_categoria(mov, ids.as_ref(), filtro.subcategoria_id.as_deref()) {
                 continue;
             }
 
@@ -256,9 +234,7 @@ pub fn filtrar_movimientos(
             }
 
             let cat = match mov.categoria_id.as_deref() {
-                Some(id) => Some(
-                    *cats.get(id).ok_or_else(error_libro)?
-                ),
+                Some(id) => Some(*cats.get(id).ok_or_else(error_libro)?),
                 None => None,
             };
 
@@ -273,11 +249,9 @@ pub fn filtrar_movimientos(
             };
 
             // Sumamos el efecto real del movimiento en la cuenta
-            let monto = Decimal::from_str(&mov.monto)
-                .map_err(|_| error_libro())?;
+            let monto = Decimal::from_str(&mov.monto).map_err(|_| error_libro())?;
 
-            let total = sumas.entry(cta.moneda.clone())
-                .or_insert(Decimal::ZERO);
+            let total = sumas.entry(cta.moneda.clone()).or_insert(Decimal::ZERO);
 
             *total = sumar_exacto(*total, monto)?;
 
@@ -294,7 +268,9 @@ pub fn filtrar_movimientos(
 
     // Ordenamos del mas nuevo al mas viejo
     resp.sort_by(|a, b| {
-        b.movimiento.fecha.cmp(&a.movimiento.fecha)
+        b.movimiento
+            .fecha
+            .cmp(&a.movimiento.fecha)
             .then_with(|| a.movimiento.id.cmp(&b.movimiento.id))
     });
 

@@ -1,20 +1,14 @@
 use crate::{
-    Categoria, CategoriaJerarquica, DatosCategoriaCreada,
-    ErrorDominio, EventoLibro, TipoMovimiento,
-    categorias_de_fabrica, error_libro,
-    id_derivado_evento_servidor, ordenar_eventos_determinista,
+    Categoria, CategoriaJerarquica, DatosCategoriaCreada, ErrorDominio, EventoLibro,
+    TipoMovimiento, categorias_de_fabrica, error_libro, id_derivado_evento_servidor,
+    ordenar_eventos_determinista,
 };
 use std::collections::{HashMap, HashSet};
 
-pub fn id_categoria_historica(
-    nombre: &str,
-    tipo: &TipoMovimiento,
-) -> String {
+pub fn id_categoria_historica(nombre: &str, tipo: &TipoMovimiento) -> String {
     let prefijo = match tipo {
-        TipoMovimiento::Ingreso =>
-            "cuentas-claras:categoria-historica:ingreso",
-        TipoMovimiento::Gasto =>
-            "cuentas-claras:categoria-historica:gasto",
+        TipoMovimiento::Ingreso => "cuentas-claras:categoria-historica:ingreso",
+        TipoMovimiento::Gasto => "cuentas-claras:categoria-historica:gasto",
     };
 
     let nombre = nombre.trim().to_lowercase();
@@ -22,11 +16,7 @@ pub fn id_categoria_historica(
     id_derivado_evento_servidor(prefijo, &nombre)
 }
 
-pub(crate) fn clave_categoria(
-    id: Option<&str>,
-    nombre: &str,
-    tipo: &TipoMovimiento,
-) -> String {
+pub(crate) fn clave_categoria(id: Option<&str>, nombre: &str, tipo: &TipoMovimiento) -> String {
     match id {
         Some(id) => id.to_string(),
         None => id_categoria_historica(nombre, tipo),
@@ -83,8 +73,7 @@ pub(crate) fn catalogo_historico(
         let cat = match ev.tipo.as_str() {
             "CategoriaCreada" => {
                 let d: DatosCategoriaCreada =
-                    serde_json::from_str(&ev.datos_json)
-                        .map_err(|_| error_libro())?;
+                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
 
                 Some(Categoria {
                     nombre: d.nombre,
@@ -93,9 +82,7 @@ pub(crate) fn catalogo_historico(
             }
 
             "MovimientoRegistrado" => {
-                crate::proyeccion::categoria_movimiento_historico(
-                    &ev.datos_json,
-                )?
+                crate::proyeccion::categoria_movimiento_historico(&ev.datos_json)?
             }
 
             _ => None,
@@ -115,13 +102,16 @@ pub(crate) fn resolver_categoria<'a>(
     tipo: &TipoMovimiento,
 ) -> Result<&'a CategoriaJerarquica, ErrorDominio> {
     let cat = cats.get(id).copied().ok_or_else(error_libro)?;
-    if cat.eliminada || cat.padre_id.as_ref()
-        .and_then(|id| cats.get(id.as_str()))
-        .is_some_and(|p| p.eliminada)
+    if cat.eliminada
+        || cat
+            .padre_id
+            .as_ref()
+            .and_then(|id| cats.get(id.as_str()))
+            .is_some_and(|p| p.eliminada)
     {
         return Err(ErrorDominio::nuevo(
             "categoria",
-            "No se puede eliminar una categoria con movimientos."
+            "No se puede eliminar una categoria con movimientos.",
         ));
     }
     if &cat.tipo != tipo {
@@ -136,34 +126,24 @@ struct ReferenciaGrupo {
     categoria_id: Option<String>,
 }
 
-pub(crate) fn referencia_gasto_grupo(
-    datos: &str,
-) -> Result<(String, bool), ErrorDominio> {
-    let d: ReferenciaGrupo = serde_json::from_str(datos)
-        .map_err(|_| error_libro())?;
+pub(crate) fn referencia_gasto_grupo(datos: &str) -> Result<(String, bool), ErrorDominio> {
+    let d: ReferenciaGrupo = serde_json::from_str(datos).map_err(|_| error_libro())?;
 
     match d.categoria_id {
         Some(id) => Ok((id, true)),
         None => Ok((
-            id_categoria_historica(
-                "Otros gastos",
-                &TipoMovimiento::Gasto,
-            ),
+            id_categoria_historica("Otros gastos", &TipoMovimiento::Gasto),
             false,
         )),
     }
 }
 
-pub fn id_categoria_gasto_grupo(
-    datos: &str,
-) -> Result<String, ErrorDominio> {
+pub fn id_categoria_gasto_grupo(datos: &str) -> Result<String, ErrorDominio> {
     let (id, _) = referencia_gasto_grupo(datos)?;
     Ok(id)
 }
 
-pub(crate) fn categorias_planas(
-    cats: &[CategoriaJerarquica],
-) -> Vec<Categoria> {
+pub(crate) fn categorias_planas(cats: &[CategoriaJerarquica]) -> Vec<Categoria> {
     let mut lista = Vec::new();
 
     for c in cats {

@@ -52,7 +52,10 @@ pub fn consultar_categorias_locales<R: RepositorioEventos>(
     let estado = estado.unwrap_or("todas");
 
     if estado != "todas" && estado != "activas" && estado != "archivadas" {
-        return Err(ErrorDominio::nuevo("estado", "Estado de categoria invalido."));
+        return Err(ErrorDominio::nuevo(
+            "estado",
+            "Estado de categoria invalido.",
+        ));
     }
 
     let tipo = match tipo {
@@ -64,7 +67,8 @@ pub fn consultar_categorias_locales<R: RepositorioEventos>(
         Ok(e) => e,
         Err(_) => {
             return Err(ErrorDominio::nuevo(
-                "almacenamiento", "No se pudieron cargar las categorias."
+                "almacenamiento",
+                "No se pudieron cargar las categorias.",
             ));
         }
     };
@@ -72,7 +76,7 @@ pub fn consultar_categorias_locales<R: RepositorioEventos>(
     let mut cats = proyectar_categorias(&eventos)?;
 
     if let Some(id) = categoria_id {
-     // Revisamos si la categoria existe
+        // Revisamos si la categoria existe
         let mut existe = false;
 
         for c in &cats {

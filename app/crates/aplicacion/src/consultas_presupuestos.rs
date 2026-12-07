@@ -1,16 +1,15 @@
 use chrono::Local;
 use cuentas_claras_dominio::{
-    CambioPresupuesto, ErrorDominio, EventoLibro, PresupuestoMensual,
-    RepositorioEventos, Reloj, cambios_de_presupuestos, presupuestos_del_mes,
+    CambioPresupuesto, ErrorDominio, EventoLibro, PresupuestoMensual, Reloj, RepositorioEventos,
+    cambios_de_presupuestos, presupuestos_del_mes,
 };
 
-fn leer_eventos<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<Vec<EventoLibro>, ErrorDominio> {
+fn leer_eventos<R: RepositorioEventos>(repo: &R) -> Result<Vec<EventoLibro>, ErrorDominio> {
     match repo.obtener_eventos_historial_presupuestos() {
         Ok(datos) => Ok(datos),
         Err(_) => Err(ErrorDominio::nuevo(
-            "almacenamiento", "No se pudo leer el historial."
+            "almacenamiento",
+            "No se pudo leer el historial.",
         )),
     }
 }
