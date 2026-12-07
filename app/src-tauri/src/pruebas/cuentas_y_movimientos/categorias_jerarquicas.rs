@@ -74,69 +74,6 @@ fn jerarquia_valida_tipos_niveles_y_nombres_con_acentos() {
 }
 
 #[test]
-fn renombrar_archivar_y_eliminar_conservan_movimientos_y_eventos() {
-    let mut repo = RepositorioEnMemoria::default();
-    let c = crear(&mut repo, "Inicial", "gasto", None);
-    let cuenta =
-        ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "100.00", "d").unwrap();
-    let fecha = chrono::Local::now().date_naive().to_string();
-    ejecutar_registrar_movimiento(
-        &mut repo,
-        RegistrarMovimiento {
-            cuenta_id: cuenta.id(),
-            tipo_str: "gasto",
-            monto_str: "5.00",
-            fecha_str: &fecha,
-            categoria_str: &c.id,
-            nota_opt: None,
-            dispositivo_id: "d",
-        },
-    )
-    .unwrap();
-    let antes = repo.obtener_eventos().unwrap();
-    assert!(
-        eliminar_categoria_jerarquica(&mut repo, &c.id, "d", &RelojSistema, &GeneradorUuid)
-            .is_err()
-    );
-    renombrar_categoria_jerarquica(
-        &mut repo,
-        &c.id,
-        "Actualizada",
-        "d",
-        &RelojSistema,
-        &GeneradorUuid,
-    )
-    .unwrap();
-    let detalle = ejecutar_obtener_detalle_cuenta(&repo, cuenta.id()).unwrap();
-    assert_eq!(detalle.movimientos[0].categoria, "Actualizada");
-    assert_eq!(detalle.saldo_actual, "95.00");
-    archivar_categoria_jerarquica(&mut repo, &c.id, "d", &RelojSistema, &GeneradorUuid).unwrap();
-    assert!(
-        ejecutar_registrar_movimiento(
-            &mut repo,
-            RegistrarMovimiento {
-                cuenta_id: cuenta.id(),
-                tipo_str: "gasto",
-                monto_str: "1.00",
-                fecha_str: &fecha,
-                categoria_str: &c.id,
-                nota_opt: None,
-                dispositivo_id: "d"
-            }
-        )
-        .is_err()
-    );
-    assert_eq!(
-        ejecutar_obtener_detalle_cuenta(&repo, cuenta.id())
-            .unwrap()
-            .movimientos[0]
-            .categoria,
-        "Actualizada"
-    );
-    assert!(repo.obtener_eventos().unwrap().starts_with(&antes));
-}
-
-#[test]
 fn duplicados_creados_en_dispositivos_distintos_se_conservan_y_senalan() {
     let mut a = RepositorioEnMemoria::default();
     let mut b = RepositorioEnMemoria::default();
@@ -164,62 +101,6 @@ fn duplicados_creados_en_dispositivos_distintos_se_conservan_y_senalan() {
             .unwrap()
             .iter()
             .all(|c| !c.duplicada)
-    );
-}
-
-#[test]
-fn movimiento_historico_por_nombre_refleja_renombre_sin_reescritura() {
-    let mut repo = RepositorioEnMemoria::default();
-    let cuenta =
-        ejecutar_crear_cuenta(&mut repo, "Efectivo", "efectivo", "USD", "40.00", "d").unwrap();
-    let fecha = chrono::Local::now().date_naive().to_string();
-    ejecutar_registrar_movimiento(
-        &mut repo,
-        RegistrarMovimiento {
-            cuenta_id: cuenta.id(),
-            tipo_str: "gasto",
-            monto_str: "3.00",
-            fecha_str: &fecha,
-            categoria_str: "Alimentación",
-            nota_opt: None,
-            dispositivo_id: "d",
-        },
-    )
-    .unwrap();
-    let mut historicos = repo.obtener_eventos().unwrap();
-    let movimiento = historicos
-        .iter_mut()
-        .find(|e| e.tipo == "MovimientoRegistrado")
-        .unwrap();
-    let mut datos: serde_json::Value = serde_json::from_str(&movimiento.datos_json).unwrap();
-    datos.as_object_mut().unwrap().remove("categoria_id");
-    movimiento.datos_json = datos.to_string();
-    let mut legado = RepositorioEnMemoria::default();
-    for evento in &historicos {
-        legado.guardar_evento(evento).unwrap();
-    }
-    let id = listar_categorias_jerarquicas(&legado)
-        .unwrap()
-        .into_iter()
-        .find(|c| c.nombre == "Alimentación")
-        .unwrap()
-        .id;
-    renombrar_categoria_jerarquica(
-        &mut legado,
-        &id,
-        "Comida",
-        "d",
-        &RelojSistema,
-        &GeneradorUuid,
-    )
-    .unwrap();
-    let detalle = ejecutar_obtener_detalle_cuenta(&legado, cuenta.id()).unwrap();
-    assert_eq!(detalle.movimientos[0].categoria, "Comida");
-    assert_eq!(detalle.saldo_actual, "37.00");
-    assert!(legado.obtener_eventos().unwrap().starts_with(&historicos));
-    assert!(
-        eliminar_categoria_jerarquica(&mut legado, &id, "d", &RelojSistema, &GeneradorUuid)
-            .is_err()
     );
 }
 

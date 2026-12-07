@@ -299,6 +299,86 @@ fn reabrir_libro_anterior() {
     }
 
     assert_eq!(repo.obtener_eventos().unwrap(), eventos);
+    let mut repo = repo;
+    let mut filas = filas_libro(&dir, "viejo");
+
+    let antes = detalle_sin_nombre(&repo, "cuenta-antigua");
+
+    assert!(eliminar_categoria_jerarquica(
+        &mut repo, &id, "prueba",
+        &RelojPrueba, &GeneradorUuid,
+    ).is_err());
+
+    assert_eq!(filas_libro(&dir, "viejo"), filas);
+
+    // Cambiamos el nombre de la categoria vieja
+    renombrar_categoria_jerarquica(
+        &mut repo, &id, "Mercado semanal", "prueba",
+        &RelojPrueba, &GeneradorUuid,
+    ).unwrap();
+
+    filas = comprobar_evento_categoria(
+        &dir, "viejo", &filas, "CategoriaRenombrada", &id,
+    );
+
+    let detalle = ejecutar_obtener_detalle_cuenta(
+        &repo, "cuenta-antigua"
+    ).unwrap();
+
+    for mov in &detalle.movimientos {
+        assert_eq!(mov.categoria, "Mercado semanal");
+        assert_eq!(mov.categoria_id.as_deref(), Some(id.as_str()));
+    }
+
+    assert_eq!(
+        detalle_sin_nombre(&repo, "cuenta-antigua"),
+        antes
+    );
+
+    archivar_categoria_jerarquica(
+        &mut repo, &id, "prueba",
+        &RelojPrueba, &GeneradorUuid,
+    ).unwrap();
+
+    filas = comprobar_evento_categoria(
+        &dir, "viejo", &filas, "CategoriaArchivada", &id,
+    );
+
+    drop(repo);
+
+    let mut repo = dir.abrir("viejo");
+
+    rechazar_gasto(&mut repo, "cuenta-antigua", &id);
+
+    let resp = consultar_movimientos_locales(
+        &repo,
+        &FiltroMovimientos {
+            categoria_id: Some(id.clone()),
+            ..Default::default()
+        },
+    ).unwrap();
+
+    assert_eq!(resp.cantidad, 2);
+
+    for mov in &resp.movimientos {
+        assert!(mov.categoria_archivada);
+        assert_eq!(mov.movimiento.categoria, "Mercado semanal");
+
+        assert_eq!(
+            mov.movimiento.categoria_id.as_deref(),
+            Some(id.as_str())
+        );
+    }
+
+    assert_eq!(
+        detalle_sin_nombre(&repo, "cuenta-antigua"),
+        antes
+    );
+
+    assert_eq!(filas_libro(&dir, "viejo"), filas);
+
+    // Los eventos anteriores quedan tal cual
+    assert!(repo.obtener_eventos().unwrap().starts_with(&eventos));
 }
 
 #[test]
@@ -1275,3 +1355,358 @@ fn sincronizar_libros_y_reabrir_sin_duplicados() {
         assert_eq!(detalle.saldo_actual, "60.00");
     }
 }
+
+type FilaLibro = (i64, [String; 5]);
+
+fn filas_libro(dir: &LibroPrueba, nombre: &str) -> Vec<FilaLibro> {
+    let conn = Connection::open(dir.ruta(nombre)).unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT rowid, id, tipo, momento_registro,
+         dispositivo_origen, datos_json
+         FROM eventos_libro ORDER BY rowid ASC"
+    ).unwrap();
+
+    let filas = stmt.query_map([], |f| {
+        Ok((
+            f.get(0)?,
+            [
+                f.get(1)?,
+                f.get(2)?,
+                f.get(3)?,
+                f.get(4)?,
+                f.get(5)?,
+            ],
+        ))
+    }).unwrap();
+
+    filas.map(|f| f.unwrap()).collect()
+}
+
+fn comprobar_evento_categoria(
+    dir: &LibroPrueba,
+    nombre: &str,
+    antes: &[FilaLibro],
+    tipo: &str,
+    id: &str,
+) -> Vec<FilaLibro> {
+    let despues = filas_libro(dir, nombre);
+
+    // Revisamos que solo se haya agregado un evento
+    assert_eq!(despues.len(), antes.len() + 1);
+    assert_eq!(&despues[..antes.len()], antes);
+
+    let nuevo = &despues[antes.len()].1;
+
+    assert_eq!(nuevo[1], tipo);
+
+    let datos: Value = serde_json::from_str(&nuevo[4]).unwrap();
+
+    assert_eq!(datos["categoria_id"].as_str(), Some(id));
+
+    despues
+}
+
+fn detalle_sin_nombre(
+    repo: &RepositorioSqlite,
+    cuenta: &str,
+) -> Value {
+    let detalle = ejecutar_obtener_detalle_cuenta(
+        repo, cuenta
+    ).unwrap();
+
+    let mut datos = serde_json::to_value(detalle).unwrap();
+
+    // Comparamos todo menos el nombre de la categoria
+    for mov in datos["movimientos"].as_array_mut().unwrap() {
+        mov.as_object_mut().unwrap().remove("categoria");
+    }
+
+    datos
+}
+
+fn rechazar_gasto(
+    repo: &mut RepositorioSqlite,
+    cuenta: &str,
+    cat: &str,
+) {
+    let resp = ejecutar_registrar_movimiento_con_puertos(
+        repo,
+        RegistrarMovimiento {
+            cuenta_id: cuenta,
+            tipo_str: "gasto",
+            monto_str: "1.00",
+            fecha_str: "2026-11-25",
+            categoria_str: cat,
+            nota_opt: None,
+            dispositivo_id: "prueba",
+        },
+        &RelojPrueba,
+        &GeneradorUuid,
+    );
+
+    assert_eq!(resp.unwrap_err().campo, "categoria");
+}
+
+#[test]
+fn cambios_de_categorias_no_alteran_el_libro() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir("libro");
+
+    let padre = categoria(&mut repo, "Paseos", None);
+    let hija = categoria(&mut repo, "Hospedaje", Some(&padre));
+    let otra_hija = categoria(&mut repo, "Pasajes", Some(&padre));
+    let otra = categoria(&mut repo, "Ropa", None);
+
+    let c1 = cuenta(&mut repo, "Banco", "USD");
+    let c2 = cuenta(&mut repo, "Efectivo", "EUR");
+
+    tasa(
+        &mut repo, "USD", "EUR", "0.80", "2026-11-01",
+    );
+
+    movimiento(
+        &mut repo, &c1, "gasto", "8.00",
+        "2026-11-05", &padre, "Paseo",
+    );
+
+    let gasto = movimiento(
+        &mut repo, &c1, "gasto", "20.50",
+        "2026-11-10", &hija, "Hotel",
+    );
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &c1, &gasto, "12.50", "prueba",
+        &RelojPrueba, &GeneradorUuid,
+    ).unwrap();
+
+    let gasto_euros = movimiento(
+        &mut repo, &c2, "gasto", "15.00",
+        "2026-11-12", &hija, "Habitacion",
+    );
+
+    movimiento(
+        &mut repo, &c1, "gasto", "4.00",
+        "2026-11-15", &otra, "Regalo",
+    );
+
+    movimiento(
+        &mut repo, &c1, "ingreso", "10.00",
+        "2026-11-18", "Salario", "Pago",
+    );
+
+    repo.guardar_evento_local(&limite(
+        "PresupuestoDefinido", &padre,
+        "100.00", "USD", "2026-11", 80,
+    )).unwrap();
+
+    // Guardamos como estaba el libro antes de los cambios
+    let mut filas = filas_libro(&dir, "libro");
+
+    let antes1 = detalle_sin_nombre(&repo, &c1);
+    let antes2 = detalle_sin_nombre(&repo, &c2);
+
+    assert_eq!(antes1["saldoActual"], "85.50");
+    assert_eq!(antes2["saldoActual"], "85.00");
+
+    let filtro = FiltroGastos {
+        categoria_id: Some(padre.clone()),
+        mes: Some("2026-11".into()),
+        ..Default::default()
+    };
+
+    let datos = consultar_datos_gastos_locales(
+        &repo, &filtro
+    ).unwrap();
+
+    assert_eq!(datos.gastos.len(), 3);
+    assert_eq!(datos.ajustes.len(), 1);
+
+    let ajustes = serde_json::to_value(&datos.ajustes).unwrap();
+
+    let valoracion = consultar_valoracion_gasto(
+        &repo, &gasto_euros, Some("USD")
+    ).unwrap().unwrap();
+
+    // No se pueden eliminar las categorias que ya usamos
+    for id in [&padre, &hija] {
+        assert!(eliminar_categoria_jerarquica(
+            &mut repo, id, "prueba",
+            &RelojPrueba, &GeneradorUuid,
+        ).is_err());
+    }
+
+    assert_eq!(filas_libro(&dir, "libro"), filas);
+
+    drop(repo);
+
+    let cambios = [
+        (
+            padre.as_str(), Some("Vacaciones"),
+            "Vacaciones", "Hospedaje", false, false,
+        ),
+        (
+            hija.as_str(), Some("Hotel"),
+            "Vacaciones", "Hotel", false, false,
+        ),
+        (
+            hija.as_str(), None,
+            "Vacaciones", "Hotel", false, true,
+        ),
+        (
+            padre.as_str(), None,
+            "Vacaciones", "Hotel", true, true,
+        ),
+    ];
+
+    for (id, nuevo, nom_padre, nom_hija, arch_padre, arch_hija)
+        in cambios
+    {
+        let mut repo = dir.abrir("libro");
+
+        let tipo = match nuevo {
+            Some(nombre) => {
+                renombrar_categoria_jerarquica(
+                    &mut repo, id, nombre, "prueba",
+                    &RelojPrueba, &GeneradorUuid,
+                ).unwrap();
+
+                "CategoriaRenombrada"
+            }
+
+            None => {
+                archivar_categoria_jerarquica(
+                    &mut repo, id, "prueba",
+                    &RelojPrueba, &GeneradorUuid,
+                ).unwrap();
+
+                "CategoriaArchivada"
+            }
+        };
+
+        filas = comprobar_evento_categoria(
+            &dir, "libro", &filas, tipo, id,
+        );
+
+        drop(repo);
+
+        let mut repo = dir.abrir("libro");
+
+        // Los movimientos y los saldos deben seguir iguales
+        assert_eq!(detalle_sin_nombre(&repo, &c1), antes1);
+        assert_eq!(detalle_sin_nombre(&repo, &c2), antes2);
+
+        let cats = consultar_categorias_locales(
+            &repo, None, None, Some(&padre),
+        ).unwrap();
+
+        assert_eq!(cats.len(), 3);
+
+        let esperadas = [
+            (&padre, nom_padre, arch_padre),
+            (&hija, nom_hija, arch_hija),
+            (&otra_hija, "Pasajes", arch_padre),
+        ];
+
+        for (id, nombre, archivada) in esperadas {
+            let cat = cats.iter()
+                .find(|c| c.id == *id)
+                .unwrap();
+
+            assert_eq!(cat.nombre, nombre);
+            assert_eq!(cat.archivada, archivada);
+        }
+
+        let activas = consultar_categorias_locales(
+            &repo, Some("activas"), None, None,
+        ).unwrap();
+
+        assert!(activas.iter().any(|c| c.id == otra));
+
+        for (id, archivada) in [
+            (&padre, arch_padre),
+            (&hija, arch_hija),
+            (&otra_hija, arch_padre),
+        ] {
+            assert_eq!(
+                activas.iter().any(|c| c.id == *id),
+                !archivada
+            );
+
+            if archivada {
+                rechazar_gasto(&mut repo, &c1, id);
+            }
+        }
+
+        let resp = consultar_movimientos_locales(
+            &repo,
+            &FiltroMovimientos {
+                categoria_id: Some(padre.clone()),
+                ..Default::default()
+            },
+        ).unwrap();
+
+        // Añadimos el gasto original y su ajuste
+        assert_eq!(resp.cantidad, 4);
+        assert_eq!(resp.subtotales.len(), 2);
+
+        for (moneda, total) in [
+            ("USD", "-20.50"),
+            ("EUR", "-15.00"),
+        ] {
+            let subtotal = resp.subtotales.iter()
+                .find(|s| s.codigo == moneda)
+                .unwrap();
+
+            assert_eq!(subtotal.subtotal, total);
+        }
+
+        for mov in &resp.movimientos {
+            let m = &mov.movimiento;
+
+            if m.categoria_id.as_deref() == Some(padre.as_str()) {
+                assert_eq!(m.categoria, nom_padre);
+                assert_eq!(mov.categoria_archivada, arch_padre);
+            } else {
+                assert_eq!(
+                    m.categoria_id.as_deref(),
+                    Some(hija.as_str())
+                );
+
+                assert_eq!(m.categoria, nom_hija);
+                assert_eq!(mov.categoria_archivada, arch_hija);
+            }
+        }
+
+        // Volvemos a revisar los gastos de Noviembre 
+        let actuales = consultar_datos_gastos_locales(
+            &repo, &filtro
+        ).unwrap();
+
+        assert_eq!(actuales.gastos, datos.gastos);
+
+        assert_eq!(
+            serde_json::to_value(&actuales.ajustes).unwrap(),
+            ajustes
+        );
+
+        let lista = listar_presupuestos_mes(
+            &repo, Some("2026-11"), &RelojPrueba,
+        ).unwrap();
+
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].categoria_id, padre);
+        assert_eq!(lista[0].categoria_nombre, nom_padre);
+        assert_eq!(lista[0].monto.cantidad(), Decimal::from(100));
+        assert_eq!(lista[0].umbral_aviso, 80);
+
+        let valor_actual = consultar_valoracion_gasto(
+            &repo, &gasto_euros, Some("USD")
+        ).unwrap().unwrap();
+
+        assert_eq!(valor_actual, valoracion);
+
+        assert_eq!(filas_libro(&dir, "libro"), filas);
+    }
+}
+
