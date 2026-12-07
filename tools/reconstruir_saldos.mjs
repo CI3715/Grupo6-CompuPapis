@@ -198,6 +198,15 @@ export function reconstruirDesdeNdjson(contenido) {
         break;
       }
       case "CategoriaCreada":
+      case "CategoriaJerarquicaCreada":
+      case "CategoriaRenombrada":
+      case "CategoriaArchivada":
+      case "CategoriaEliminada":
+      case "PresupuestoDefinido":
+      case "PresupuestoCambiado":
+      case "PresupuestoQuitado":
+      case "ValoracionGastoFijada":
+        break;
       default:
         break;
     }

@@ -176,5 +176,6 @@ export interface InformeSyncPersonal {
   recibidos: number;
   yaExistian: number;
   rechazados: EventoRechazado[];
+  conflictosPendientes: EventoRechazado[];
   ultimaSincronizacion: string;
 }

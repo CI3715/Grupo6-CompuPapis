@@ -381,13 +381,18 @@ pub fn parsear_eventos_ndjson(
             ));
         }
 
-        eventos.push(EventoLibro {
+        let evento = EventoLibro {
             id: dato.id,
             tipo: dato.tipo,
             momento_registro: dato.momento_registro.with_timezone(&Utc),
             dispositivo_origen: dato.dispositivo_origen,
             datos_json: datos,
-        });
+        };
+
+        cuentas_claras_dominio::validar_datos_evento_e9(&evento)
+            .map_err(|e| error(&e.mensaje))?;
+
+        eventos.push(evento);
     }
 
     if eventos.len() != encabezado.cantidad_eventos {
@@ -506,12 +511,8 @@ pub fn importar_bytes_con_cifrador(
     };
 
     let (_encabezado, eventos) = parsear_eventos_ndjson(&texto_claro)?;
-    repo.fusionar_eventos(&eventos).map_err(|_| {
-        ErrorDominio::nuevo(
-            "importacion",
-            "No se pudieron guardar los eventos importados en el libro local.",
-        )
-    })
+    repo.fusionar_eventos(&eventos)
+        .map_err(|e| ErrorDominio::nuevo("importacion", &e))
 }
 
 #[cfg(test)]

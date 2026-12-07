@@ -9,7 +9,12 @@ use crate::transporte_sincronizacion::{
     ReferenciaLote, ResultadoPublicacion, TransporteSincronizacion,
 };
 use cuentas_claras_dominio::{
-    ErrorDominio, EventoRechazado, GeneradorId, Reloj, RepositorioEventos,
+    ErrorDominio, EventoLibro, EventoRechazado, GeneradorId, Reloj, RepositorioEventos,
+    ResultadoFusion, eventos_equivalentes, estado_resoluciones_gastos,
+};
+use crate::fusion_eventos::{
+    CONFLICTO_NO_RESOLUBLE, DETALLE_RESOLUCION, actualizar_estado_conflicto,
+    servidor_del_conflicto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -34,17 +39,21 @@ pub trait AlmacenSecretos {
 
 /// Puerto de persistencia local para la configuración y el estado de sincronización personal.
 pub trait RepositorioSincronizacionPersonal: RepositorioEventos + RepositorioFusion {
+    fn recibir_lotes_sync(
+        &mut self, entrantes: &[EventoLibro], destino: &str,
+        lotes: &[String], ids: &[String],
+    ) -> Result<ResultadoFusion, String>;
+
+    fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String>;
     fn dispositivo_id(&self) -> Result<String, String>;
     fn guardar_config_local(&self, clave: &str, valor: &str) -> Result<(), String>;
     fn obtener_config_local(&self, clave: &str) -> Result<Option<String>, String>;
     fn eliminar_config_local(&self, clave: &str) -> Result<(), String>;
     fn lotes_leidos_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String>;
-    fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String>;
     fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String>;
-    fn marcar_eventos_enviados(
-        &self,
-        destino_clave: &str,
-        evento_ids: &[String],
+
+    fn confirmar_publicacion_sync(
+        &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
     ) -> Result<(), String>;
 }
 
@@ -106,7 +115,95 @@ pub struct InformeSyncPersonal {
     pub recibidos: usize,
     pub ya_existian: usize,
     pub rechazados: Vec<EventoRechazado>,
+    #[serde(default)]
+    pub conflictos_pendientes: Vec<EventoRechazado>,
     pub ultima_sincronizacion: String,
+}
+#[derive(Debug, Clone)]
+pub struct ConflictoSync {
+    pub rechazo: EventoRechazado,
+    pub servidor_id: Option<String>,
+}
+
+pub fn conflictos_para_guardar(
+    libro: &[EventoLibro], entrantes: &[EventoLibro],
+    rechazados: &[EventoRechazado],
+) -> Vec<ConflictoSync> {
+    let mut conflictos = Vec::new();
+
+    for r in rechazados {
+        let mut servidor_id = None;
+
+        if let Some(original) = libro.iter().find(|ev| ev.id == r.evento_id) {
+            let mut variantes = entrantes.iter().filter(|ev| {
+                ev.id == r.evento_id && ev.tipo == r.tipo
+                    && !eventos_equivalentes(original, ev)
+            });
+
+            if let Some(ev) = variantes.next() {
+                servidor_id = servidor_del_conflicto(original, ev);
+
+                if variantes.any(|ev| servidor_del_conflicto(original, ev) != servidor_id) {
+                    servidor_id = None;
+                }
+            }
+        }
+
+        let mut rechazo = r.clone();
+        rechazo.resuelto = false;
+        // Guardamos el motivo original, no el resultado de una decision pasada
+        if let Some((motivo, _)) = rechazo.motivo.split_once(DETALLE_RESOLUCION) {
+            rechazo.motivo = motivo.to_string();
+        }
+        conflictos.push(ConflictoSync { rechazo, servidor_id });
+    }
+
+    conflictos
+}
+
+pub fn conflictos_con_estado(
+    conflictos: Vec<ConflictoSync>, eventos: &[EventoLibro],
+) -> Result<Vec<EventoRechazado>, String> {
+    let estados = if conflictos.iter().any(|c| c.servidor_id.is_some()) {
+        estado_resoluciones_gastos(eventos).map_err(|e| e.mensaje)?
+    } else {
+        std::collections::HashMap::new()
+    };
+
+    let mut lista = Vec::new();
+
+    for c in conflictos {
+        let mut r = c.rechazo;
+
+        let estado = c.servidor_id.as_ref().and_then(|id| estados.get(id));
+        actualizar_estado_conflicto(&mut r, estado);
+
+        if c.servidor_id.is_none() && r.tipo == "GastoDeGrupoAplicado"
+            && !r.motivo.ends_with(CONFLICTO_NO_RESOLUBLE)
+        {
+            r.motivo.push_str(CONFLICTO_NO_RESOLUBLE);
+        }
+        lista.push(r);
+    }
+
+    lista.sort_by(|a, b| a.evento_id.cmp(&b.evento_id).then(a.tipo.cmp(&b.tipo)));
+
+    Ok(lista)
+}
+
+pub fn consultar_conflictos_sync(
+    repo: &impl RepositorioSincronizacionPersonal,
+    solo_pendientes: bool,
+) -> Result<Vec<EventoRechazado>, ErrorDominio> {
+    let mut lista = repo.listar_conflictos_sync().map_err(|_| {
+        ErrorDominio::nuevo("almacenamiento", "No se pudieron consultar los conflictos.")
+    })?;
+
+    if solo_pendientes {
+        lista.retain(|c| !c.resuelto);
+    }
+
+    Ok(lista)
 }
 
 /// Rechaza URLs de Git que contengan credenciales incrustadas (`https://user:pass@...`).
@@ -349,29 +446,33 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
                 ErrorDominio::nuevo("archivo", crate::respaldo::MENSAJE_FRASE_O_DANADO)
             })?;
             let (_enc, eventos) = parsear_eventos_ndjson(&plano_texto)?;
+            // Puede que tengamos lotes propios que no se llegaron a publicar
+            if lote.dispositivo_id == mi_dispositivo {
+                for ev in &eventos {
+                    pendientes_publicados.push(ev.id.clone());
+                }
 
-            for ev in &eventos {
-                ids_en_destino.push(ev.id.clone());
+                lotes_por_publicar.insert(clave_lote);
+            } else {
+                for ev in &eventos {
+                    ids_en_destino.push(ev.id.clone());
+                }
+
+                claves_lotes_nuevos.push(clave_lote);
             }
+
             eventos_recibidos_lotes.extend(eventos);
-            claves_lotes_nuevos.push(clave_lote);
         }
 
-        if !claves_lotes_nuevos.is_empty() {
-            let res_fusion = repo
-                .fusionar_eventos(&eventos_recibidos_lotes)
-                .map_err(|e| ErrorDominio::nuevo("sincronizacion", &e))?;
+        if !claves_lotes_nuevos.is_empty() || !eventos_recibidos_lotes.is_empty() {
+            let res_fusion = repo.recibir_lotes_sync(
+                &eventos_recibidos_lotes, destino_clave,
+                &claves_lotes_nuevos, &ids_en_destino,
+            ).map_err(|e| ErrorDominio::nuevo("sincronizacion", &e))?;
 
             total_recibidos += res_fusion.nuevos;
             total_ya_existian += res_fusion.ya_existian;
             todos_rechazados.extend(res_fusion.rechazados);
-
-            for clave_lote in claves_lotes_nuevos {
-                repo.marcar_lote_leido(destino_clave, &clave_lote)
-                    .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-            }
-            repo.marcar_eventos_enviados(destino_clave, &ids_en_destino)
-                .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
         }
 
         // Paso 3: Enviar eventos locales que el destino todavía no tiene (RNF-10)
@@ -425,22 +526,31 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
             .map_err(|e| e.a_error_dominio())?
         {
             ResultadoPublicacion::Publicado => {
-                for clave in &lotes_por_publicar {
-                    repo.marcar_lote_leido(destino_clave, clave)
-                        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+                let conflictos = consultar_conflictos_sync(repo, false)?;
+
+                for r in &mut todos_rechazados {
+                    if let Some(c) = conflictos.iter().find(|c| {
+                        c.evento_id == r.evento_id && c.tipo == r.tipo
+                    }) {
+                        r.resuelto = c.resuelto;
+                        r.motivo = c.motivo.clone();
+                    }
                 }
-                if !pendientes_publicados.is_empty() {
-                    repo.marcar_eventos_enviados(destino_clave, &pendientes_publicados)
-                        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-                }
+
+                let conflictos_pendientes = conflictos.into_iter()
+                    .filter(|c| !c.resuelto).collect();
                 let ahora_iso = reloj.ahora().to_rfc3339();
-                repo.guardar_config_local(CLAVE_ULTIMA_SYNC, &ahora_iso)
-                    .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+                let lotes: Vec<String> = lotes_por_publicar.into_iter().collect();
+
+                repo.confirmar_publicacion_sync(
+                    destino_clave, &lotes, &pendientes_publicados, &ahora_iso,
+                ).map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
                 return Ok(InformeSyncPersonal {
                     enviados: total_enviados,
                     recibidos: total_recibidos,
                     ya_existian: total_ya_existian,
                     rechazados: todos_rechazados,
+                    conflictos_pendientes,
                     ultima_sincronizacion: ahora_iso,
                 });
             }
@@ -477,6 +587,7 @@ mod tests {
     struct RepoSyncMemoria {
         dispositivo: String,
         eventos: Vec<EventoLibro>,
+        conflictos: Vec<ConflictoSync>,
         config: Mutex<HashMap<String, String>>,
         lotes_leidos: Mutex<HashMap<String, HashSet<String>>>,
         eventos_enviados: Mutex<HashMap<String, HashSet<String>>>,
@@ -487,9 +598,25 @@ mod tests {
             Self {
                 dispositivo: dispositivo.into(),
                 eventos: Vec::new(),
+                conflictos: Vec::new(),
                 config: Mutex::new(HashMap::new()),
                 lotes_leidos: Mutex::new(HashMap::new()),
                 eventos_enviados: Mutex::new(HashMap::new()),
+            }
+        }
+        fn guardar_marcas_sync(&self, destino: &str, lotes: &[String], ids: &[String]) {
+            let mut leidos = self.lotes_leidos.lock().unwrap();
+            let lista = leidos.entry(destino.to_string()).or_default();
+
+            for lote in lotes {
+                lista.insert(lote.clone());
+            }
+
+            let mut enviados = self.eventos_enviados.lock().unwrap();
+            let lista = enviados.entry(destino.to_string()).or_default();
+
+            for id in ids {
+                lista.insert(id.clone());
             }
         }
     }
@@ -517,6 +644,32 @@ mod tests {
     }
 
     impl RepositorioSincronizacionPersonal for RepoSyncMemoria {
+        fn recibir_lotes_sync(
+            &mut self, entrantes: &[EventoLibro], destino: &str,
+            lotes: &[String], ids: &[String],
+        ) -> Result<ResultadoFusion, String> {
+            let res = self.fusionar_eventos(entrantes)?;
+            let nuevos = conflictos_para_guardar(&self.eventos, entrantes, &res.rechazados);
+
+            for c in nuevos {
+                if let Some(anterior) = self.conflictos.iter_mut().find(|a| {
+                    a.rechazo.evento_id == c.rechazo.evento_id
+                        && a.rechazo.tipo == c.rechazo.tipo
+                }) {
+                    if anterior.servidor_id != c.servidor_id {
+                        anterior.servidor_id = None;
+                    }
+                } else {
+                    self.conflictos.push(c);
+                }
+            }
+            self.guardar_marcas_sync(destino, lotes, ids);
+            Ok(res)
+        }
+
+        fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
+            conflictos_con_estado(self.conflictos.clone(), &self.eventos)
+        }
         fn dispositivo_id(&self) -> Result<String, String> {
             Ok(self.dispositivo.clone())
         }
@@ -543,15 +696,6 @@ mod tests {
                 .cloned()
                 .unwrap_or_default())
         }
-        fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
-            self.lotes_leidos
-                .lock()
-                .unwrap()
-                .entry(destino_clave.into())
-                .or_default()
-                .insert(lote_clave.into());
-            Ok(())
-        }
         fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
             Ok(self
                 .eventos_enviados
@@ -561,17 +705,11 @@ mod tests {
                 .cloned()
                 .unwrap_or_default())
         }
-        fn marcar_eventos_enviados(
-            &self,
-            destino_clave: &str,
-            evento_ids: &[String],
+        fn confirmar_publicacion_sync(
+            &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
         ) -> Result<(), String> {
-            let mut guard = self.eventos_enviados.lock().unwrap();
-            let set = guard.entry(destino_clave.into()).or_default();
-            for id in evento_ids {
-                set.insert(id.clone());
-            }
-            Ok(())
+            self.guardar_marcas_sync(destino, lotes, ids);
+            self.guardar_config_local(CLAVE_ULTIMA_SYNC, ultima)
         }
     }
 

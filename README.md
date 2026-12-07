@@ -17,6 +17,7 @@ Cuentas Claras permite gestionar cuentas personales multimoneda, movimientos, ta
 - **Entrega 6 (amistades):** Tablas y consultas para mandar, aceptar y rechazar solicitudes de amistad, evitar solicitudes repetidas, ver los amigos y eliminar amistades.
 - **Entrega 7 (sincronización de gastos grupales):** descarga incremental de partes mediante `GET /cambios`, aplicación idempotente en cuentas personales elegidas por el usuario y conservación de partes pendientes. Los gastos registrados sin conexión se guardan en una cola y se reenvían con una clave de idempotencia; el libro personal permanece en el dispositivo. Ver [ADR 012](docs/adr/012-sincronizacion-libro-grupal.md) y [ADR 013](docs/adr/013-cola-gastos-idempotencia.md).
 - **Entrega 8 (respaldo y sincronización personal):** exportación e importación del libro por eventos, con cifrado opcional mediante frase de paso y fusión transaccional. La sincronización incremental usa Git o una carpeta compartida elegidos por el usuario, sin enviar el libro al servidor. Consulta la [guía de sincronización](docs/guia-sincronizacion-personal.md), el [formato de exportación](docs/formato-exportacion.md), la [ADR de cifrado](docs/adr/014-cifrado-respaldo-sincronizacion.md) y la [ADR de proyección y sincronización](docs/adr/015-libro-personal-sincronizado.md).
+- **Entrega 9 (categorías, presupuestos y sugerencias):** manejo de categorías y subcategorías, límites de gasto por mes, avisos y sugerencias al registrar gastos. En la parte de la bd local guardamos los cambios de las categorías y los presupuestos con eventos, dejammos los movimientos anteriores y guardamos la referencia a la tasa que usamos para valorar cada gasto. Los eventos nuevos también son parte de los respaldos y la sincronización. Ver [ADR 018](docs/adr/018-categorias-presupuestos-y-valoraciones.md) y [formato de exportación](docs/formato-exportacion.md). La integración con los cálculos de avance, informes, avisos y sugerencias aun está pendiente.
 - **Servidor:** PostgreSQL + Neon para funcionalidades sociales. Las cuentas, movimientos y saldos personales permanecen en SQLite local y no se envían al servidor.
 
 El libro personal sigue el flujo `Next.js → invoke() → Tauri/Rust → dominio → SQLite`. La sincronización de gastos grupales consulta la API Axum y aplica localmente las partes recibidas; no envía cuentas ni saldos personales. Las decisiones arquitectónicas están en [docs/adr](docs/adr/README.md).
@@ -134,7 +135,7 @@ En la aplicación, abrir **Conexión con el servidor · Entrega 1 → Probar con
 
 ## Pruebas y demostración
 
-La [guía de pruebas](docs/pruebas/README.md) reúne los comandos, qué comprueba cada caso, resultados esperados, ubicación de SQLite y procedimientos manuales de las Entregas 2, 3 y 4. Incluye los ejemplos de **1750 USD** y **316.100 VES → tasa faltante → 350 USD**, persistencia, categorías, advertencia de saldo negativo y prueba offline con el ejecutable.
+En la [guía de pruebas](docs/pruebas/README.md) estan los comandos para correr las pruebas, lo que revisamos en cada una y cómo podemos repetir los ejemplos de las entregas pasadas. También explicamos dónde se guarda la bd local y cómo probar la aplicación sin conexión. Para la Entrega 9 añadimos las pruebas de categorías, presupuestos, valoraciones y sincronización de los eventos nuevos.
 
 Las pruebas de dominio usan un repositorio en memoria. Las de persistencia y migración usan bases SQLite temporales; no reemplazan la base personal.
 
@@ -165,10 +166,32 @@ Las pruebas y flujos automatizados de respaldo y sincronización se describen en
 Si queremos correr solo las pruebas de la Entrega 8, hacemos lo siguiente desde la raíz del repositorio:
 
 ```bash
-cargo test --manifest-path app/src-tauri/Cargo.toml --lib pruebas_entrega8
+cargo test --manifest-path app/src-tauri/Cargo.toml --lib pruebas_respaldo_y_sincronizacion
 ```
 
 Con estas pruebas revisamos que podamos exportar e importar los eventos sin perder ni repetir ninguno y que, al recuperar el libro, los saldos sigan siendo los mismos.
+
+### Pruebas de la Entrega 9
+
+Para esta entrega añadimos pruebas de las categorías, los presupuestos y las valoraciones de los gastos. También chequeamos que los libros de las entregas anteriores se puedan seguir usando y que los eventos nuevos se puedan exportar, importar y sincronizar.
+
+Para correr estas pruebas desde la raíz del repositorio usamos:
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml --lib pruebas_bd9
+```
+
+También podemos correrlas sin cargar Tauri:
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml pruebas_bd9
+```
+
+Esto nos sirve para probar la bd por separado, usando el mismo repositorio SQLite que usa la aplicación.
+
+Las pruebas crean sus propios archivos SQLite temporales, así que no hace falta borrar ni modificar la bd personal del usuario.
+
+En la [guía de pruebas de la Entrega 9](docs/pruebas/README.md#entrega-9-categorías-presupuestos-y-valoraciones) explicamos qué revisamos en cada prueba y cómo repetir los casos por separado.
 
 ## Formato
 

@@ -1,6 +1,10 @@
 use crate::domain::{
     EventoLibro, RepositorioEventos, ResultadoFusion, id_derivado_evento_servidor,
 };
+use crate::domain::EventoRechazado;
+use cuentas_claras_aplicacion::sincronizacion_personal::{
+    CLAVE_ULTIMA_SYNC, ConflictoSync, conflictos_para_guardar, conflictos_con_estado,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -78,7 +82,7 @@ impl RepositorioSqlite {
         if let Some(parent) = ruta_db.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let conn = Connection::open(&ruta_db).map_err(|e| e.to_string())?;
+        let mut conn = Connection::open(&ruta_db).map_err(|e| e.to_string())?;
         conn.execute(
             "CREATE TABLE IF NOT EXISTS eventos_libro (
                 id TEXT PRIMARY KEY,
@@ -90,7 +94,12 @@ impl RepositorioSqlite {
             [],
         )
         .map_err(|e| e.to_string())?;
-
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_eventos_libro_tipo
+            ON eventos_libro(tipo)",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
         conn.execute(
             "CREATE TABLE IF NOT EXISTS cuentas_grupos (
                 grupo_id TEXT PRIMARY KEY,
@@ -186,7 +195,16 @@ impl RepositorioSqlite {
             [],
         )
         .map_err(|e| e.to_string())?;
-
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS sync_personal_conflictos (
+                evento_id TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                motivo TEXT NOT NULL,
+                servidor_id TEXT,
+                PRIMARY KEY (evento_id, tipo)
+            )",
+            [],
+        ).map_err(|e| e.to_string())?;
         conn.execute_batch(
             "CREATE TRIGGER IF NOT EXISTS impedir_modificar_eventos
              BEFORE UPDATE ON eventos_libro
@@ -201,6 +219,18 @@ impl RepositorioSqlite {
              END;",
         )
         .map_err(|e| e.to_string())?;
+        let tx = conn.transaction_with_behavior(
+            rusqlite::TransactionBehavior::Immediate
+        ).map_err(|e| e.to_string())?;
+
+        let eventos = leer_eventos(&tx)?;
+
+        // Si hay errores en el libro no agregamos nada
+        if crate::domain::validar_proyeccion_eventos(&eventos).is_ok() {
+            completar_valoraciones(&tx)?;
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(Self {
             ruta_db,
             usuario: None,
@@ -300,13 +330,26 @@ impl RepositorioSqlite {
         Ok(set)
     }
 
-    pub fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
-        self.abrir()?
-            .execute(
-                "INSERT OR IGNORE INTO sync_personal_lotes_leidos (destino_clave, lote_clave, leido_en) VALUES (?1, ?2, ?3)",
-                params![destino_clave, lote_clave, Utc::now().to_rfc3339()],
-            )
-            .map_err(|e| e.to_string())?;
+    // Usamos la misma conexion para guardar los marcadores
+    fn guardar_marcas_sync(
+        conn: &Connection, destino: &str, lotes: &[String], ids: &[String],
+    ) -> Result<(), String> {
+        for lote in lotes {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_personal_lotes_leidos
+                 (destino_clave, lote_clave, leido_en) VALUES (?1, ?2, ?3)",
+                params![destino, lote, Utc::now().to_rfc3339()],
+            ).map_err(|_| "No se pudo guardar el lote leido.".to_string())?;
+        }
+
+        for id in ids {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_personal_eventos_enviados
+                 (destino_clave, evento_id) VALUES (?1, ?2)",
+                params![destino, id],
+            ).map_err(|_| "No se pudo guardar el identificador del evento.".to_string())?;
+        }
+
         Ok(())
     }
 
@@ -327,27 +370,88 @@ impl RepositorioSqlite {
         Ok(set)
     }
 
-    pub fn marcar_eventos_enviados(
-        &self,
-        destino_clave: &str,
-        evento_ids: &[String],
+    pub fn confirmar_publicacion_sync(
+        &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
     ) -> Result<(), String> {
         let mut conn = self.abrir()?;
+        let tx = conn.transaction().map_err(|_| "No se pudo iniciar la transaccion.".to_string())?;
+
+        Self::guardar_marcas_sync(&tx, destino, lotes, ids)?;
+
+        tx.execute(
+            "INSERT OR REPLACE INTO config_local (clave, valor) VALUES (?1, ?2)",
+            params![CLAVE_ULTIMA_SYNC, ultima],
+        ).map_err(|_| "No se pudo guardar la fecha de sincronizacion.".to_string())?;
+
+        tx.commit().map_err(|_| "No se pudo confirmar la sincronizacion.".to_string())
+    }
+
+    pub fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
+        let mut conn = self.abrir()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        for id in evento_ids {
-            tx.execute(
-                "INSERT OR IGNORE INTO sync_personal_eventos_enviados (destino_clave, evento_id) VALUES (?1, ?2)",
-                params![destino_clave, id],
-            )
-            .map_err(|e| e.to_string())?;
+        let mut conflictos = Vec::new();
+
+        let mut stmt = tx.prepare(
+            "SELECT evento_id, tipo, motivo, servidor_id FROM sync_personal_conflictos"
+        ).map_err(|e| e.to_string())?;
+
+        let filas = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        }).map_err(|e| e.to_string())?;
+
+        // Guardamos los datos de cada conflicto
+        for fila in filas {
+            let (id, tipo, motivo, servidor_id) = fila.map_err(|e| e.to_string())?;
+
+            let rechazo = EventoRechazado {
+                evento_id: id,
+                tipo,
+                motivo,
+                resuelto: false,
+            };
+
+            let conflicto = ConflictoSync {
+                rechazo,
+                servidor_id,
+            };
+
+            conflictos.push(conflicto);
         }
+
+        drop(stmt);
+
+        if conflictos.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Revisamos que conflictos ya se resolvieron
+        let eventos = leer_eventos(&tx)?;
         tx.commit().map_err(|e| e.to_string())?;
-        Ok(())
+
+        conflictos_con_estado(conflictos, &eventos)
     }
 
     pub fn fusionar_eventos(
         &mut self,
         entrantes: &[EventoLibro],
+    ) -> Result<ResultadoFusion, String> {
+        self.fusionar_eventos_locales(entrantes, false, None)
+    }
+
+    pub fn fusionar_eventos_sync(
+        &mut self, entrantes: &[EventoLibro],
+    ) -> Result<ResultadoFusion, String> {
+        self.fusionar_eventos_locales(entrantes, true, None)
+    }
+    pub fn recibir_lotes_sync(
+        &mut self, entrantes: &[EventoLibro], destino: &str,
+        lotes: &[String], ids: &[String],
+    ) -> Result<ResultadoFusion, String> {
+        self.fusionar_eventos_locales(entrantes, true, Some((destino, lotes, ids)))
+    }
+    fn fusionar_eventos_locales(
+        &mut self, entrantes: &[EventoLibro], guardar_conflictos: bool,
+        marcas: Option<(&str, &[String], &[String])>,
     ) -> Result<ResultadoFusion, String> {
         let mut conn = self
             .abrir()
@@ -377,7 +481,26 @@ impl RepositorioSqlite {
             )
             .map_err(|_| "No se pudo guardar el evento.".to_string())?;
         }
+        // Guardamos los rechazos antes de confirmar la fusion.
+        if guardar_conflictos && !res.rechazados.is_empty() {
+            let libro = leer_eventos(&tx)?;
+            let conflictos = conflictos_para_guardar(&libro, entrantes, &res.rechazados);
 
+            for c in conflictos {
+                tx.execute(
+                    "INSERT INTO sync_personal_conflictos
+                    (evento_id, tipo, motivo, servidor_id) VALUES (?1, ?2, ?3, ?4)
+                    ON CONFLICT(evento_id, tipo) DO UPDATE SET servidor_id = CASE
+                        WHEN sync_personal_conflictos.servidor_id = excluded.servidor_id
+                        THEN excluded.servidor_id ELSE NULL END",
+                    params![c.rechazo.evento_id, c.rechazo.tipo, c.rechazo.motivo, c.servidor_id],
+                ).map_err(|_| "No se pudo guardar el conflicto de sincronizacion.".to_string())?;
+            }
+        }
+        // Si falla un marcador tampoco se guardan los eventos ni los conflictos
+        if let Some((destino, lotes, ids)) = marcas {
+            Self::guardar_marcas_sync(&tx, destino, lotes, ids)?;
+        }
         tx.commit()
             .map_err(|_| "No se pudo terminar la importación.".to_string())?;
 
@@ -510,6 +633,16 @@ impl RepositorioSqlite {
     ) -> Result<(), String> {
         let servidor_id = {
             let conn = self.abrir()?;
+            let no_resoluble: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sync_personal_conflictos
+                 WHERE evento_id = ?1 AND tipo = 'GastoDeGrupoAplicado'
+                 AND servidor_id IS NULL)",
+                [evento_id], |fila| fila.get(0),
+            ).map_err(|e| e.to_string())?;
+
+            if no_resoluble {
+                return Err("Este conflicto no se resuelve solo eligiendo una cuenta.".into());
+            }
             let eventos = leer_eventos(&conn)?;
             let evento = eventos
                 .iter()
@@ -571,10 +704,17 @@ impl RepositorioSqlite {
             datos_json: serde_json::to_string(&datos).map_err(|e| e.to_string())?,
         };
 
-        // El libro resultante debe seguir proyectando antes de guardar nada.
+        // Vemos si la decision realmente se puede aplicar antes de guardarla
         let mut candidato = eventos;
         candidato.push(evento.clone());
-        crate::domain::validar_proyeccion_eventos(&candidato).map_err(|e| e.mensaje)?;
+        let estados = crate::domain::estado_resoluciones_gastos(&candidato)
+            .map_err(|e| e.mensaje)?;
+
+        match estados.get(evento_servidor_id) {
+            Some(Ok(())) => {}
+            Some(Err(motivo)) => return Err(motivo.clone()),
+            None => return Err("No se pudo aplicar la resolucion.".into()),
+        }
 
         tx.execute(
             "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
@@ -753,7 +893,9 @@ impl RepositorioSqlite {
 
             aplicados += 1;
         }
-
+        if aplicados > 0 {
+            completar_valoraciones(&tx)?;
+        }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(aplicados)
     }
@@ -1072,7 +1214,9 @@ impl RepositorioSqlite {
             params![nuevo_cursor.to_string()],
         )
         .map_err(|e| e.to_string())?;
-
+        if aplicados > 0 {
+            completar_valoraciones(&tx)?;
+        }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(aplicados)
     }
@@ -1098,6 +1242,16 @@ impl cuentas_claras_aplicacion::respaldo::RepositorioFusion for RepositorioSqlit
 impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizacionPersonal
     for RepositorioSqlite
 {
+    fn recibir_lotes_sync(
+        &mut self, entrantes: &[EventoLibro], destino: &str,
+        lotes: &[String], ids: &[String],
+    ) -> Result<ResultadoFusion, String> {
+        RepositorioSqlite::recibir_lotes_sync(self, entrantes, destino, lotes, ids)
+    }
+
+    fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
+        RepositorioSqlite::listar_conflictos_sync(self)
+    }
     fn dispositivo_id(&self) -> Result<String, String> {
         RepositorioSqlite::dispositivo_id(self)
     }
@@ -1113,62 +1267,164 @@ impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizaci
     fn lotes_leidos_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
         RepositorioSqlite::lotes_leidos_destino(self, destino_clave)
     }
-    fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
-        RepositorioSqlite::marcar_lote_leido(self, destino_clave, lote_clave)
-    }
     fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
         RepositorioSqlite::eventos_enviados_destino(self, destino_clave)
     }
-    fn marcar_eventos_enviados(
-        &self,
-        destino_clave: &str,
-        evento_ids: &[String],
+    fn confirmar_publicacion_sync(
+        &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
     ) -> Result<(), String> {
-        RepositorioSqlite::marcar_eventos_enviados(self, destino_clave, evento_ids)
+        RepositorioSqlite::confirmar_publicacion_sync(self, destino, lotes, ids, ultima)
     }
 }
 
 impl RepositorioEventos for RepositorioSqlite {
+    fn obtener_eventos_categorias(&self) -> Result<Vec<EventoLibro>, String> {
+        let conn = self.abrir()?;
+
+        leer_eventos_sql(
+            &conn,
+            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+            FROM eventos_libro
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6)
+            ORDER BY rowid ASC",
+            rusqlite::params_from_iter(
+                crate::domain::TIPOS_EVENTOS_CATEGORIAS
+            ),
+        )
+    }
+    fn obtener_eventos_historial_presupuestos(&self) -> Result<Vec<EventoLibro>, String> {
+        let conn = self.abrir()?;
+
+        let tipos = crate::domain::TIPOS_EVENTOS_CATEGORIAS.into_iter()
+            .chain(crate::domain::TIPOS_EVENTOS_PRESUPUESTOS);
+
+        leer_eventos_sql(
+            &conn,
+            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+            FROM eventos_libro
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            rusqlite::params_from_iter(tipos),
+        )
+    }
+    fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
+        let conn = self.abrir()?;
+
+        let eventos = leer_eventos_sql(
+            &conn,
+            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+            FROM eventos_libro
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            rusqlite::params_from_iter(
+                crate::domain::TIPOS_EVENTOS_E9
+            ),
+        )?;
+
+        let ordenados =
+            crate::domain::ordenar_eventos_determinista(&eventos);
+
+        Ok(ordenados.into_iter().cloned().collect())
+    }
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
+        crate::domain::validar_datos_evento_e9(evento)
+            .map_err(|e| e.mensaje)?;
         let mut conn = self.abrir()?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
-        let eventos = leer_eventos(&tx)?;
-        if eventos.iter().any(|e| e.id == evento.id) {
-            return Err("El identificador ya pertenece a otro evento.".into());
-        }
-        let momento = crate::domain::momento_causal(evento.momento_registro, &eventos)?;
-        tx.execute("INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![evento.id, evento.tipo, momento.to_rfc3339(), evento.dispositivo_origen, evento.datos_json]).map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())
-    }
 
-    fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
-        let conn = self.abrir()?;
-        // INV-04 e INV-13: La tabla de eventos solo admite inserciones idempotentes
-        let insertados = conn.execute(
-            "INSERT OR IGNORE INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+        let mut eventos = leer_eventos(&tx)?;
+
+        for e in &eventos {
+            if e.id == evento.id {
+                return Err("El identificador ya pertenece a otro evento.".into());
+            }
+        }
+
+        let momento = crate::domain::momento_causal(evento.momento_registro, &eventos)?;
+        let mut nuevo = evento.clone();
+        nuevo.momento_registro = momento;
+        eventos.push(nuevo);
+
+        // Revisamos el libro antes de guardar
+        if let Err(e) = crate::domain::validar_proyeccion_eventos(&eventos) {
+            return Err(e.mensaje);
+        }
+
+        tx.execute(
+            "INSERT INTO eventos_libro
+            (id, tipo, momento_registro, dispositivo_origen, datos_json)
+            VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 evento.id,
                 evento.tipo,
-                evento.momento_registro.to_rfc3339(),
+                momento.to_rfc3339(),
                 evento.dispositivo_origen,
                 evento.datos_json
             ],
         )
         .map_err(|e| e.to_string())?;
-        if insertados == 0 {
-            let existente = self
-                .obtener_eventos()?
-                .into_iter()
-                .find(|e| e.id == evento.id);
-            if existente.as_ref() != Some(evento) {
-                return Err("El identificador ya pertenece a otro evento.".into());
-            }
+        if cambia_valoraciones(&evento.tipo) {
+            completar_valoraciones(&tx)?;
         }
-        Ok(())
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String> {
+        crate::domain::validar_datos_evento_e9(evento)
+            .map_err(|e| e.mensaje)?;
+
+        let mut conn = self.abrir()?;
+        let tx = conn
+            .transaction_with_behavior(
+                rusqlite::TransactionBehavior::Immediate
+            )
+            .map_err(|e| e.to_string())?;
+
+        let encontrados = leer_eventos_sql(
+            &tx,
+            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+            FROM eventos_libro WHERE id = ?1",
+            params![evento.id],
+        )?;
+
+        // Si ya tenemos este evento no lo guardamos de nuevo
+        if let Some(anterior) = encontrados.first() {
+            if !crate::domain::eventos_equivalentes(anterior, evento) {
+                return Err(
+                    "El ID ya pertenece a otro evento.".into()
+                );
+            }
+
+            return tx.commit().map_err(|e| e.to_string());
+        }
+        if cambia_valoraciones(&evento.tipo) {
+            completar_valoraciones(&tx)?;
+        }
+        if crate::domain::TIPOS_EVENTOS_E9.contains(&evento.tipo.as_str()) {
+            let mut eventos = leer_eventos(&tx)?;
+            eventos.push(evento.clone());
+
+            crate::domain::validar_proyeccion_eventos(&eventos)
+                .map_err(|e| e.mensaje)?;
+        }
+
+        tx.execute(
+            "INSERT INTO eventos_libro
+            (id, tipo, momento_registro, dispositivo_origen, datos_json)
+            VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                evento.id,
+                evento.tipo,
+                evento.momento_registro.to_rfc3339(),
+                evento.dispositivo_origen,
+                evento.datos_json,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        if cambia_valoraciones(&evento.tipo) {
+            completar_valoraciones(&tx)?;
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
 
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String> {
@@ -1176,30 +1432,82 @@ impl RepositorioEventos for RepositorioSqlite {
         leer_eventos(&conn)
     }
 }
+fn cambia_valoraciones(tipo: &str) -> bool {
+    matches!(
+        tipo,
+        "MovimientoRegistrado"
+            | "GastoDeGrupoAplicado"
+            | "TasaRegistrada"
+            | "TasaEliminada"
+    )
+}
 
+// Guardamos las valoraciones en la misma transaccion
+fn completar_valoraciones(conn: &Connection) -> Result<(), String> {
+    let eventos = leer_eventos(conn)?;
+
+    let nuevas = crate::domain::fijaciones_faltantes(&eventos)
+        .map_err(|e| e.mensaje)?;
+
+    for ev in nuevas {
+        conn.execute(
+            "INSERT INTO eventos_libro
+            (id, tipo, momento_registro, dispositivo_origen, datos_json)
+            VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                ev.id,
+                ev.tipo,
+                ev.momento_registro.to_rfc3339(),
+                ev.dispositivo_origen,
+                ev.datos_json
+            ],
+        ).map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
+}
 fn leer_eventos(conn: &Connection) -> Result<Vec<EventoLibro>, String> {
-    let mut stmt = conn
-        .prepare("SELECT id, tipo, momento_registro, dispositivo_origen, datos_json FROM eventos_libro ORDER BY rowid ASC")
+    leer_eventos_sql(
+        conn,
+        "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+        FROM eventos_libro ORDER BY rowid ASC",
+        [],
+    )
+}
+
+fn leer_eventos_sql(
+    conn: &Connection,
+    sql: &str,
+    valores: impl rusqlite::Params,
+) -> Result<Vec<EventoLibro>, String> {
+    let mut stmt = conn.prepare(sql)
         .map_err(|e| e.to_string())?;
 
-    let filas = stmt
-        .query_map([], |row| {
-            let id: String = row.get(0)?;
-            let tipo: String = row.get(1)?;
-            let momento_str: String = row.get(2)?;
-            let dispositivo_origen: String = row.get(3)?;
-            let datos_json: String = row.get(4)?;
-            Ok((id, tipo, momento_str, dispositivo_origen, datos_json))
-        })
-        .map_err(|e| e.to_string())?;
+    let filas = stmt.query_map(valores, |row| {
+        let id: String = row.get(0)?;
+        let tipo: String = row.get(1)?;
+        let momento_str: String = row.get(2)?;
+        let dispositivo_origen: String = row.get(3)?;
+        let datos_json: String = row.get(4)?;
+
+        Ok((id, tipo, momento_str, dispositivo_origen, datos_json))
+    })
+    .map_err(|e| e.to_string())?;
 
     let mut eventos = Vec::new();
+
     for fila in filas {
         let (id, tipo, momento_str, dispositivo_origen, datos_json) =
             fila.map_err(|e| e.to_string())?;
-        let momento_registro = DateTime::parse_from_rfc3339(&momento_str)
-            .map(|dt| dt.with_timezone(&Utc))
-            .map_err(|_| "El libro contiene una fecha de registro inválida.".to_string())?;
+
+        let momento_registro =
+            DateTime::parse_from_rfc3339(&momento_str)
+                .map(|dt| dt.with_timezone(&Utc))
+                .map_err(|_| {
+                    "El libro contiene una fecha de registro inválida."
+                        .to_string()
+                })?;
+
         eventos.push(EventoLibro {
             id,
             tipo,
@@ -1208,6 +1516,7 @@ fn leer_eventos(conn: &Connection) -> Result<Vec<EventoLibro>, String> {
             datos_json,
         });
     }
+
     Ok(eventos)
 }
 
@@ -1292,6 +1601,57 @@ mod pruebas {
 
         // Borramos la BD de prueba
         drop(conn);
+        drop(repo);
+        std::fs::remove_file(ruta).unwrap();
+    }
+
+    #[test]
+    fn persistencia_eventos_entrega9() {
+        let ruta = std::env::temp_dir()
+            .join(format!("prueba_e9_{}.db", uuid::Uuid::new_v4()));
+
+        let mut repo = RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+
+        let categoria = EventoLibro {
+            id: "evento-1".into(),
+            tipo: "CategoriaJerarquicaCreada".into(),
+            momento_registro: Utc::now(),
+            dispositivo_origen: "prueba".into(),
+            datos_json: serde_json::json!({
+                "categoria_id": "cat-1",
+                "nombre": "Compras",
+                "tipo": "gasto",
+                "padre_id": null
+            }).to_string(),
+        };
+
+        repo.guardar_evento_local(&categoria).unwrap();
+        repo.guardar_evento(&categoria).unwrap();
+
+        // Probamos un id de categoria repetido 
+        let mut repetido = categoria.clone();
+        repetido.id = "evento-2".into();
+
+        assert!(repo.guardar_evento_local(&repetido).is_err());
+
+        // Intentamos cambiar el evento
+        let mut cambiado = categoria.clone();
+        cambiado.datos_json = "{}".into();
+
+        assert!(repo.guardar_evento(&cambiado).is_err());
+
+        assert_eq!(
+            repo.obtener_eventos().unwrap(),
+            vec![categoria.clone()]
+        );
+
+        drop(repo);
+
+        // Vemos si se conservaron los datos
+        let repo = RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+
+        assert_eq!(repo.obtener_eventos().unwrap(), vec![categoria]);
+
         drop(repo);
         std::fs::remove_file(ruta).unwrap();
     }
@@ -1591,7 +1951,9 @@ pub mod entrega7_local {
                     aplicados += 1;
                 }
             }
-
+            if aplicados > 0 {
+                super::completar_valoraciones(&tx)?;
+            }
             tx.commit().map_err(|e| e.to_string())?;
             Ok(aplicados)
         }
@@ -1733,7 +2095,9 @@ pub mod entrega7_local {
                 params![nuevo_cursor, Utc::now().to_rfc3339()],
             )
             .map_err(|e| e.to_string())?;
-
+            if aplicados > 0 {
+                super::completar_valoraciones(&tx)?;
+            }
             tx.commit().map_err(|e| e.to_string())?;
 
             Ok(ResultadoAplicacionLote {

@@ -24,6 +24,10 @@ mod pruebas_respaldo_y_sincronizacion;
 mod pruebas_categorias_jerarquicas;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_bd9.rs"]
+
+mod pruebas_bd9;
+#[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
@@ -410,6 +414,93 @@ fn obtener_detalle_cuenta(
 }
 
 #[tauri::command]
+fn consultar_movimientos(
+    state: State<'_, AppState>,
+    filtro: Option<domain::FiltroMovimientos>,
+) -> Result<domain::ResultadoMovimientos, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    let filtro = filtro.unwrap_or_default();
+
+    cuentas_claras_aplicacion::consultas_movimientos::consultar_movimientos_locales(
+        &*repo, &filtro,
+    )
+}
+
+#[tauri::command]
+fn listar_presupuestos(
+    state: State<'_, AppState>,
+    mes: Option<String>,
+) -> Result<Vec<domain::PresupuestoMensual>, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    cuentas_claras_aplicacion::consultas_presupuestos::listar_presupuestos_mes(
+        &*repo, mes.as_deref(), &RelojSistema,
+    )
+}
+
+#[tauri::command]
+fn consultar_historial_presupuestos(
+    state: State<'_, AppState>,
+    categoria_id: Option<String>,
+    desde: Option<String>,
+    hasta: Option<String>,
+) -> Result<Vec<domain::CambioPresupuesto>, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    cuentas_claras_aplicacion::consultas_presupuestos::consultar_historial_presupuestos(
+        &*repo, categoria_id.as_deref(), desde.as_deref(), hasta.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn consultar_datos_gastos(
+    state: State<'_, AppState>,
+    filtro: Option<domain::FiltroGastos>,
+) -> Result<domain::DatosConsultaGastos, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    let filtro = filtro.unwrap_or_default();
+
+    cuentas_claras_aplicacion::consultas_gastos::consultar_datos_gastos_locales(
+        &*repo, &filtro,
+    )
+}
+
+#[tauri::command]
+fn consultar_valoracion_gasto(
+    state: State<'_, AppState>,
+    movimiento_id: String,
+    moneda_base: Option<String>,
+) -> Result<Option<domain::TasaAplicadaGasto>, ErrorDominio> {
+    let repo = state.repo.lock().map_err(|_| {
+        ErrorDominio::nuevo(
+            "almacenamiento", "No se pudo acceder al libro local."
+        )
+    })?;
+
+    cuentas_claras_aplicacion::valoraciones_gastos::consultar_valoracion_gasto(
+        &*repo, &movimiento_id, moneda_base.as_deref(),
+    )
+}
+
+#[tauri::command]
 fn listar_categorias(state: State<'_, AppState>) -> Result<Vec<Categoria>, ErrorDominio> {
     let repo = state
         .repo
@@ -441,12 +532,23 @@ fn crear_categoria(
 #[tauri::command]
 fn listar_categorias_jerarquicas(
     state: State<'_, AppState>,
+    estado: Option<String>,
+    tipo: Option<String>,
+    categoria_id: Option<String>,
 ) -> Result<Vec<domain::CategoriaJerarquica>, ErrorDominio> {
     let repo = state
         .repo
         .lock()
-        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    cuentas_claras_aplicacion::categorias::listar_categorias_jerarquicas(&*repo)
+        .map_err(|_| ErrorDominio::nuevo(
+            "general", "Error de acceso al almacenamiento."
+        ))?;
+
+    cuentas_claras_aplicacion::consultas_categorias::consultar_categorias_locales(
+        &*repo,
+        estado.as_deref(),
+        tipo.as_deref(),
+        categoria_id.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -728,6 +830,19 @@ fn resolver_conflicto_gasto_grupo(
 }
 
 #[tauri::command]
+fn consultar_conflictos_sync(
+    state: State<'_, AppState>,
+    solo_pendientes: Option<bool>,
+) -> Result<Vec<domain::EventoRechazado>, ErrorDominio> {
+    let repo = state.repo.lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+
+    sincronizacion_personal::consultar_conflictos_sync(
+        &*repo, solo_pendientes.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
 fn obtener_config_sync_personal(
     state: State<'_, AppState>,
 ) -> Result<sincronizacion_personal::EstadoConfigSyncPersonal, ErrorDominio> {
@@ -871,6 +986,11 @@ pub fn run() {
             listar_cuentas,
             crear_cuenta,
             obtener_detalle_cuenta,
+            consultar_movimientos,
+            listar_presupuestos,
+            consultar_historial_presupuestos,
+            consultar_datos_gastos,
+            consultar_valoracion_gasto,
             listar_categorias,
             crear_categoria,
             listar_categorias_jerarquicas,
@@ -894,6 +1014,7 @@ pub fn run() {
             verificar_archivo_cifrado,
             importar_copia_seguridad,
             resolver_conflicto_gasto_grupo,
+            consultar_conflictos_sync,
             obtener_config_sync_personal,
             guardar_config_sync_personal,
             limpiar_config_sync_personal,
