@@ -1,7 +1,4 @@
-node - << 'EOF'
-const fs = require("fs");
-
-const sugerenciasRs = `//! Contrato del historial y motor local de sugerencias de categoría (Entrega 9).
+//! Contrato del historial y motor local de sugerencias de categoría (Entrega 9).
 use crate::{CategoriaJerarquica, EventoLibro, TipoMovimiento, normalizar_nombre_categoria};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -136,8 +133,10 @@ pub fn entrada_historial_desde_evento(ev: &EventoLibro) -> Option<EntradaHistori
         return None;
     }
     let v: serde_json::Value = serde_json::from_str(&ev.datos_json).ok()?;
-    // Movimientos actuales usan "tipo"; los históricos, "tipo_movimiento".
-    let tipo = v.get("tipo").or_else(|| v.get("tipo_movimiento"))?.as_str()?;
+    let tipo = v
+        .get("tipo")
+        .or_else(|| v.get("tipo_movimiento"))?
+        .as_str()?;
     if !tipo.trim().eq_ignore_ascii_case("gasto") {
         return None;
     }
@@ -254,7 +253,6 @@ struct CategoriaActivaInfo<'a> {
     id: &'a str,
     nombre: &'a str,
     ruta: String,
-    padre_id: Option<&'a str>,
 }
 
 struct CatalogoActivo<'a> {
@@ -314,7 +312,6 @@ impl<'a> CatalogoActivo<'a> {
                     id: cat.id.as_str(),
                     nombre: cat.nombre.as_str(),
                     ruta,
-                    padre_id: cat.padre_id.as_deref(),
                 },
             );
         }
@@ -363,7 +360,6 @@ impl<'a> CatalogoActivo<'a> {
         motivo: String,
     ) -> Option<SugerenciaCategoria> {
         let info = self.por_id.get(id)?;
-        let _ = info.padre_id;
         Some(SugerenciaCategoria {
             categoria_id: info.id.to_string(),
             nombre: info.nombre.to_string(),
@@ -374,15 +370,7 @@ impl<'a> CatalogoActivo<'a> {
     }
 }
 
-/// Sugiere una categoría de gasto de forma determinista siguiendo la Sección 2.4:
-/// 1. Normalizar el texto.
-/// 2. Coincidencia exacta en el historial (categoría más usada; empate por uso más reciente).
-/// 3. Palabras significativas en común en el historial (más coincidencias; empate por uso más reciente).
-/// 4. Diccionario de fábrica (si el historial no decide).
-/// 5. Sin sugerencia (nunca adivina «Otros gastos»).
-///
-/// El parámetro `historial` debe venir ordenado de forma ascendente (como entrega
-/// `historial_desde_eventos` o `HistorialSugerencias::historial_para_sugerencias`).
+/// Sugiere una categoría de gasto de forma determinista siguiendo la Sección 2.4.
 pub fn sugerir_categoria(
     texto: &str,
     historial: &[EntradaHistorial],
@@ -433,7 +421,7 @@ pub fn sugerir_categoria(
 
     if let Some((&cat_id, &(_, _, texto_ejemplo))) = exactas
         .iter()
-        .max_by_key(|(_, &(conteo, ultima_pos, _))| (conteo, ultima_pos))
+        .max_by_key(|&(_, &(conteo, ultima_pos, _))| (conteo, ultima_pos))
     {
         return catalogo.construir_sugerencia(
             cat_id,
@@ -444,7 +432,7 @@ pub fn sugerir_categoria(
 
     if let Some((&cat_id, &(_, _, texto_ejemplo))) = por_palabras
         .iter()
-        .max_by_key(|(_, &(puntos, ultima_pos, _))| (puntos, ultima_pos))
+        .max_by_key(|&(_, &(puntos, ultima_pos, _))| (puntos, ultima_pos))
     {
         return catalogo.construir_sugerencia(
             cat_id,
@@ -545,7 +533,10 @@ mod pruebas_sugerencias {
             normalizar_texto_compra("  Mercado del Sábado! "),
             "mercado del sabado"
         );
-        assert_eq!(normalizar_texto_compra("¿Café---con   leche?"), "cafe con leche");
+        assert_eq!(
+            normalizar_texto_compra("¿Café---con   leche?"),
+            "cafe con leche"
+        );
         assert_eq!(normalizar_texto_compra("   !!!  "), "");
     }
 
@@ -598,11 +589,9 @@ mod pruebas_sugerencias {
     #[test]
     fn correccion_del_usuario_gana_sobre_diccionario_y_empate_favorece_reciente() {
         let catalogo = catalogo_ejemplo();
-        // Antes de confirmar, farmacia viene del diccionario (Salud).
         let inicial = sugerir_categoria("farmacia", &[], &catalogo).unwrap();
         assert_eq!(inicial.ruta, "Salud");
 
-        // El usuario corrige y confirma farmacia bajo Alimentación › Mercado.
         let historial = vec![entrada(
             "e1",
             "2026-11-01T10:00:00Z",
@@ -614,10 +603,21 @@ mod pruebas_sugerencias {
         assert_eq!(corregida.ruta, "Alimentación › Mercado");
         assert_eq!(corregida.origen, OrigenSugerencia::HistorialPalabras);
 
-        // Empate 1 a 1: gana la usada más recientemente.
         let empate = vec![
-            entrada("e1", "2026-11-01T10:00:00Z", "Café", "Restaurantes", Some("c-rest")),
-            entrada("e2", "2026-11-02T10:00:00Z", "Café", "Mercado", Some("c-merc")),
+            entrada(
+                "e1",
+                "2026-11-01T10:00:00Z",
+                "Café",
+                "Restaurantes",
+                Some("c-rest"),
+            ),
+            entrada(
+                "e2",
+                "2026-11-02T10:00:00Z",
+                "Café",
+                "Mercado",
+                Some("c-merc"),
+            ),
         ];
         let ganadora = sugerir_categoria("cafe", &empate, &catalogo).unwrap();
         assert_eq!(ganadora.categoria_id, "c-merc");
@@ -626,7 +626,7 @@ mod pruebas_sugerencias {
     #[test]
     fn nunca_sugiere_categorias_archivadas_ni_subcategorias_de_padre_archivado() {
         let mut catalogo = catalogo_ejemplo();
-        catalogo[3].archivada = true; // Delivery archivada
+        catalogo[3].archivada = true;
         let historial = vec![entrada(
             "e1",
             "2026-11-01T10:00:00Z",
@@ -634,11 +634,9 @@ mod pruebas_sugerencias {
             "Delivery",
             Some("c-deliv"),
         )];
-        // Delivery está archivada: cae al diccionario -> Restaurantes (no Delivery).
         let sug = sugerir_categoria("Sushi express", &historial, &catalogo).unwrap();
         assert_eq!(sug.categoria_id, "c-rest");
 
-        // Si Salud está archivada, farmacia tampoco se sugiere.
         catalogo[6].archivada = true;
         assert!(sugerir_categoria("farmacia", &[], &catalogo).is_none());
     }
@@ -661,7 +659,12 @@ mod pruebas_sugerencias {
             ),
             ev("e3", t, "pc", gasto(None, "Alimentación")),
             ev("e4", t, "pc", gasto(Some("   "), "Alimentación")),
-            ev("e5", t, "pc", gasto(Some("[gasto-grupo] Viaje Hotel"), "Otros gastos")),
+            ev(
+                "e5",
+                t,
+                "pc",
+                gasto(Some("[gasto-grupo] Viaje Hotel"), "Otros gastos"),
+            ),
             ev("e6", t, "pc", gasto(Some("Pan"), "")),
             otro_tipo,
         ];
@@ -671,24 +674,3 @@ mod pruebas_sugerencias {
         assert_eq!(h[0].texto, "Pan");
     }
 }
-`;
-
-fs.writeFileSync("app/crates/dominio/src/sugerencias.rs", sugerenciasRs, "utf8");
-
-let libRs = fs.readFileSync("app/crates/dominio/src/lib.rs", "utf8");
-if (!libRs.includes("mod sugerencias;")) {
-  libRs = libRs.replace(
-    "mod proyeccion;\npub use proyeccion::*;",
-    "mod proyeccion;\npub use proyeccion::*;\n\nmod sugerencias;\npub use sugerencias::*;"
-  );
-  // Fallback por si el archivo tiene CRLF
-  if (!libRs.includes("mod sugerencias;")) {
-    libRs = libRs.replace(
-      "mod proyeccion;\r\npub use proyeccion::*;",
-      "mod proyeccion;\r\npub use proyeccion::*;\r\n\r\nmod sugerencias;\r\npub use sugerencias::*;"
-    );
-  }
-  fs.writeFileSync("app/crates/dominio/src/lib.rs", libRs, "utf8");
-}
-console.log("Listo: sugerencias.rs creado y exportado en dominio/src/lib.rs");
-EOF
