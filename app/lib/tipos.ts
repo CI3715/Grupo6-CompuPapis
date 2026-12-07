@@ -90,7 +90,14 @@ export interface DetalleCuenta {
 }
 
 export type Pantalla =
-  "cuentas" | "categorias" | "patrimonio" | "tasas" | "social" | "respaldo";
+  | "cuentas"
+  | "categorias"
+  | "presupuestos"
+  | "informe"
+  | "patrimonio"
+  | "tasas"
+  | "social"
+  | "respaldo";
 
 export interface Tasa {
   id: string;
@@ -236,4 +243,140 @@ export interface ConfigCategoriaGrupo {
   /** Valor elegido por el usuario, o null si usa el valor por defecto. */
   categoriaElegida: string | null;
   esPorDefecto: boolean;
+}
+
+// --- Entrega 9: Presupuestos mensuales, informe de gastos y avisos ---
+
+export interface MontoMoneda {
+  cantidad: string;
+  moneda: string;
+}
+
+export interface PresupuestoMensual {
+  categoriaId: string;
+  categoriaNombre: string;
+  monto: MontoMoneda;
+  umbralAviso: number;
+  vigenteDesde: string;
+}
+
+export interface TasaFaltanteGasto {
+  origen: string;
+  destino: string;
+  fecha: string;
+  mensaje: string;
+}
+
+export interface TasaAplicadaGasto {
+  origen: string;
+  destino: string;
+  valor: string;
+  fecha: string;
+  inversa: boolean;
+}
+
+export interface GastoValorado {
+  movimientoId: string;
+  fecha: string;
+  categoriaId: string;
+  montoOriginal: MontoMoneda;
+  montoEnBase: string;
+  tasaAplicada: TasaAplicadaGasto | null;
+  esGastoDeGrupo: boolean;
+}
+
+export interface ResumenGastoMensual {
+  categoriaId: string;
+  categoriaNombre: string;
+  mes: string;
+  monedaBase: string;
+  totalEnBase: MontoMoneda | null;
+  subtotalesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  detalle: GastoValorado[];
+}
+
+export type EstadoPresupuesto = "en_orden" | "cerca_del_limite" | "excedido";
+
+export type ResultadoAvancePresupuesto =
+  | {
+      tipo: "calculado";
+      gastadoEnBase: MontoMoneda;
+      porcentajeMostrado: number;
+      estado: EstadoPresupuesto;
+      montoExcedido: MontoMoneda | null;
+    }
+  | {
+      tipo: "pendiente_por_tasas_faltantes";
+      tasasFaltantes: TasaFaltanteGasto[];
+      subtotalesPorMoneda: SubtotalMoneda[];
+    };
+
+export interface AvancePresupuestoMensual {
+  presupuesto: PresupuestoMensual;
+  gasto: ResumenGastoMensual;
+  resultado: ResultadoAvancePresupuesto;
+}
+
+export interface PresupuestoEnInforme {
+  limite: MontoMoneda;
+  umbralAviso: number;
+  resultado: ResultadoAvancePresupuesto;
+}
+
+export interface FilaSubcategoriaInforme {
+  categoriaId: string;
+  categoriaNombre: string;
+  archivada: boolean;
+  totalEnBase: MontoMoneda | null;
+  subtotalesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  presupuesto: PresupuestoEnInforme | null;
+}
+
+export interface FilaCategoriaInforme {
+  categoriaId: string;
+  categoriaNombre: string;
+  archivada: boolean;
+  totalEnBase: MontoMoneda | null;
+  subtotalesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  presupuesto: PresupuestoEnInforme | null;
+  subcategorias: FilaSubcategoriaInforme[];
+}
+
+export interface InformeGastosPorCategoria {
+  desde: string;
+  hasta: string;
+  cuentaId: string | null;
+  cuentaNombre: string | null;
+  monedaBase: string;
+  presupuestosAplicables: boolean;
+  totalGeneralEnBase: MontoMoneda | null;
+  subtotalesGeneralesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  categorias: FilaCategoriaInforme[];
+}
+
+export type TipoAvisoPresupuesto = "cerca_del_limite" | "excedido";
+
+export interface AvisoPresupuesto {
+  categoriaId: string;
+  categoriaNombre: string;
+  mes: string;
+  tipo: TipoAvisoPresupuesto;
+  gastadoEnBase: MontoMoneda;
+  limite: MontoMoneda;
+  porcentajeMostrado: number;
+  umbralAviso: number;
+  montoExcedido: MontoMoneda | null;
+  mensaje: string;
+}
+
+export interface ResultadoRegistroMovimiento extends DetalleCuenta {
+  avisosPresupuesto?: AvisoPresupuesto[];
 }
