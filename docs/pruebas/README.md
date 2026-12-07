@@ -618,6 +618,8 @@ cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so
 
 Para esta entrega tenemos 13 pruebas en el archivo [`pruebas_bd9.rs`](../../app/src-tauri/src/pruebas/cuentas_y_movimientos/pruebas_bd9.rs).
 
+Los resultados que obtuvimos al correr las pruebas y las cosas que aun falta revisar están en el [documento de verificación de la bd de la Entrega 9](../entrega-9-verificacion-bd.md).
+
 La idea de estas pruebas es revisar que podamos usar las categorías y los presupuestos nuevos sin perder los movimientos que ya teníamos guardados de antes.
 
 También queremos comprobar que, si cambiamos el nombre de una categoría, la archivamos o registramos otra tasa de cambio, los movimientos anteriores y los saldos de las cuentas sigan siendo iguales.
