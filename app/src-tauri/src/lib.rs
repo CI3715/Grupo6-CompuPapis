@@ -528,6 +528,18 @@ fn eliminar_categoria_jerarquica(
 }
 
 #[tauri::command]
+fn sugerir_categoria(
+    state: State<'_, AppState>,
+    texto: String,
+) -> Result<Option<cuentas_claras_aplicacion::sugerencias::SugerenciaRespuesta>, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::sugerencias::sugerir_categoria_para_gasto(&*repo, &texto)
+}
+
+#[tauri::command]
 fn registrar_movimiento(
     state: State<'_, AppState>,
     cuenta_id: String,
@@ -878,6 +890,7 @@ pub fn run() {
             renombrar_categoria_jerarquica,
             archivar_categoria_jerarquica,
             eliminar_categoria_jerarquica,
+            sugerir_categoria,
             registrar_movimiento,
             corregir_movimiento,
             sincronizacion::sincronizar,
@@ -885,6 +898,8 @@ pub fn run() {
             sincronizacion::vincular_datos_anteriores,
             sincronizacion::obtener_cuenta_grupo,
             sincronizacion::elegir_cuenta_grupo,
+            sincronizacion::obtener_categoria_grupo,
+            sincronizacion::elegir_categoria_grupo,
             sincronizacion::listar_pendientes_aplicar,
             sincronizacion::listar_cola_gastos,
             sincronizacion::descartar_rechazo,
