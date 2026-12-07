@@ -61,6 +61,14 @@ Luego vemos cuáles de esos eventos tenemos guardados. Si no tenemos un evento l
 Antes de guardar los eventos nuevos revisamos que se pueda reconstruir el libro. Los guardamos en una sola transacción para que, si algo falla, no se guarde solo una parte de los eventos.
 
 Al final mostramos cuántos eventos agregamos, cuántos ya teníamos y cuáles rechazamos junto con el motivo. Si el rechazado es un gasto de grupo para el que ya existe una resolución del usuario, el informe lo marca como resuelto: sigue apareciendo como rechazado porque no reemplazamos eventos.
+
+Con los eventos nuevos también revisamos los datos de las categorías, los presupuestos y las valoraciones y si los datos son inválidos o no podemos reconstruir el libro con ellos, entonces no guardamos el lote.
+
+Antes y después de agregar los eventos recibidos vemos si hay valoraciones que aun no hemos guardado. Si hallamos alguna que podamos completar, la guardamos en la misma transacción.
+
+Si nos llega una valoración con el mismo id que otra que ya tenemos, pero con una tasa distinta, entonces conservamos la que tenemos guardada y mostramos el conflicto en el informe de la fusión. Aun faltaria completar el manejo de estos conflictos en la sincronización.
+
+Los eventos de categorías, presupuestos y valoraciones también estan en los archivos cifrados y en los lotes de sincronización. Aun usamos el mismo formato de la Entrega 8 y no mandamos estos datos personales al servidor de Cuentas Claras.
 ---
 
 ## 3. Catálogo de Tipos de Evento
@@ -103,12 +111,16 @@ Registra un ingreso o un gasto sobre una cuenta existente.
   "monto": { "cantidad": "20.00", "moneda": "USD" },
   "fecha": "2026-11-24",
   "categoria": "Alimentación",
+  "categoria_id": "uuid-alimentacion",
   "nota": "Almuerzo"
 }
 ```
 - Efecto sobre la cuenta `cuenta_id`:
   - Si `tipo == "ingreso"`: `saldo += monto.cantidad`.
   - Si `tipo == "gasto"`: `saldo -= monto.cantidad`.
+- `categoria_id`: id de la categoría o subcategoría del movimiento, este campo es opcional porque los movimientos antiguos no lo tenian y queremos que se puedan seguir leyendo.
+- `categoria`: es el nombre que tenía la categoría cuando se registró el movimiento. Si tenemos el id, lo usamos para buscar y mostrar su nombre actual.
+- Si corregimos un movimiento, el ajuste sigue perteneciendo a la misma categoría que el movimiento original.
 
 ### 3.4. `MovimientoCorregido`
 Corrige el monto de un movimiento previo mediante un ajuste inmutable (nunca borra ni edita el original).
@@ -147,6 +159,11 @@ Registra la parte personal de un gasto compartido descargado de un grupo. Su `mo
 
 - Efecto sobre `cuenta_id`: `saldo -= monto.cantidad`.
 - Solo se aplica una vez por `evento_servidor_id`: si el libro contiene varias variantes que solo difieren en `cuenta_id`, suma la primera en el orden determinista y las demás se conservan sin sumar.
+- Al reconstruir un gasto de grupo también podemos leer el campo opcional `categoria_id`, que dice a cuál categoría personal pertenece.
+- Si no tenemos ese campo, usamos la categoría "Otros gastos" para las consultas de gastos y presupuestos, dejando el concepto original del gasto.
+- La idea es que si el usuario cambia la categoría de un grupo, ese cambio nada mas afecta a los gastos que se descarguen después.
+
+Por ahora, la selección de categorías de grupo guarda el nombre de la categoría en vez de su id en la rama donde se está desarrollando. Faltaria integrar esa parte con los ids de las categorías del libro.
 
 ### 3.6. `MonedaCreada`
 Agrega una moneda propia al catálogo base (`USD`, `VES`, `EUR`, `USDT`).
@@ -204,9 +221,246 @@ Registra la decisión del usuario sobre a qué cuenta se aplica un gasto de grup
 ```
 
 - El `id` del evento es un UUID aleatorio, `dispositivo_origen` es el dispositivo que decide y `momento_registro` es posterior a todo lo que ese libro ya contenía.
-- Efecto: después de recorrer todos los eventos, el gasto con ese `evento_servidor_id` se mueve a `cuenta_id` (se resta de la cuenta donde estaba y se suma en la nueva). Si hay varias resoluciones del mismo gasto, vale la última en el orden determinista.
+- Efecto: Despues de recorrer los eventos, sumamos el monto del gasto a la cuenta donde estaba y se lo restamos a la cuenta indicada en `cuenta_id`. Si hay mas de una resolucion para el mismo gasto, nos quedamos con la última según el orden de los eventos.
 - Se ignora, sin invalidar el libro, si el gasto no existe, si la cuenta no existe, si la moneda de la cuenta es distinta o si el gasto ya está en esa cuenta.
 
+### 3.11. `CategoriaJerarquicaCreada`
+
+Este evento lo guardamos cuando creamos una categoría o una subcategoría.
+
+```json
+{
+  "categoria_id": "uuid-mercado",
+  "nombre": "Mercado",
+  "tipo": "gasto",
+  "padre_id": "uuid-alimentacion"
+}
+```
+
+- `categoria_id`: id de la categoría que estamos creando.
+- `nombre`: nombre que le damos a la categoría.
+- `tipo`: puede ser `"gasto"` o `"ingreso"`.
+- `padre_id`: id de la categoría a la que pertenece. Si estamos creando una categoría principal, guardamos `null`.
+
+Solo tenemos 2 niveles de categorías y las subcategorías deben ser del mismo tipo que su padre.
+
+Al crear una categoría revisamos que no tenga el mismo nombre que otra del mismo padre, sin tomar en cuenta los acentos ni las mayúsculas. Si esto llega a pasar al sincronizar 2 dispositivos, entonces conservamos ambas categorías y las marcamos como duplicadas.
+
+### 3.12. `CategoriaRenombrada`
+
+Lo guardamos cuando queremos cambiar el nombre de una categoría o subcategoría.
+
+```json
+{
+  "categoria_id": "uuid-mercado",
+  "nombre": "Mercado semanal"
+}
+```
+
+- `categoria_id`: id de la categoría que queremos cambiar.
+- `nombre`: nuevo nombre de la categoría.
+
+Como el id sigue siendo el mismo, podemos mostrar el nuevo nombre en los movimientos anteriores sin tener que modificarlos.
+
+### 3.13. `CategoriaArchivada`
+
+Lo guardamos cuando queremos dejar de usar una categoría.
+
+```json
+{
+  "categoria_id": "uuid-alimentacion"
+}
+```
+
+El campo `categoria_id` nos dice cuál es la categoría que estamos archivando.
+
+Si archivamos una categoría principal, también quedan archivadas sus subcategorías, incluso las que lleguen después de otro dispositivo.
+
+La idea es que estas categorías no salgan al registrar movimientos nuevos, pero que aun podamos consultar los movimientos y presupuestos que ya tenían.
+
+### 3.14. `CategoriaEliminada`
+
+Este evento nos permite eliminar una categoría que nunca hemos usado.
+
+```json
+{
+  "categoria_id": "uuid-categoria-sin-uso"
+}
+```
+
+El campo `categoria_id` indica cuál es la categoría que queremos eliminar.
+
+Antes de eliminarla revisamos que ni ella ni sus subcategorías tengan movimientos o presupuestos anteriores. Si los tienen, no dejamos eliminarla y se puede archivar en su lugar.
+
+No borramos los eventos anteriores de la bd, sino que agregamos este evento para saber que la categoría fue eliminada.
+
+### 3.15. `PresupuestoDefinido`
+
+Lo guardamos cuando establecemos un límite de gasto para una categoría o subcategoría.
+
+```json
+{
+  "categoria_id": "uuid-alimentacion",
+  "monto": {
+    "cantidad": "200.00",
+    "moneda": "USD"
+  },
+  "umbral_aviso": 80,
+  "mes_vigencia": "2026-11"
+}
+```
+
+- `categoria_id`: id de la categoría de gasto a la que le ponemos el presupuesto.
+- `monto.cantidad`: cantidad de dinero que ponemos de límite. Se guarda como una cadena decimal y debe ser mayor que 0.
+- `monto.moneda`: moneda base del libro en el momento en que se registra el presupuesto.
+- `umbral_aviso`: porcentaje a partir del cual queremos recibir un aviso. Debe estar entre 1 y 99 y su valor por defecto es 80.
+- `mes_vigencia`: mes a partir del cual se aplica el límite, con formato `YYYY-MM`.
+
+Guardamos el porcentaje aunque se use el valor por defecto. También revisamos que el monto tenga la cantidad de decimales permitida por la moneda.
+
+No hace falta crear un evento cada mes, pues el mismo límite se sigue usando hasta que lo cambiemos o lo quitemos.
+
+### 3.16. `PresupuestoCambiado`
+
+Lo guardamos cuando queremos cambiar el monto del presupuesto o el porcentaje del aviso en si.
+
+```json
+{
+  "categoria_id": "uuid-alimentacion",
+  "monto": {
+    "cantidad": "250.00",
+    "moneda": "USD"
+  },
+  "umbral_aviso": 90,
+  "mes_vigencia": "2026-12"
+}
+```
+
+Guardamos los mismos campos que en `PresupuestoDefinido`, incluso si solo estamos cambiando uno de ellos.
+
+El cambio se aplica desde el mes que indicamos y los meses anteriores se quedan con el límite que tenían.
+
+Si hay varios cambios para un mismo mes, usamos el último según el orden de los eventos que ya explicamos en la sección 1.
+
+### 3.17. `PresupuestoQuitado`
+
+Lo guardamos cuando ya no queremos tener un límite de gasto para una categoría.
+
+```json
+{
+  "categoria_id": "uuid-alimentacion",
+  "mes_vigencia": "2027-01"
+}
+```
+
+- `categoria_id`: id de la categoría cuyo presupuesto queremos quitar.
+- `mes_vigencia`: mes desde el cual dejamos de tener ese presupuesto.
+
+Aquí no guardamos un monto ni un porcentaje porque estamos quitando el límite.
+
+Por ejemplo, con los eventos de presupuesto anteriores tendríamos esto:
+
+| Mes | Límite | Umbral de aviso |
+|---|---|---|
+| Octubre de 2026 | Sin presupuesto | - |
+| Noviembre de 2026 | 200.00 USD | 80% |
+| Diciembre de 2026 | 250.00 USD | 90% |
+| Enero de 2027 | Sin presupuesto | - |
+
+Si después queremos volver a poner un presupuesto, podemos hacerlo sin perder el historial de los meses anteriores.
+
+### 3.18. `ValoracionGastoFijada`
+
+Este evento nos sirve para guardar cuál fue la tasa que usamos al valorar un gasto en otra moneda.
+
+```json
+{
+  "movimiento_id": "uuid-pizza",
+  "moneda_base": "VES",
+  "tasa_id": "uuid-tasa-noviembre"
+}
+```
+
+- `movimiento_id`: id del gasto original.
+- `moneda_base`: moneda en la que estamos valorando el gasto.
+- `tasa_id`: id de la tasa que usamos.
+
+No hace falta guardar otra vez el valor, la fecha ni la fuente de la tasa, porque esos datos ya están en el evento `TasaRegistrada`.
+
+La idea es que, si luego registramos otra tasa o eliminamos la que estábamos usando, podamos seguir valorando ese gasto con la tasa original.
+
+Por ejemplo, si gastamos 30 USD en una pizza y usamos una tasa de 887 VES por dólar, el gasto se valoraria en unos 26610 VES y si luego registramos una tasa de 900 VES, su valoración seguiria siendo la misma.
+
+Si el gasto está en la misma moneda en la que queremos valorarlo, no hace falta crear este evento. Si falta una tasa, no hacemos la conversión hasta tener una que podamos usar.
+
+#### Id de la valoración
+
+Para que no se creen varias valoraciones del mismo gasto en una misma moneda, generamos el id a partir de una clave que tiene este formato:
+
+```text
+<longitud en bytes del movimiento_id>:<movimiento_id>:<moneda_base>
+```
+
+Usamos esta clave junto con el prefijo `cuentas-claras:valoracion-gasto` para generar el UUID de la valoración, siguiendo el proceso que sale en la sección 3.19.
+
+También tomamos el `momento_registro` y el `dispositivo_origen` del evento de la tasa usada. Asi, 2 dispositivos que usen la misma tasa para el mismo gasto y moneda pueden generar el mismo evento.
+
+Al reconstruir el libro revisamos que el gasto y la tasa existan, que las monedas coincidan en sentido directo o inverso y que la fecha de la tasa no sea despues de la fecha del gasto.
+
+Hacemos la revisión después de recorrer los eventos, porque la valoración puede tener una fecha de registro anterior a la del gasto.
+
+### 3.19. Compatibilidad con los libros anteriores
+
+Seguimos usando la versión 1 del formato de exportación. Lo que cambia son los tipos de eventos que podemos guardar y leer.
+
+#### Categorías anteriores
+
+En las otras entregas teníamos categorías de fábrica, categorías personalizadas y movimientos que guardaban el nombre de la categoría en vez de su id.
+
+Para poder seguir usando esos movimientos, generamos un id para cada categoría antigua al reconstruir el libro. Tomamos su nombre original, quitamos los espacios de los extremos y lo pasamos a minúsculas.
+
+Dependiendo del tipo de categoría usamos uno de estos prefijos:
+
+- `cuentas-claras:categoria-historica:gasto`
+- `cuentas-claras:categoria-historica:ingreso`
+
+Para generar el UUID hacemos esto:
+
+1. Unimos el prefijo y el nombre anterior, separados por `:`.
+2. Calculamos el SHA-256 de esa cadena en UTF-8.
+3. Tomamos los primeros 16 bytes del resultado.
+4. Ajustamos el byte 6 con `(byte & 0x0f) | 0x50` y el byte 8 con `(byte & 0x3f) | 0x80`, contando desde 0.
+5. Convertimos esos bytes en un UUID.
+
+Eso lo hacemos con la función `id_derivado_evento_servidor`, que está en `app/crates/dominio/src/eventos.rs`.
+
+También usamos esa función para los ids de las valoraciones, pero con el prefijo y la clave de la sección 3.18.
+
+Asi podemos obtener los mismos ids de las categorías antiguas en varios dispositivos sin tener que cambiar los eventos originales.
+
+#### Movimientos anteriores
+
+Aun podemos leer los movimientos que no tienen el campo `categoria_id`, los que usaban `tipo_movimiento` en vez de `tipo` y los que guardaban el monto como una cadena decimal.
+
+En ese caso usamos la moneda de la cuenta y la fecha en la que se registro el evento, tomando en cuenta la hora local.
+
+También podemos leer los ajustes antiguos que guardaban `monto_ajuste` en vez de `diferencia`.
+
+No hace falta modificar estos eventos dentro de SQLite, pues los interpretamos al reconstruir el libro.
+
+#### Valoraciones anteriores
+
+Si abrimos un libro antiguo que tiene gastos y tasas pero no tiene eventos `ValoracionGastoFijada`, revisamos cuáles eran las tasas disponibles cuando se registró cada gasto.
+
+Si no teniamos una tasa para ese gasto, buscamos la primera que se registro despues y que nos sirva para esa fecha.
+
+Cuando hallamos una tasa válida podemos guardar la valoración que faltaba como un evento nuevo, sin tener que modificar el gasto ni la tasa original.
+
+#### Versiones de la aplicación
+
+Podemos importar los respaldos de las otras entregas si sus eventos y el formato son válidos.
+
+Aunque el encabezado siga teniendo la versión 1, una versión mas vieja de la aplicación tal vez no reconozca los eventos nuevos de la Entrega 9.
 ---
 
 ## 4. Formato Cifrado (`.ccbackup` y lotes `.ccsync`)
@@ -276,7 +530,12 @@ Los archivos creados antes del formato binario son un documento JSON. La aplicac
    - `MovimientoRegistrado` → `+monto` si ingreso, `-monto` si gasto
    - `MovimientoCorregido` → `+diferencia`
    - `GastoDeGrupoAplicado` → `-monto`, pero **solo el primero** de cada `evento_servidor_id` en el orden anterior; los siguientes con el mismo `evento_servidor_id` y otra `cuenta_id` no restan
-   - `GastoDeGrupoCuentaResuelta` → al terminar de recorrer todos los eventos, para cada `evento_servidor_id` toma la **última** resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
+   - `GastoDeGrupoCuentaResuelta` → al acabar de recorrer todos los eventos, para cada `evento_servidor_id` toma la última resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
+   - `CategoriaJerarquicaCreada`, `CategoriaRenombrada`, `CategoriaArchivada` y `CategoriaEliminada` → cambian las categorías del libro, pero no los saldos de las cuentas.
+   - `PresupuestoDefinido`, `PresupuestoCambiado` y `PresupuestoQuitado` → nos permiten saber qué límite de gasto teníamos en cada mes, pero tampoco afectan los saldos.
+   - `ValoracionGastoFijada` → guarda la referencia a la tasa que usamos para valorar un gasto en otra moneda, pero sin cambiar su monto original.
+
+Si cambiamos el nombre de una categoría o la archivamos, sus movimientos siguen contando para el saldo de la cuenta.
 
 El repositorio incluye una herramienta de referencia independiente en `tools/reconstruir_saldos.mjs`:
 
