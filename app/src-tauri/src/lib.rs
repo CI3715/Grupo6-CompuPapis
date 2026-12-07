@@ -24,6 +24,10 @@ mod pruebas_respaldo_y_sincronizacion;
 mod pruebas_categorias_jerarquicas;
 
 #[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/sugerencias_y_grupos.rs"]
+mod pruebas_sugerencias_y_grupos;
+
+#[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
 mod pruebas_movimientos;
 
