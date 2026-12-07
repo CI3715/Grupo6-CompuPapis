@@ -614,6 +614,8 @@ cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so
 ```
 ## Entrega 9: categorías, presupuestos y valoraciones
 
+Para los comandos de frontend, rendimiento y los resultados de integración, consulta [verificación de la entrega 9](../entrega-9-verificacion.md).
+
 ### Pruebas de la bd local
 
 Para esta entrega tenemos 13 pruebas en el archivo [`pruebas_bd9.rs`](../../app/src-tauri/src/pruebas/cuentas_y_movimientos/pruebas_bd9.rs).

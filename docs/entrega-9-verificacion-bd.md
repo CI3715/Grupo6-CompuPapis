@@ -92,15 +92,15 @@ Hacemos cambios desde los 2 libros y los sincronizamos para ver que ambos tengan
 
 Los resultados son de las pruebas de nuestro componente y no de toda la aplicación integrada.
 
-Faltaria unir las consultas de presupuestos, gastos y valoraciones con los cálculos de avance, informes y avisos.
+Las consultas de presupuestos, gastos y valoraciones ya están conectadas con los cálculos de avance, informes y avisos en la integración posterior.
 
-También falta unir los ids de las categorías con la selección de categorías personales de los grupos, porque esa parte guarda los nombres en vez de los ids en otra rama.
+La integración posterior conecta los identificadores de categorías con la selección personal de categorías de grupo.
 
 Si 2 dispositivos usan tasas distintas para valorar un mismo gasto antes de sincronizarse, cada uno guarda la valoración que tenía e informa del conflicto. Faltaria terminar el manejo de esos conflictos para que los 2 libros acaben teniendo la misma valoración.
 
 Las pruebas de sincronización de esta entrega usan una carpeta compartida local.
 
-Ya despues de integrar las otras partes de la entrega tenemos que volver a correr las pruebas y actualizar estos resultados.
+Estos resultados corresponden a la ejecución histórica de BD; la verificación posterior de la integración se registra en [Entrega 9: verificación](entrega-9-verificacion.md).
 
 ## Documentos relacionados
 
