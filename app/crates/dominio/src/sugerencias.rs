@@ -196,6 +196,22 @@ pub fn normalizar_texto_compra(texto: &str) -> String {
     salida
 }
 
+fn simplificar_latin1(c: char) -> Option<char> {
+    if c.is_ascii_alphanumeric() {
+        return Some(c.to_ascii_lowercase());
+    }
+    match c {
+        'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => Some('a'),
+        'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => Some('e'),
+        'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => Some('i'),
+        'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => Some('o'),
+        'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => Some('u'),
+        'ñ' | 'Ñ' => Some('n'),
+        'ç' | 'Ç' => Some('c'),
+        _ => None,
+    }
+}
+
 fn normalizar_en_buffer(texto: &str, salida: &mut String) {
     salida.clear();
     let mut espacio_pendiente = false;
@@ -206,6 +222,20 @@ fn normalizar_en_buffer(texto: &str, salida: &mut String) {
                     salida.push(' ');
                 }
                 salida.push(b.to_ascii_lowercase() as char);
+                espacio_pendiente = false;
+            } else {
+                espacio_pendiente = true;
+            }
+        }
+        return;
+    }
+    if texto.chars().all(|c| (c as u32) <= 0xFF) {
+        for c in texto.chars() {
+            if let Some(base) = simplificar_latin1(c) {
+                if espacio_pendiente && !salida.is_empty() {
+                    salida.push(' ');
+                }
+                salida.push(base);
                 espacio_pendiente = false;
             } else {
                 espacio_pendiente = true;
@@ -257,6 +287,7 @@ struct CategoriaActivaInfo<'a> {
 
 struct CatalogoActivo<'a> {
     por_id: HashMap<&'a str, CategoriaActivaInfo<'a>>,
+    por_nombre_raw: HashMap<&'a str, &'a str>,
     por_nombre_raiz: HashMap<String, &'a str>,
     por_nombre_sub: HashMap<String, Vec<&'a str>>,
     sub_por_padre_y_nombre: HashMap<(&'a str, String), &'a str>,
@@ -276,6 +307,7 @@ impl<'a> CatalogoActivo<'a> {
             .collect();
 
         let mut por_id = HashMap::new();
+        let mut por_nombre_raw = HashMap::new();
         let mut por_nombre_raiz = HashMap::new();
         let mut por_nombre_sub: HashMap<String, Vec<&str>> = HashMap::new();
         let mut sub_por_padre_y_nombre = HashMap::new();
@@ -286,6 +318,9 @@ impl<'a> CatalogoActivo<'a> {
             }
             let ruta = match cat.padre_id.as_deref() {
                 None => {
+                    por_nombre_raw
+                        .entry(cat.nombre.as_str())
+                        .or_insert(cat.id.as_str());
                     por_nombre_raiz
                         .entry(normalizar_nombre_categoria(&cat.nombre))
                         .or_insert(cat.id.as_str());
@@ -318,6 +353,7 @@ impl<'a> CatalogoActivo<'a> {
 
         Self {
             por_id,
+            por_nombre_raw,
             por_nombre_raiz,
             por_nombre_sub,
             sub_por_padre_y_nombre,
@@ -327,6 +363,9 @@ impl<'a> CatalogoActivo<'a> {
     fn resolver_entrada(&self, entrada: &EntradaHistorial) -> Option<&'a str> {
         if let Some(cid) = entrada.categoria_id.as_deref() {
             return self.por_id.get(cid).map(|info| info.id);
+        }
+        if let Some(&id) = self.por_nombre_raw.get(entrada.categoria.as_str()) {
+            return Some(id);
         }
         let norm = normalizar_nombre_categoria(&entrada.categoria);
         if let Some(&id) = self.por_nombre_raiz.get(&norm) {
