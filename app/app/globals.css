@@ -1682,6 +1682,19 @@ textarea {
   align-items: start;
 }
 
+.respaldo-page .social-grid > *,
+.respaldo-page .form-group,
+.respaldo-page .form-control {
+  min-width: 0;
+}
+
+.respaldo-page .success-alert,
+.respaldo-page .error-alert,
+.respaldo-page .field-hint,
+.respaldo-page code {
+  overflow-wrap: anywhere;
+}
+
 .social-wide {
   grid-column: 1 / -1;
 }
@@ -1899,16 +1912,20 @@ textarea {
 
 .budget-month-controls {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 10px;
 }
 
+.budget-month-controls > button {
+  margin-top: 5px;
+}
+
 .budget-month-picker {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
 .budget-month-caption {
