@@ -1,11 +1,11 @@
 //! Casos de uso locales para sugerencias automáticas y categoría personal de grupos (Entrega 9).
 use cuentas_claras_dominio::{
-    CategoriaJerarquica, EntradaHistorial, ErrorDominio, HistorialSugerencias, OrigenSugerencia,
-    RepositorioEventos, SugerenciaCategoria, TipoMovimiento, normalizar_nombre_categoria,
-    proyectar_categorias, sugerir_categoria,
+    CategoriaJerarquica, EntradaHistorial, ErrorDominio, IndiceHistorialSugerencias,
+    OrigenSugerencia, RepositorioEventos, SugerenciaCategoria, TipoMovimiento,
+    normalizar_nombre_categoria, proyectar_categorias, sugerir_categoria,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// Categoría aplicada por defecto a las partes de grupo cuando el usuario no eligió ninguna.
 pub const CATEGORIA_GRUPO_POR_DEFECTO: &str = "Otros gastos";
@@ -58,34 +58,36 @@ pub fn sugerir_categoria_con_catalogo(
     sugerir_categoria(texto, historial, categorias).map(SugerenciaRespuesta::from)
 }
 
+/// Proyección local descartable, reconstruible a partir de los eventos del libro.
+pub struct DatosSugerencias {
+    indice: IndiceHistorialSugerencias,
+}
+
+impl DatosSugerencias {
+    pub fn desde_eventos(
+        eventos: &[cuentas_claras_dominio::EventoLibro],
+    ) -> Result<Self, ErrorDominio> {
+        let categorias = proyectar_categorias(eventos)?;
+        let indice = IndiceHistorialSugerencias::desde_eventos(eventos, categorias);
+        Ok(Self { indice })
+    }
+}
+
+/// Puerto de lectura que entrega un catálogo y un historial de la misma versión del libro.
+pub trait RepositorioSugerencias {
+    fn datos_sugerencias(&self) -> Result<Arc<DatosSugerencias>, ErrorDominio>;
+}
+
 /// Caso de uso: sugiere una categoría de gasto para un registro manual, sin modificar el libro.
-pub fn sugerir_categoria_para_gasto<R>(
-    repo: &R,
+pub fn sugerir_categoria_para_gasto(
+    repo: &impl RepositorioSugerencias,
     texto: &str,
-) -> Result<Option<SugerenciaRespuesta>, ErrorDominio>
-where
-    R: RepositorioEventos + HistorialSugerencias,
-{
+) -> Result<Option<SugerenciaRespuesta>, ErrorDominio> {
     if texto.trim().is_empty() {
         return Ok(None);
     }
-    let eventos = repo.obtener_eventos_categorias().map_err(|_| {
-        ErrorDominio::nuevo("almacenamiento", "No se pudieron cargar las categorías.")
-    })?;
-    let categorias = proyectar_categorias(&eventos)?;
-    let historial = repo
-        .historial_para_sugerencias_con_eventos(&eventos)
-        .map_err(|_| {
-            ErrorDominio::nuevo(
-                "almacenamiento",
-                "No se pudo consultar el historial local de gastos.",
-            )
-        })?;
-    Ok(sugerir_categoria_con_catalogo(
-        texto,
-        &historial,
-        &categorias,
-    ))
+    let datos = repo.datos_sugerencias()?;
+    Ok(datos.indice.sugerir(texto).map(SugerenciaRespuesta::from))
 }
 
 fn etiqueta_categoria_activa(
@@ -321,7 +323,7 @@ mod tests {
     use super::*;
     use crate::categorias::{archivar_categoria_jerarquica, crear_categoria_jerarquica};
     use chrono::{DateTime, Utc};
-    use cuentas_claras_dominio::{EventoLibro, GeneradorId, Reloj, historial_desde_eventos};
+    use cuentas_claras_dominio::{EventoLibro, GeneradorId, Reloj};
     use std::cell::{Cell, RefCell};
 
     #[derive(Default)]
@@ -360,9 +362,9 @@ mod tests {
         }
     }
 
-    impl HistorialSugerencias for RepoMemoria {
-        fn historial_para_sugerencias(&self) -> Result<Vec<EntradaHistorial>, String> {
-            Ok(historial_desde_eventos(&self.eventos))
+    impl RepositorioSugerencias for RepoMemoria {
+        fn datos_sugerencias(&self) -> Result<Arc<DatosSugerencias>, ErrorDominio> {
+            DatosSugerencias::desde_eventos(&self.eventos).map(Arc::new)
         }
     }
 

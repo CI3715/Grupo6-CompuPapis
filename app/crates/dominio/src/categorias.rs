@@ -53,10 +53,18 @@ fn invalido() -> ErrorDominio {
 pub fn proyectar_categorias(
     eventos: &[EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
-    let mut categorias = crate::categorias_historicas::catalogo_historico(eventos)?;
+    let ordenados = ordenar_eventos_determinista(eventos);
+    let mut categorias = crate::categorias_historicas::catalogo_historico(&ordenados)?;
     let mut vistos = HashSet::new();
-    for ev in ordenar_eventos_determinista(eventos) {
-        if !vistos.insert(ev.id.clone()) {
+    for ev in ordenados {
+        if !matches!(
+            ev.tipo.as_str(),
+            "CategoriaJerarquicaCreada"
+                | "CategoriaRenombrada"
+                | "CategoriaArchivada"
+                | "CategoriaEliminada"
+        ) || !vistos.insert(ev.id.as_str())
+        {
             continue;
         }
         match ev.tipo.as_str() {

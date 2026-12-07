@@ -202,6 +202,48 @@ fn sugerencias_flujo_completo_sqlite_ejemplos_correcciones_empates_y_archivadas(
 }
 
 #[test]
+fn sugerencias_actualizadas_tras_importar_y_sincronizar() {
+    let (mut origen, ruta_origen) = bd_temporal("sug_origen");
+    let (mut destino, ruta_destino) = bd_temporal("sug_destino");
+    let cuenta =
+        ejecutar_crear_cuenta(&mut origen, "Efectivo", "efectivo", "USD", "500.00", "pc").unwrap();
+
+    assert!(
+        sugerir_categoria_para_gasto(&destino, "Repuesto especial")
+            .unwrap()
+            .is_none()
+    );
+
+    registrar_gasto(&mut origen, cuenta.id(), "Transporte", "Repuesto especial");
+    destino
+        .fusionar_eventos(&origen.obtener_eventos().unwrap())
+        .unwrap();
+    assert_eq!(
+        sugerir_categoria_para_gasto(&destino, "Repuesto especial")
+            .unwrap()
+            .unwrap()
+            .etiqueta,
+        "Transporte",
+    );
+
+    registrar_gasto(&mut origen, cuenta.id(), "Salud", "Repuesto especial");
+    destino
+        .fusionar_eventos_sync(&origen.obtener_eventos().unwrap())
+        .unwrap();
+    assert_eq!(
+        sugerir_categoria_para_gasto(&destino, "Repuesto especial")
+            .unwrap()
+            .unwrap()
+            .etiqueta,
+        "Salud",
+    );
+
+    drop(destino);
+    let _ = std::fs::remove_file(ruta_destino);
+    let _ = std::fs::remove_file(ruta_origen);
+}
+
+#[test]
 fn categoria_de_grupo_en_sqlite_aplica_solo_a_partes_futuras_y_aisla_usuarios() {
     let (mut repo, ruta) = bd_temporal("cat_grupo_e9");
     let cuenta =
@@ -394,15 +436,22 @@ fn rendimiento_completo_sqlite_con_50000_movimientos() {
     drop(conn);
 
     let mut maximo = std::time::Duration::ZERO;
-    for (texto, debe_sugerir) in [
-        ("gasolina 5", true),
-        ("gasolina", true),
-        ("regalo para ana", false),
+    for (texto, origen) in [
+        ("gasolina 5", Some("historial_exacto")),
+        ("gasolina", Some("historial_palabras")),
+        ("regalo para ana", None),
     ] {
         let inicio = Instant::now();
         let sugerencia = sugerir_categoria_para_gasto(&repo, texto).unwrap();
         let duracion = inicio.elapsed();
-        assert_eq!(sugerencia.is_some(), debe_sugerir, "Consulta: {texto}");
+        assert_eq!(
+            sugerencia.as_ref().map(|s| s.origen.as_str()),
+            origen,
+            "Consulta: {texto}"
+        );
+        if let Some(sugerencia) = sugerencia {
+            assert_eq!(sugerencia.etiqueta, "Transporte");
+        }
         println!("Caso de uso completo con SQLite y 50.000 movimientos ({texto}): {duracion:?}");
         maximo = maximo.max(duracion);
     }
