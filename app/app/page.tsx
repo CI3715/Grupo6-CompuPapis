@@ -46,6 +46,16 @@ import type {
 import { normalizarError, obtenerClaseBadgeMoneda } from "@/lib/utilidades";
 import { AuthScreens, UsuarioSesion } from "./authSection";
 
+type AvisoPresupuesto = {
+  categoriaId: string;
+  mes: string;
+  mensaje: string;
+};
+
+type ResultadoRegistroMovimiento = DetalleCuenta & {
+  avisosPresupuesto?: AvisoPresupuesto[];
+};
+
 function IconoTipoCuenta({ tipo }: { tipo: string }) {
   const normalizado = tipo.toLowerCase();
   if (normalizado.includes("banco")) {
@@ -206,6 +216,8 @@ export default function MisCuentasPage() {
   const [errorMovimiento, setErrorMovimiento] = useState<ErrorDominio | null>(
     null,
   );
+  const [avisosPresupuesto, setAvisosPresupuesto] =
+    useState<AvisoPresupuesto[]>([]);
   const [advertenciaSaldoNegativo, setAdvertenciaSaldoNegativo] =
     useState(false);
   const selectCategoriaRef = useRef<HTMLSelectElement | null>(null);
@@ -524,14 +536,18 @@ export default function MisCuentasPage() {
         setAdvertenciaSaldoNegativo(true);
         return;
       }
-      const nuevoDetalle = await invoke<DetalleCuenta>("registrar_movimiento", {
-        cuentaId: cuentaSeleccionadaId,
-        tipo: tipoMovimiento,
-        monto: montoMovimiento,
-        fecha: fechaMovimiento,
-        categoria: categoriaMovimiento,
-        nota: notaMovimiento || null,
-      });
+      const nuevoDetalle = await invoke<ResultadoRegistroMovimiento>(
+        "registrar_movimiento",
+        {
+          cuentaId: cuentaSeleccionadaId,
+          tipo: tipoMovimiento,
+          monto: montoMovimiento,
+          fecha: fechaMovimiento,
+          categoria: categoriaMovimiento,
+          nota: notaMovimiento || null,
+        },
+      );
+      setAvisosPresupuesto(nuevoDetalle.avisosPresupuesto ?? []);
       if (
         tipoMovimiento === "gasto" &&
         notaMovimiento.trim() &&
@@ -1494,6 +1510,29 @@ export default function MisCuentasPage() {
           >
             Cerrar
           </button>
+        </div>
+      )}
+      {avisosPresupuesto.length > 0 && (
+        <div
+          className="warning-alert"
+          role="status"
+          style={{ position: "sticky", top: 0, zIndex: 1 }}
+        >
+          <strong>Avisos de presupuesto</strong>
+          {avisosPresupuesto.map((aviso) => (
+            <p key={`${aviso.categoriaId}-${aviso.mes}`}>
+              {aviso.mensaje}
+            </p>
+          ))}
+          <div className="warning-alert-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setAvisosPresupuesto([])}
+            >
+              Cerrar
+            </button>
+          </div>
         </div>
       )}
       {contenidoPantalla}
