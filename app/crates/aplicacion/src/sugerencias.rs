@@ -69,16 +69,18 @@ where
     if texto.trim().is_empty() {
         return Ok(None);
     }
-    let eventos = repo.obtener_eventos().map_err(|_| {
+    let eventos = repo.obtener_eventos_categorias().map_err(|_| {
         ErrorDominio::nuevo("almacenamiento", "No se pudieron cargar las categorías.")
     })?;
     let categorias = proyectar_categorias(&eventos)?;
-    let historial = repo.historial_para_sugerencias().map_err(|_| {
-        ErrorDominio::nuevo(
-            "almacenamiento",
-            "No se pudo consultar el historial local de gastos.",
-        )
-    })?;
+    let historial = repo
+        .historial_para_sugerencias_con_eventos(&eventos)
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "almacenamiento",
+                "No se pudo consultar el historial local de gastos.",
+            )
+        })?;
     Ok(sugerir_categoria_con_catalogo(
         texto,
         &historial,

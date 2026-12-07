@@ -1462,6 +1462,13 @@ impl cuentas_claras_aplicacion::sugerencias::RepositorioCategoriaGrupo for Repos
 }
 
 impl crate::domain::HistorialSugerencias for RepositorioSqlite {
+    fn historial_para_sugerencias_con_eventos(
+        &self,
+        eventos: &[EventoLibro],
+    ) -> Result<Vec<crate::domain::EntradaHistorial>, String> {
+        Ok(crate::domain::historial_desde_eventos(eventos))
+    }
+
     fn historial_para_sugerencias(&self) -> Result<Vec<crate::domain::EntradaHistorial>, String> {
         let conn = self.abrir()?;
         let mut stmt = conn
@@ -2961,6 +2968,12 @@ mod pruebas_historial_sugerencias {
         assert_eq!(textos, ["Mercado", "Taxi", "Mercado del sábado"]);
         assert_eq!(h[1].categoria, "Transporte");
         assert_eq!(h, historial_desde_eventos(&repo.obtener_eventos().unwrap()));
+        let eventos_categorias = repo.obtener_eventos_categorias().unwrap();
+        assert_eq!(
+            h,
+            repo.historial_para_sugerencias_con_eventos(&eventos_categorias)
+                .unwrap()
+        );
         let _ = std::fs::remove_file(ruta);
     }
 

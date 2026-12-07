@@ -1,7 +1,6 @@
 use crate::domain::{
-    DatosGastoDeGrupoAplicado, EntradaHistorial, GeneradorId, HistorialSugerencias,
-    RegistrarMovimiento, Reloj, RepositorioEventos, ejecutar_crear_cuenta,
-    ejecutar_registrar_movimiento,
+    DatosGastoDeGrupoAplicado, EntradaHistorial, GeneradorId, RegistrarMovimiento, Reloj,
+    RepositorioEventos, ejecutar_crear_cuenta, ejecutar_registrar_movimiento,
 };
 use crate::sqlite_repo::{EventoCambioRecibido, RepositorioSqlite};
 use chrono::{DateTime, Utc};
@@ -352,7 +351,6 @@ fn rendimiento_motor_sugerencias_con_50000_movimientos_menor_a_200_ms() {
 #[ignore]
 fn rendimiento_completo_sqlite_con_50000_movimientos() {
     let (repo, ruta) = bd_temporal("perf_sqlite");
-    let categorias = listar_categorias_jerarquicas(&repo).unwrap();
     let base = DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
         .unwrap()
         .with_timezone(&Utc);
@@ -383,6 +381,7 @@ fn rendimiento_completo_sqlite_con_50000_movimientos() {
                 "movimiento_id": format!("m{i}"),
                 "cuenta_id": "c",
                 "tipo": "gasto",
+                "monto": {"cantidad": "1.00", "moneda": "USD"},
                 "fecha": "2026-01-01",
                 "categoria": CATS[i % 4],
                 "nota": format!("{} {}", TEXTOS[i % 8], i % 97)
@@ -394,21 +393,22 @@ fn rendimiento_completo_sqlite_con_50000_movimientos() {
     tx.commit().unwrap();
     drop(conn);
 
-    let inicio_consulta = Instant::now();
-    let historial = repo.historial_para_sugerencias().unwrap();
-    let duracion_consulta = inicio_consulta.elapsed();
-
-    let inicio_motor = Instant::now();
-    let sugerencia = sugerir_categoria_con_catalogo("gasolina", &historial, &categorias);
-    let duracion_motor = inicio_motor.elapsed();
-
-    assert_eq!(historial.len(), 50_000);
-    assert!(sugerencia.is_some());
-    println!("SQLite (50.000 movimientos): {duracion_consulta:?} | Motor: {duracion_motor:?}");
-    assert!(
-        duracion_motor.as_millis() < 200,
-        "El motor tardó {duracion_motor:?} (límite: 200 ms)"
-    );
-
+    let mut maximo = std::time::Duration::ZERO;
+    for (texto, debe_sugerir) in [
+        ("gasolina 5", true),
+        ("gasolina", true),
+        ("regalo para ana", false),
+    ] {
+        let inicio = Instant::now();
+        let sugerencia = sugerir_categoria_para_gasto(&repo, texto).unwrap();
+        let duracion = inicio.elapsed();
+        assert_eq!(sugerencia.is_some(), debe_sugerir, "Consulta: {texto}");
+        println!("Caso de uso completo con SQLite y 50.000 movimientos ({texto}): {duracion:?}");
+        maximo = maximo.max(duracion);
+    }
     let _ = std::fs::remove_file(ruta);
+    assert!(
+        maximo.as_millis() < 200,
+        "La sugerencia completa tardó hasta {maximo:?} (límite: 200 ms)"
+    );
 }

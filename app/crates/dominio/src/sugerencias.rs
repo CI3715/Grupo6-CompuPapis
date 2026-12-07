@@ -29,6 +29,14 @@ pub struct EntradaHistorial {
 /// - Orden ascendente (momento, dispositivo, evento): la última entrada es la más reciente.
 pub trait HistorialSugerencias {
     fn historial_para_sugerencias(&self) -> Result<Vec<EntradaHistorial>, String>;
+
+    /// Permite reutilizar una lectura del libro cuando el adaptador puede hacerlo.
+    fn historial_para_sugerencias_con_eventos(
+        &self,
+        _eventos: &[EventoLibro],
+    ) -> Result<Vec<EntradaHistorial>, String> {
+        self.historial_para_sugerencias()
+    }
 }
 
 /// Origen de una sugerencia automática de categoría.
