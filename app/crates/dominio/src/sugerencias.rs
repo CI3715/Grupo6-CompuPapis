@@ -127,43 +127,79 @@ const DICCIONARIO_FABRICA: [(&str, &str, Option<&str>); 58] = [
     ("netflix", "Entretenimiento", None),
 ];
 
+#[derive(Deserialize)]
+struct DatosHistorial<'a> {
+    #[serde(borrow)]
+    tipo: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    tipo_movimiento: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    nota: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    categoria: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    categoria_id: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    movimiento_id: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    fecha: Option<&'a serde_json::value::RawValue>,
+}
+
+fn texto_json(valor: Option<&serde_json::value::RawValue>) -> Option<std::borrow::Cow<'_, str>> {
+    let json = valor?.get();
+    if !json.contains('\\') {
+        return Some(std::borrow::Cow::Borrowed(
+            json.strip_prefix('"')?.strip_suffix('"')?,
+        ));
+    }
+    serde_json::from_str::<String>(json)
+        .ok()
+        .map(std::borrow::Cow::Owned)
+}
+
+struct CompraHistorial<'a> {
+    texto: std::borrow::Cow<'a, str>,
+    categoria: std::borrow::Cow<'a, str>,
+    categoria_id: Option<std::borrow::Cow<'a, str>>,
+}
+
+impl<'a> DatosHistorial<'a> {
+    fn compra(&self) -> Option<CompraHistorial<'a>> {
+        let tipo = texto_json(self.tipo.or(self.tipo_movimiento))?;
+        if !tipo.trim().eq_ignore_ascii_case("gasto") {
+            return None;
+        }
+        let texto = texto_json(self.nota)?;
+        if texto.trim().is_empty() || texto.trim().starts_with("[gasto-grupo]") {
+            return None;
+        }
+        let categoria = texto_json(self.categoria)?;
+        if categoria.trim().is_empty() || texto_json(self.movimiento_id).is_none() {
+            return None;
+        }
+        let categoria_id = texto_json(self.categoria_id).filter(|id| !id.trim().is_empty());
+        Some(CompraHistorial {
+            texto,
+            categoria,
+            categoria_id,
+        })
+    }
+}
+
 /// Convierte un evento del libro en una entrada del historial, si corresponde.
 pub fn entrada_historial_desde_evento(ev: &EventoLibro) -> Option<EntradaHistorial> {
     if ev.tipo != "MovimientoRegistrado" {
         return None;
     }
-    let v: serde_json::Value = serde_json::from_str(&ev.datos_json).ok()?;
-    let tipo = v
-        .get("tipo")
-        .or_else(|| v.get("tipo_movimiento"))?
-        .as_str()?;
-    if !tipo.trim().eq_ignore_ascii_case("gasto") {
-        return None;
-    }
-    let texto = v.get("nota")?.as_str()?.trim();
-    if texto.is_empty() || texto.starts_with("[gasto-grupo]") {
-        return None;
-    }
-    let categoria = v.get("categoria")?.as_str()?.trim();
-    if categoria.is_empty() {
-        return None;
-    }
-    let categoria_id = v
-        .get("categoria_id")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let datos: DatosHistorial<'_> = serde_json::from_str(&ev.datos_json).ok()?;
+    let compra = datos.compra()?;
     Some(EntradaHistorial {
         evento_id: ev.id.clone(),
-        movimiento_id: v.get("movimiento_id")?.as_str()?.to_string(),
-        texto: texto.to_string(),
-        categoria: categoria.to_string(),
-        categoria_id,
-        fecha: v
-            .get("fecha")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string),
+        movimiento_id: texto_json(datos.movimiento_id)?.into_owned(),
+        texto: compra.texto.trim().to_owned(),
+        categoria: compra.categoria.trim().to_owned(),
+        categoria_id: compra.categoria_id.map(|id| id.trim().to_owned()),
+        fecha: texto_json(datos.fecha).map(std::borrow::Cow::into_owned),
         momento_registro: ev.momento_registro,
         dispositivo_origen: ev.dispositivo_origen.clone(),
     })
@@ -360,14 +396,14 @@ impl<'a> CatalogoActivo<'a> {
         }
     }
 
-    fn resolver_entrada(&self, entrada: &EntradaHistorial) -> Option<&'a str> {
-        if let Some(cid) = entrada.categoria_id.as_deref() {
+    fn resolver_entrada(&self, nombre: &str, categoria_id: Option<&str>) -> Option<&'a str> {
+        if let Some(cid) = categoria_id {
             return self.por_id.get(cid).map(|info| info.id);
         }
-        if let Some(&id) = self.por_nombre_raw.get(entrada.categoria.as_str()) {
+        if let Some(&id) = self.por_nombre_raw.get(nombre) {
             return Some(id);
         }
-        let norm = normalizar_nombre_categoria(&entrada.categoria);
+        let norm = normalizar_nombre_categoria(nombre);
         if let Some(&id) = self.por_nombre_raiz.get(&norm) {
             return Some(id);
         }
@@ -409,90 +445,179 @@ impl<'a> CatalogoActivo<'a> {
     }
 }
 
-/// Sugiere una categoría de gasto de forma determinista siguiendo la Sección 2.4.
+#[derive(Default)]
+struct RegistroCoincidencia {
+    puntos: usize,
+    ultima_pos: usize,
+    nota_indice: usize,
+}
+
+impl RegistroCoincidencia {
+    fn actualizar_ejemplo(&mut self, otro: &Self) {
+        if otro.ultima_pos >= self.ultima_pos {
+            self.ultima_pos = otro.ultima_pos;
+            self.nota_indice = otro.nota_indice;
+        }
+    }
+}
+
+type Coincidencias = HashMap<String, RegistroCoincidencia>;
+type IndiceTerminos = HashMap<String, Coincidencias>;
+
+/// Índice reconstruible de coincidencias del historial para un catálogo concreto.
+pub struct IndiceHistorialSugerencias {
+    exactas: IndiceTerminos,
+    por_palabras: IndiceTerminos,
+    notas: Vec<String>,
+    categorias: Vec<CategoriaJerarquica>,
+}
+
+impl IndiceHistorialSugerencias {
+    pub fn nuevo(historial: &[EntradaHistorial], categorias: Vec<CategoriaJerarquica>) -> Self {
+        Self::desde_compras(
+            historial.iter().map(|entrada| CompraHistorial {
+                texto: std::borrow::Cow::Borrowed(&entrada.texto),
+                categoria: std::borrow::Cow::Borrowed(&entrada.categoria),
+                categoria_id: entrada
+                    .categoria_id
+                    .as_deref()
+                    .map(std::borrow::Cow::Borrowed),
+            }),
+            categorias,
+        )
+    }
+
+    pub fn desde_eventos(eventos: &[EventoLibro], categorias: Vec<CategoriaJerarquica>) -> Self {
+        let ordenados = crate::ordenar_eventos_determinista(eventos);
+        Self::desde_compras(
+            ordenados.into_iter().filter_map(|ev| {
+                if ev.tipo != "MovimientoRegistrado" {
+                    return None;
+                }
+                let datos: DatosHistorial<'_> = serde_json::from_str(&ev.datos_json).ok()?;
+                datos.compra()
+            }),
+            categorias,
+        )
+    }
+
+    fn desde_compras<'a>(
+        compras: impl Iterator<Item = CompraHistorial<'a>>,
+        categorias: Vec<CategoriaJerarquica>,
+    ) -> Self {
+        let mut indice = Self {
+            exactas: HashMap::new(),
+            por_palabras: HashMap::new(),
+            notas: Vec::new(),
+            categorias,
+        };
+        let catalogo = CatalogoActivo::desde_categorias(&indice.categorias);
+        let mut por_nota = HashMap::<_, RegistroCoincidencia>::new();
+        for (pos, compra) in compras.enumerate() {
+            let categoria_id = compra.categoria_id.as_deref().map(str::trim);
+            if let Some(categoria) =
+                catalogo.resolver_entrada(compra.categoria.trim(), categoria_id)
+            {
+                let registro = por_nota.entry((compra.texto, categoria)).or_default();
+                registro.puntos += 1;
+                registro.ultima_pos = pos;
+            }
+        }
+
+        let mut normalizado = String::new();
+        for ((nota, categoria), mut coincidencias) in por_nota {
+            normalizar_en_buffer(&nota, &mut normalizado);
+            if normalizado.is_empty() {
+                continue;
+            }
+            coincidencias.nota_indice = indice.notas.len();
+            indice.notas.push(nota.trim().to_owned());
+            Self::registrar(&mut indice.exactas, &normalizado, categoria, &coincidencias);
+            for palabra in palabras_significativas(&normalizado) {
+                Self::registrar(&mut indice.por_palabras, palabra, categoria, &coincidencias);
+            }
+        }
+        indice
+    }
+
+    fn registrar(
+        indice: &mut IndiceTerminos,
+        termino: &str,
+        categoria: &str,
+        coincidencias: &RegistroCoincidencia,
+    ) {
+        let categorias = indice.entry(termino.to_owned()).or_default();
+        let registro = categorias.entry(categoria.to_owned()).or_default();
+        registro.puntos += coincidencias.puntos;
+        registro.actualizar_ejemplo(coincidencias);
+    }
+
+    pub fn sugerir(&self, texto: &str) -> Option<SugerenciaCategoria> {
+        let consulta = normalizar_texto_compra(texto);
+        if consulta.is_empty() {
+            return None;
+        }
+        let catalogo = CatalogoActivo::desde_categorias(&self.categorias);
+        if let Some((cat_id, registro)) = self.exactas.get(&consulta).and_then(|coincidencias| {
+            coincidencias
+                .iter()
+                .max_by_key(|(_, r)| (r.puntos, r.ultima_pos))
+        }) {
+            let ejemplo = &self.notas[registro.nota_indice];
+            return catalogo.construir_sugerencia(
+                cat_id,
+                OrigenSugerencia::HistorialExacto,
+                format!("La usaste en '{ejemplo}'"),
+            );
+        }
+
+        let palabras = palabras_significativas(&consulta);
+        let mut acumulados = HashMap::<&str, RegistroCoincidencia>::new();
+        for palabra in &palabras {
+            if let Some(coincidencias) = self.por_palabras.get(*palabra) {
+                for (cat_id, registro) in coincidencias {
+                    let total = acumulados.entry(cat_id).or_default();
+                    total.puntos += registro.puntos;
+                    total.actualizar_ejemplo(registro);
+                }
+            }
+        }
+        if let Some((cat_id, registro)) = acumulados
+            .into_iter()
+            .max_by_key(|(_, r)| (r.puntos, r.ultima_pos))
+        {
+            let ejemplo = &self.notas[registro.nota_indice];
+            return catalogo.construir_sugerencia(
+                cat_id,
+                OrigenSugerencia::HistorialPalabras,
+                format!("Palabra en común con '{ejemplo}'"),
+            );
+        }
+
+        for palabra in palabras {
+            if let Some(&(_, padre, sub)) =
+                DICCIONARIO_FABRICA.iter().find(|&&(k, _, _)| k == palabra)
+                && let Some(cat_id) = catalogo.resolver_diccionario(padre, sub)
+            {
+                return catalogo.construir_sugerencia(
+                    cat_id,
+                    OrigenSugerencia::DiccionarioFabrica,
+                    "Diccionario de fábrica".to_string(),
+                );
+            }
+        }
+
+        None
+    }
+}
+
+/// Sugiere una categoría de gasto siguiendo la Sección 2.4.
 pub fn sugerir_categoria(
     texto: &str,
     historial: &[EntradaHistorial],
     categorias: &[CategoriaJerarquica],
 ) -> Option<SugerenciaCategoria> {
-    let consulta_norm = normalizar_texto_compra(texto);
-    if consulta_norm.is_empty() {
-        return None;
-    }
-
-    let catalogo = CatalogoActivo::desde_categorias(categorias);
-    if catalogo.por_id.is_empty() {
-        return None;
-    }
-
-    let palabras_consulta = palabras_significativas(&consulta_norm);
-    let mut exactas: HashMap<&str, (usize, usize, &str)> = HashMap::new();
-    let mut por_palabras: HashMap<&str, (usize, usize, &str)> = HashMap::new();
-    let mut buf = String::with_capacity(64);
-
-    for (pos, entrada) in historial.iter().enumerate() {
-        let Some(cat_id) = catalogo.resolver_entrada(entrada) else {
-            continue;
-        };
-        normalizar_en_buffer(&entrada.texto, &mut buf);
-        if buf == consulta_norm {
-            let registro = exactas.entry(cat_id).or_insert((0, pos, &entrada.texto));
-            registro.0 += 1;
-            registro.1 = pos;
-            registro.2 = &entrada.texto;
-        } else if exactas.is_empty() && !palabras_consulta.is_empty() {
-            let mut coincidencias = 0usize;
-            for &palabra in &palabras_consulta {
-                if buf.split(' ').any(|w| w == palabra) {
-                    coincidencias += 1;
-                }
-            }
-            if coincidencias > 0 {
-                let registro = por_palabras
-                    .entry(cat_id)
-                    .or_insert((0, pos, &entrada.texto));
-                registro.0 += coincidencias;
-                registro.1 = pos;
-                registro.2 = &entrada.texto;
-            }
-        }
-    }
-
-    if let Some((&cat_id, &(_, _, texto_ejemplo))) = exactas
-        .iter()
-        .max_by_key(|&(_, &(conteo, ultima_pos, _))| (conteo, ultima_pos))
-    {
-        return catalogo.construir_sugerencia(
-            cat_id,
-            OrigenSugerencia::HistorialExacto,
-            format!("La usaste en '{texto_ejemplo}'"),
-        );
-    }
-
-    if let Some((&cat_id, &(_, _, texto_ejemplo))) = por_palabras
-        .iter()
-        .max_by_key(|&(_, &(puntos, ultima_pos, _))| (puntos, ultima_pos))
-    {
-        return catalogo.construir_sugerencia(
-            cat_id,
-            OrigenSugerencia::HistorialPalabras,
-            format!("Palabra en común con '{texto_ejemplo}'"),
-        );
-    }
-
-    for &palabra in &palabras_consulta {
-        if let Some(&(_, padre, sub)) = DICCIONARIO_FABRICA.iter().find(|&&(k, _, _)| k == palabra)
-            && let Some(cat_id) = catalogo.resolver_diccionario(padre, sub)
-        {
-            return catalogo.construir_sugerencia(
-                cat_id,
-                OrigenSugerencia::DiccionarioFabrica,
-                "Diccionario de fábrica".to_string(),
-            );
-        }
-    }
-
-    None
+    IndiceHistorialSugerencias::nuevo(historial, categorias.to_vec()).sugerir(texto)
 }
 
 #[cfg(test)]

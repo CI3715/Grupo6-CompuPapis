@@ -215,24 +215,18 @@ enum MovimientoAlmacenado {
 pub(crate) fn categoria_movimiento_historico(
     datos: &str,
 ) -> Result<Option<Categoria>, ErrorDominio> {
-    let mov: MovimientoAlmacenado = serde_json::from_str(datos).map_err(|_| error_libro())?;
+    if let Ok(d) = serde_json::from_str::<DatosMovimientoRegistrado>(datos) {
+        return Ok(d.categoria_id.is_none().then_some(Categoria {
+            nombre: d.categoria,
+            tipo: d.tipo,
+        }));
+    }
 
-    let (nombre, tipo) = match mov {
-        MovimientoAlmacenado::Actual(d) => {
-            // Si ya tiene categoria_id no hacemos nada
-            if d.categoria_id.is_some() {
-                return Ok(None);
-            }
-
-            (d.categoria, d.tipo)
-        }
-        MovimientoAlmacenado::Historico(d) => {
-            let tipo = TipoMovimiento::desde_str(&d.tipo_movimiento)?;
-            (d.categoria, tipo)
-        }
-    };
-
-    Ok(Some(Categoria { nombre, tipo }))
+    let d = serde_json::from_str::<MovimientoHistorico>(datos).map_err(|_| error_libro())?;
+    Ok(Some(Categoria {
+        nombre: d.categoria,
+        tipo: TipoMovimiento::desde_str(&d.tipo_movimiento)?,
+    }))
 }
 pub fn id_categoria_movimiento(datos: &str) -> Result<String, ErrorDominio> {
     let mov: MovimientoAlmacenado = serde_json::from_str(datos).map_err(|_| error_libro())?;

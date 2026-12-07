@@ -1,7 +1,6 @@
 use crate::{
     Categoria, CategoriaJerarquica, DatosCategoriaCreada, ErrorDominio, EventoLibro,
     TipoMovimiento, categorias_de_fabrica, error_libro, id_derivado_evento_servidor,
-    ordenar_eventos_determinista,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -50,7 +49,7 @@ fn agregar(
 }
 
 pub(crate) fn catalogo_historico(
-    eventos: &[EventoLibro],
+    eventos_ordenados: &[&EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
     let mut cats = Vec::new();
     let mut ids = HashSet::new();
@@ -59,10 +58,12 @@ pub(crate) fn catalogo_historico(
         agregar(&mut cats, &mut ids, cat)?;
     }
 
+    let mut nombres_gasto = HashSet::new();
+    let mut nombres_ingreso = HashSet::new();
     let mut vistos: HashMap<&str, &EventoLibro> = HashMap::new();
 
     // Revisamos cada evento una sola vez
-    for ev in ordenar_eventos_determinista(eventos) {
+    for &ev in eventos_ordenados {
         if let Some(anterior) = vistos.insert(ev.id.as_str(), ev) {
             if !crate::eventos_equivalentes(anterior, ev) {
                 return Err(error_libro());
@@ -89,7 +90,14 @@ pub(crate) fn catalogo_historico(
         };
 
         if let Some(c) = cat {
-            agregar(&mut cats, &mut ids, c)?;
+            let nombres = match c.tipo {
+                TipoMovimiento::Gasto => &mut nombres_gasto,
+                TipoMovimiento::Ingreso => &mut nombres_ingreso,
+            };
+            if !nombres.contains(&c.nombre) {
+                nombres.insert(c.nombre.clone());
+                agregar(&mut cats, &mut ids, c)?;
+            }
         }
     }
 

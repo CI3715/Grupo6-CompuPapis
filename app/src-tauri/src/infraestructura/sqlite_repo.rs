@@ -10,6 +10,10 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+#[path = "sqlite_repo/sugerencias.rs"]
+mod sugerencias;
 
 const CATEGORIA_GRUPO_POR_DEFECTO: &str =
     cuentas_claras_aplicacion::sugerencias::CATEGORIA_GRUPO_POR_DEFECTO;
@@ -87,6 +91,7 @@ fn validar_parte(
 pub struct RepositorioSqlite {
     ruta_db: PathBuf,
     usuario: Option<String>,
+    cache_sugerencias: Arc<Mutex<Option<sugerencias::CacheSugerencias>>>,
 }
 
 impl RepositorioSqlite {
@@ -261,6 +266,7 @@ impl RepositorioSqlite {
         Ok(Self {
             ruta_db,
             usuario: None,
+            cache_sugerencias: Arc::default(),
         })
     }
 
@@ -589,6 +595,7 @@ impl RepositorioSqlite {
         let repo = Self {
             ruta_db: self.ruta_db.clone(),
             usuario: Some(usuario),
+            cache_sugerencias: Arc::clone(&self.cache_sugerencias),
         };
         for tabla in TABLAS_POR_USUARIO {
             let original: String = conn
@@ -1507,14 +1514,7 @@ impl RepositorioEventos for RepositorioSqlite {
     fn obtener_eventos_categorias(&self) -> Result<Vec<EventoLibro>, String> {
         let conn = self.abrir()?;
 
-        leer_eventos_sql(
-            &conn,
-            "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
-            FROM eventos_libro
-            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6)
-            ORDER BY rowid ASC",
-            rusqlite::params_from_iter(crate::domain::TIPOS_EVENTOS_CATEGORIAS),
-        )
+        leer_eventos_categorias(&conn)
     }
     fn obtener_eventos_historial_presupuestos(&self) -> Result<Vec<EventoLibro>, String> {
         let conn = self.abrir()?;
@@ -1684,6 +1684,19 @@ fn leer_eventos(conn: &Connection) -> Result<Vec<EventoLibro>, String> {
         "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
         FROM eventos_libro ORDER BY rowid ASC",
         [],
+    )
+}
+
+fn leer_eventos_categorias(conn: &Connection) -> Result<Vec<EventoLibro>, String> {
+    // Los movimientos suelen ser la mayoría del libro. Recorrer en orden de
+    // fila evita ordenar los resultados de varias búsquedas por tipo.
+    leer_eventos_sql(
+        conn,
+        "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
+            FROM eventos_libro NOT INDEXED
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6)
+            ORDER BY rowid ASC",
+        rusqlite::params_from_iter(crate::domain::TIPOS_EVENTOS_CATEGORIAS),
     )
 }
 
