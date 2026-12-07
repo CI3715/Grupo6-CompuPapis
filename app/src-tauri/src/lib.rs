@@ -41,6 +41,9 @@ mod pruebas_informe_y_avisos;
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/entrega9_cierre.rs"]
 mod pruebas_entrega9_cierre;
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/sugerencias_y_grupos.rs"]
+mod pruebas_sugerencias_y_grupos;
 
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
@@ -766,6 +769,18 @@ fn consultar_informe_gastos_por_categoria(
 }
 
 #[tauri::command]
+fn sugerir_categoria(
+    state: State<'_, AppState>,
+    texto: String,
+) -> Result<Option<cuentas_claras_aplicacion::sugerencias::SugerenciaRespuesta>, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::sugerencias::sugerir_categoria_para_gasto(&*repo, &texto)
+}
+
+#[tauri::command]
 fn registrar_movimiento(
     state: State<'_, AppState>,
     cuenta_id: String,
@@ -1141,6 +1156,7 @@ pub fn run() {
             consultar_gasto_mensual_categoria,
             consultar_avance_presupuestos,
             consultar_informe_gastos_por_categoria,
+            sugerir_categoria,
             registrar_movimiento,
             corregir_movimiento,
             sincronizacion::sincronizar,
@@ -1148,6 +1164,8 @@ pub fn run() {
             sincronizacion::vincular_datos_anteriores,
             sincronizacion::obtener_cuenta_grupo,
             sincronizacion::elegir_cuenta_grupo,
+            sincronizacion::obtener_categoria_grupo,
+            sincronizacion::elegir_categoria_grupo,
             sincronizacion::listar_pendientes_aplicar,
             sincronizacion::listar_cola_gastos,
             sincronizacion::descartar_rechazo,

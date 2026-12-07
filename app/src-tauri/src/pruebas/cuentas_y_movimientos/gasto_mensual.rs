@@ -81,8 +81,12 @@ fn registrar_gasto_sqlite(
     .unwrap();
 
     let eventos = repo.obtener_eventos().unwrap();
-    let ultimo = eventos.last().unwrap();
-    let datos: DatosMovimientoRegistrado = serde_json::from_str(&ultimo.datos_json).unwrap();
+    let movimiento = eventos
+        .iter()
+        .rev()
+        .find(|e| e.tipo == "MovimientoRegistrado")
+        .unwrap();
+    let datos: DatosMovimientoRegistrado = serde_json::from_str(&movimiento.datos_json).unwrap();
     datos.movimiento_id
 }
 
@@ -219,6 +223,7 @@ fn sqlite_flujo_completo_valoracion_correccion_gasto_grupo_y_avance() {
             monto: Monto::nuevo("2000.00".parse::<Decimal>().unwrap(), "VES").unwrap(),
             incluye_centimos_redondeo: false,
             categoria_id: Some(sub.id.clone()),
+            categoria: None,
         },
         &reloj,
     );
@@ -412,6 +417,7 @@ fn sqlite_exportacion_importacion_ndjson_y_diagnostico_con_gastos_de_grupo() {
             monto: Monto::nuevo("60.00".parse::<Decimal>().unwrap(), "USD").unwrap(),
             incluye_centimos_redondeo: false,
             categoria_id: Some(sub_hotel.id.clone()),
+            categoria: None,
         },
         &reloj,
     );
@@ -428,6 +434,7 @@ fn sqlite_exportacion_importacion_ndjson_y_diagnostico_con_gastos_de_grupo() {
             monto: Monto::nuevo("25.00".parse::<Decimal>().unwrap(), "USD").unwrap(),
             incluye_centimos_redondeo: false,
             categoria_id: None,
+            categoria: None,
         },
         &reloj,
     );

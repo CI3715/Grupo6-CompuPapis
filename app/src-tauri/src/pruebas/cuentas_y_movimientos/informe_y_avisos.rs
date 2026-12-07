@@ -472,6 +472,7 @@ fn sqlite_informe_jerarquico_filtros_archivadas_ajustes_grupo_y_tasa_faltante() 
             monto: Monto::nuevo("15.00".parse::<Decimal>().unwrap(), "USD").unwrap(),
             incluye_centimos_redondeo: false,
             categoria_id: Some(sub_rest.id.clone()),
+            categoria: None,
         },
         &reloj,
     );

@@ -847,3 +847,6 @@ mod pruebas_puertos {
         assert_eq!(repo.0[0].momento_registro, reloj.ahora());
     }
 }
+
+mod sugerencias;
+pub use sugerencias::*;
