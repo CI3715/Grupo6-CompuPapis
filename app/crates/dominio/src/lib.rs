@@ -19,6 +19,9 @@ pub use eventos::*;
 mod eventos_e9;
 pub use eventos_e9::{TIPOS_EVENTOS_E9, validar_datos_evento_e9};
 
+mod sugerencias;
+pub use sugerencias::*;
+
 mod gasto_mensual;
 pub use gasto_mensual::*;
 
@@ -847,6 +850,3 @@ mod pruebas_puertos {
         assert_eq!(repo.0[0].momento_registro, reloj.ahora());
     }
 }
-
-mod sugerencias;
-pub use sugerencias::*;

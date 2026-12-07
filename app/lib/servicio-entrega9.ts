@@ -14,13 +14,10 @@ import type {
 import {
   categoriaCompatibleConBackend,
   claveCategoriaGrupo,
-  guardarCategoriaGrupoLocal,
-  leerCategoriaGrupoLocal,
   leerHistorialAprendidoLocal,
   normalizarCategoriaGrupo,
   normalizarTextoCompra,
   registrarAprendizajeLocal,
-  sugerirCategoriaLocal,
   type StorageLike,
 } from "./sugerencias";
 
@@ -41,13 +38,10 @@ export async function consultarSugerenciaCategoria(
   categorias: Categoria[],
 ): Promise<SugerenciaCategoria | null> {
   if (!normalizarTextoCompra(texto)) return null;
-  try {
-    return await invoke<SugerenciaCategoria | null>("sugerir_categoria", {
-      texto,
-    });
-  } catch {
-    return sugerirCategoriaLocal(texto, historialLocal, categorias);
-  }
+  void historialLocal;
+  void categorias;
+  const respuesta = await invoke<(SugerenciaCategoria & { categoriaId: string }) | null>("sugerir_categoria", { texto });
+  return respuesta ? { ...respuesta, categoriaValor: respuesta.categoriaId } : null;
 }
 
 /**
@@ -59,17 +53,9 @@ export async function obtenerCategoriaGrupo(
   grupoId: string,
   getStorage?: () => StorageLike,
 ): Promise<string | null> {
-  try {
-    const desdeBackend = await invoke<string | null>(
-      "obtener_categoria_grupo",
-      {
-        grupoId,
-      },
-    );
-    return desdeBackend && desdeBackend.trim() ? desdeBackend.trim() : null;
-  } catch {
-    return leerCategoriaGrupoLocal(usuarioId, grupoId, getStorage);
-  }
+  void usuarioId;
+  void getStorage;
+  return invoke<string | null>("obtener_categoria_grupo", { grupoId });
 }
 
 /**
@@ -82,16 +68,10 @@ export async function guardarCategoriaGrupo(
   categoria: string | null,
   getStorage?: () => StorageLike,
 ): Promise<string | null> {
-  const valorFinal = normalizarCategoriaGrupo(categoria);
-
-  try {
-    await invoke("elegir_categoria_grupo", {
-      grupoId,
-      categoria: valorFinal,
-    });
-  } catch {
-    // Fallback local mientras el equipo integra el comando en Rust
-  }
-
-  return guardarCategoriaGrupoLocal(usuarioId, grupoId, valorFinal, getStorage);
+  void usuarioId;
+  void getStorage;
+  return invoke<string | null>("elegir_categoria_grupo", {
+    grupoId,
+    categoria: normalizarCategoriaGrupo(categoria),
+  });
 }

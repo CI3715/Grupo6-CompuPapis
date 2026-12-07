@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/app/AppShell";
+import PantallaCategorias from "@/app/categorias";
 import PantallaPatrimonio from "@/app/patrimonio";
 import PantallaRespaldo from "@/app/respaldo";
 import DiagnosticoLibro from "@/app/diagnostico-libro";
@@ -13,7 +14,6 @@ import PantallaTasas from "@/app/tasas";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
 import {
-  categoriaCompatibleConBackend,
   consultarSugerenciaCategoria,
   leerHistorialAprendidoLocal,
   registrarAprendizajeLocal,
@@ -21,12 +21,17 @@ import {
 import {
   aceptarSugerenciaActual,
   aplicarSugerenciaEnFormulario,
-  combinarCategoriasConPrueba,
-  listarCategoriasGastoActivas,
   seleccionarCategoriaManual,
 } from "@/lib/sugerencias";
+import {
+  buscarCategoriaActiva,
+  opcionesActivas,
+  primeraCategoriaId,
+  rutaCategoriaActiva,
+} from "@/lib/opcionesCategoria";
 import type {
   Categoria,
+  CategoriaNodo,
   DetalleCuenta,
   ErrorDominio,
   EstadoConfigSyncPersonal,
@@ -108,11 +113,16 @@ interface EvaluacionMovimiento {
   saldoResultante: string;
 }
 
+async function leerNodosCategorias(): Promise<CategoriaNodo[]> {
+  const nodos = await invoke<(CategoriaNodo & { duplicada: boolean })[]>("listar_categorias_jerarquicas");
+  return nodos.map((n) => ({ ...n, hermanaDuplicada: n.duplicada }));
+}
+
 async function leerDatos() {
   const [resumen, monedas, categorias] = await Promise.all([
     invoke<ResumenCuentas>("listar_cuentas"),
     invoke<Moneda[]>("listar_monedas"),
-    invoke<Categoria[]>("listar_categorias"),
+    leerNodosCategorias(),
   ]);
   return { resumen, monedas, categorias };
 }
@@ -160,7 +170,7 @@ export default function MisCuentasPage() {
     subtotales: [],
   });
   const [monedas, setMonedas] = useState<Moneda[]>([]);
-  const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [categorias, setCategorias] = useState<CategoriaNodo[]>([]);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
 
   const [nombre, setNombre] = useState("");
@@ -376,12 +386,15 @@ export default function MisCuentasPage() {
 
   // --- MANEJADORES DE MOVIMIENTOS Y CATEGORÍAS ---
   const abrirFormularioMovimiento = async (tipoMov: "gasto" | "ingreso") => {
+    let nodos: CategoriaNodo[];
     try {
       setFechaMovimiento(await invoke<string>("fecha_local_actual"));
+      nodos = await leerNodosCategorias();
     } catch (err: unknown) {
       setErrorMovimiento(normalizarError(err));
       return;
     }
+    setCategorias(nodos);
     setTipoMovimiento(tipoMov);
     setMontoMovimiento("");
 
@@ -389,7 +402,7 @@ export default function MisCuentasPage() {
     const inicialCat =
       tipoMov === "gasto"
         ? ""
-        : (categorias.find((c) => c.tipo === tipoMov)?.nombre ?? "");
+        : primeraCategoriaId(nodos, tipoMov);
     setCategoriaMovimiento(inicialCat);
     setSeleccionManualCategoria(false);
     setSugerenciaCategoria(null);
@@ -402,10 +415,7 @@ export default function MisCuentasPage() {
   };
 
   // Sugerencia automática local al escribir el nombre de la compra en un gasto manual (RF-INF-06)
-  const categoriasConSubcategorias = combinarCategoriasConPrueba(categorias);
-  const opcionesCategoriasGasto = listarCategoriasGastoActivas(
-    categoriasConSubcategorias,
-  );
+  const categoriasConSubcategorias = categorias;
 
   const actualizarSugerenciaParaNota = async (
     textoNota: string,
@@ -474,9 +484,11 @@ export default function MisCuentasPage() {
         nombre: nombreNuevaCategoria,
         tipo: tipoMovimiento,
       });
-      const resCategorias = await invoke<Categoria[]>("listar_categorias");
-      setCategorias(resCategorias);
-      setCategoriaMovimiento(nueva.nombre);
+      const nodos = await leerNodosCategorias();
+      setCategorias(nodos);
+      setCategoriaMovimiento(
+        buscarCategoriaActiva(nodos, tipoMovimiento, nueva.nombre) ?? "",
+      );
       setNombreNuevaCategoria("");
       setMostrarNuevaCategoria(false);
     } catch (err: unknown) {
@@ -506,16 +518,12 @@ export default function MisCuentasPage() {
         setAdvertenciaSaldoNegativo(true);
         return;
       }
-      const categoriaParaGuardar =
-        tipoMovimiento === "gasto"
-          ? categoriaCompatibleConBackend(categoriaMovimiento, categorias)
-          : categoriaMovimiento;
       const nuevoDetalle = await invoke<DetalleCuenta>("registrar_movimiento", {
         cuentaId: cuentaSeleccionadaId,
         tipo: tipoMovimiento,
         monto: montoMovimiento,
         fecha: fechaMovimiento,
-        categoria: categoriaParaGuardar,
+        categoria: categoriaMovimiento,
         nota: notaMovimiento || null,
       });
       if (
@@ -576,9 +584,8 @@ export default function MisCuentasPage() {
   const cuentaSeleccionada = resumen.cuentas.find(
     (c) => c.id === cuentaSeleccionadaId,
   );
-  const categoriasFiltradas = categorias.filter(
-    (c) => c.tipo === tipoMovimiento,
-  );
+  const gruposCategoria = opcionesActivas(categorias, tipoMovimiento);
+  const rutaCategoria = rutaCategoriaActiva(categorias, categoriaMovimiento);
 
   const irAPantalla = (destino: Pantalla) => {
     setPantalla(destino);
@@ -641,6 +648,8 @@ export default function MisCuentasPage() {
         onIr={() => irAPantalla("patrimonio")}
       />
     );
+  } else if (pantalla === "categorias") {
+    contenidoPantalla = <PantallaCategorias />;
   } else if (pantalla === "respaldo") {
     contenidoPantalla = (
       <PantallaRespaldo
@@ -835,8 +844,7 @@ export default function MisCuentasPage() {
                       const inicial =
                         nuevoTipo === "gasto"
                           ? ""
-                          : (categorias.find((c) => c.tipo === nuevoTipo)
-                              ?.nombre ?? "");
+                          : primeraCategoriaId(categorias, nuevoTipo);
                       setCategoriaMovimiento(inicial);
                       setSeleccionManualCategoria(false);
                       setSugerenciaCategoria(null);
@@ -968,21 +976,31 @@ export default function MisCuentasPage() {
                     className={`form-control ${errorMovimiento?.campo === "categoria" ? "input-error" : ""}`}
                   >
                     <option value="">Seleccione categoría...</option>
-                    {tipoMovimiento === "gasto"
-                      ? opcionesCategoriasGasto.map((cat) => (
-                          <option key={cat.valor} value={cat.valor}>
-                            {cat.etiqueta}
+                    {gruposCategoria.map(({ categoria, subcategorias }) =>
+                      subcategorias.length === 0 ? (
+                        <option key={categoria.id} value={categoria.id}>
+                          {categoria.nombre}
+                        </option>
+                      ) : (
+                        <optgroup key={categoria.id} label={categoria.nombre}>
+                          <option value={categoria.id}>
+                            {categoria.nombre} (general)
                           </option>
-                        ))
-                      : categoriasFiltradas.map((cat) => (
-                          <option
-                            key={`${cat.tipo}-${cat.nombre}`}
-                            value={cat.nombre}
-                          >
-                            {cat.nombre}
-                          </option>
-                        ))}
+                          {subcategorias.map((sub) => (
+                            <option key={sub.id} value={sub.id}>
+                              {sub.nombre}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ),
+                    )}
                   </select>
+
+                {rutaCategoria && (
+                  <span className="field-hint">
+                    Categoría elegida: {rutaCategoria}
+                  </span>
+                )}
 
                   {mostrarNuevaCategoria && (
                     <div className="inline-input-row">

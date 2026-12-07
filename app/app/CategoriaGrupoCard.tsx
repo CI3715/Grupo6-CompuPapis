@@ -3,7 +3,6 @@
 import type { Categoria } from "@/lib/tipos";
 import {
   CATEGORIA_DEFECTO_GRUPO,
-  combinarCategoriasConPrueba,
   listarCategoriasGastoActivas,
   resolverCategoriaGrupo,
 } from "@/lib/sugerencias";
@@ -23,7 +22,7 @@ export default function CategoriaGrupoCard({
   ocupado,
   onCambiarCategoria,
 }: CategoriaGrupoCardProps) {
-  const categoriasDisponibles = combinarCategoriasConPrueba(categorias);
+  const categoriasDisponibles = categorias;
   const opcionesGasto = listarCategoriasGastoActivas(
     categoriasDisponibles,
   ).filter((c) => c.valor !== CATEGORIA_DEFECTO_GRUPO);

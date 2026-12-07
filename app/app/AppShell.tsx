@@ -82,6 +82,25 @@ function IconoSocial() {
   );
 }
 
+function IconoCategorias() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
+      <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+    </svg>
+  );
+}
+
 function IconoTasas() {
   return (
     <svg
@@ -156,6 +175,12 @@ const ITEMS_NAV: {
     etiquetaCorta: "Cuentas",
     icono: IconoCuentas,
   },
+    {
+    id: "categorias",
+    etiqueta: "Categorías",
+    etiquetaCorta: "Categorías",
+    icono: IconoCategorias,
+  },
   {
     id: "patrimonio",
     etiqueta: "Patrimonio",
@@ -188,6 +213,7 @@ const TITULOS_PANTALLA: Record<Pantalla, string> = {
   social: "Amigos y grupos",
   tasas: "Tasas de cambio",
   respaldo: "Respaldo y sincronización",
+  categorias: "Categorías",
 };
 
 export default function AppShell({
