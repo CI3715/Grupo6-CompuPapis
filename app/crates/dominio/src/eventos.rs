@@ -56,6 +56,9 @@ pub struct DatosGastoDeGrupoAplicado {
     pub fecha: String,
     pub monto: Monto,
     pub incluye_centimos_redondeo: bool,
+    /// Categoría de gasto con la que se clasificó la parte al aplicarla.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categoria: Option<String>,
 }
 
 /// Decisión del usuario sobre a qué cuenta se aplica un gasto de grupo. Es un evento
@@ -181,6 +184,18 @@ pub fn id_evento_gasto_grupo(evento_servidor_id: &str, cuenta_id: &str) -> Strin
     )
 }
 
+/// Igual que id_evento_gasto_grupo, diferenciando por categoría elegida.
+pub fn id_evento_gasto_grupo_con_categoria(
+    evento_servidor_id: &str,
+    cuenta_id: &str,
+    categoria: &str,
+) -> String {
+    id_derivado_evento_servidor(
+        "cuentas-claras:gasto-grupo-ev-cuenta-categoria",
+        &format!("{cuenta_id}:{categoria}:{evento_servidor_id}"),
+    )
+}
+
 pub fn momento_causal(
     ahora: DateTime<Utc>,
     eventos: &[EventoLibro],
@@ -192,5 +207,83 @@ pub fn momento_causal(
                 "No se puede asignar un momento posterior al último evento.".to_string()
             }),
         _ => Ok(ahora),
+    }
+}
+
+#[cfg(test)]
+mod pruebas_categoria_gasto_grupo {
+    use super::*;
+    use crate::proyectar_libro;
+
+    fn momento(texto: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(texto)
+            .unwrap()
+            .with_timezone(&Utc)
+    }
+
+    fn cuenta() -> EventoLibro {
+        let datos = DatosCuentaCreada {
+            cuenta_id: "cta-1".into(),
+            nombre: "Efectivo".into(),
+            tipo: TipoCuenta::Efectivo,
+            saldo_inicial: Monto::nuevo(Decimal::new(10000, 2), "USD").unwrap(),
+        };
+        EventoLibro {
+            id: "ev-cuenta".into(),
+            tipo: "CuentaCreada".into(),
+            momento_registro: momento("2026-01-01T00:00:00Z"),
+            dispositivo_origen: "pc".into(),
+            datos_json: serde_json::to_string(&datos).unwrap(),
+        }
+    }
+
+    fn parte(categoria: Option<&str>, centavos: i64) -> EventoLibro {
+        let id = match categoria {
+            Some(c) => id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", c),
+            None => id_evento_gasto_grupo("srv-1", "cta-1"),
+        };
+        let datos = DatosGastoDeGrupoAplicado {
+            movimiento_id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-mov", "srv-1"),
+            cuenta_id: "cta-1".into(),
+            evento_servidor_id: "srv-1".into(),
+            grupo_id: "grupo".into(),
+            gasto_id: "gasto".into(),
+            concepto: "Viaje · Hotel".into(),
+            fecha: "2026-01-02".into(),
+            monto: Monto::nuevo(Decimal::new(centavos, 2), "USD").unwrap(),
+            incluye_centimos_redondeo: false,
+            categoria: categoria.map(str::to_string),
+        };
+        EventoLibro {
+            id,
+            tipo: "GastoDeGrupoAplicado".into(),
+            momento_registro: momento("2026-01-02T00:00:00Z"),
+            dispositivo_origen: "servidor".into(),
+            datos_json: serde_json::to_string(&datos).unwrap(),
+        }
+    }
+
+    #[test]
+    fn sin_categoria_se_serializa_como_antes_y_con_categoria_se_conserva() {
+        let anterior = parte(None, 1000);
+        let json: serde_json::Value = serde_json::from_str(&anterior.datos_json).unwrap();
+        assert!(json.get("categoria").is_none());
+
+        let nuevo = parte(Some("Transporte"), 1000);
+        let json: serde_json::Value = serde_json::from_str(&nuevo.datos_json).unwrap();
+        assert_eq!(json["categoria"], "Transporte");
+    }
+
+    #[test]
+    fn categorias_distintas_para_la_misma_parte_se_aplican_una_sola_vez() {
+        let libro = proyectar_libro(&[
+            cuenta(),
+            parte(Some("Transporte"), 1000),
+            parte(Some("Salud"), 1000),
+        ])
+        .unwrap();
+        let cta = &libro.cuentas["cta-1"];
+        assert_eq!(cta.movimientos.len(), 1);
+        assert_eq!(cta.saldo_actual().unwrap(), Decimal::new(9000, 2));
     }
 }

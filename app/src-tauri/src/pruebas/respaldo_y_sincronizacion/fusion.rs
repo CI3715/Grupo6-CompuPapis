@@ -432,6 +432,7 @@ fn gastos_de_grupo_descargados_en_dos_dispositivos_convergen_una_sola_vez() {
         moneda: "USD".into(),
         monto_parte: "33.33".into(),
         incluye_centimos_redondeo: false,
+        categoria: None,
     };
 
     // Ambos dispositivos descargan la misma parte del servidor por separado
