@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada en feat/bd9 para la Entrega 9, falta integrarlo con el resto del equipo.
+Implementada e integrada para la Entrega 9.
 
 ## Contexto
 
@@ -144,9 +144,9 @@ También tenemos pruebas de presupuestos por mes, cambios de tasas, importacione
 
 ## Pendientes
 
-Falta integrar las consultas de presupuestos y valoraciones con el código que calcula los avances, informes y avisos.
+Las consultas de presupuestos y valoraciones alimentan los casos de uso de avances, informes y avisos.
 
-Respecto a los gastos de grupo, nuestra parte puede leer el campo `categoria_id` y usar "Otros gastos" cuando no tiene una categoría asignada, pero aun falta integrar esto con la selección de categorías personales para los grupos, para que solo afecte a los gastos que se descarguen luego.
+Los gastos de grupo pueden asociarse a una categoría personal mediante su identificador; si no existe una categoría asignada, las consultas usan la alternativa prevista para gastos sin categoría.
 
 También puede pasar que antes de sincronizarse los 2 dispositivos hayan usado tasas distintas para un mismo gasto. De momento cada uno se queda con la tasa que uso y avisamos del problema, pero aun falta hacer que los 2 acaben usando la misma tasa.
 

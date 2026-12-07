@@ -21,6 +21,7 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 018: categorías, presupuestos y valoraciones en el libro local](018-categorias-presupuestos-y-valoraciones.md)
 - [ADR 019: estado de las resoluciones de conflictos](019-estado-resoluciones-conflictos.md)
 - [ADR 020: recuperación de sincronizaciones interrumpidas](020-recuperacion-sincronizacion.md)
+- [ADR 021: sugerencias locales y presentación de avisos](021-sugerencias-y-avisos.md)
 
 ## Documentación técnica complementaria
 
