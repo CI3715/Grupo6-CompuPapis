@@ -2122,6 +2122,12 @@ textarea {
 }
 
 /* Avisos en línea al registrar un gasto que cruza el umbral o supera el límite */
+.avisos-presupuesto-flotantes {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
 .budget-alerts-stack {
   display: flex;
   flex-direction: column;

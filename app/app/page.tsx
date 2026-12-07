@@ -741,15 +741,6 @@ export default function MisCuentasPage() {
           </div>
         )}
 
-        <AvisosPresupuestoBanner
-          avisos={avisosPresupuesto}
-          obtenerSimbolo={obtenerSimbolo}
-          onVerPresupuestos={() => {
-            setAvisosPresupuesto([]);
-            irAPantalla("presupuestos");
-          }}
-          onCerrar={() => setAvisosPresupuesto([])}
-        />
 
         {/* Composición del saldo (Sección 2.3) */}
         <section className="section-block">
@@ -1536,6 +1527,17 @@ export default function MisCuentasPage() {
           </button>
         </div>
       )}
+      <div className="avisos-presupuesto-flotantes">
+        <AvisosPresupuestoBanner
+          avisos={avisosPresupuesto}
+          obtenerSimbolo={obtenerSimbolo}
+          onVerPresupuestos={() => {
+            setAvisosPresupuesto([]);
+            irAPantalla("presupuestos");
+          }}
+          onCerrar={() => setAvisosPresupuesto([])}
+        />
+      </div>
       {contenidoPantalla}
     </AppShell>
   );
