@@ -36,6 +36,11 @@ pub trait AlmacenSecretos {
 
 /// Puerto de persistencia local para la configuración y el estado de sincronización personal.
 pub trait RepositorioSincronizacionPersonal: RepositorioEventos + RepositorioFusion {
+    fn fusionar_eventos_sync(
+        &mut self, entrantes: &[EventoLibro],
+    ) -> Result<ResultadoFusion, String>;
+
+    fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String>;
     fn dispositivo_id(&self) -> Result<String, String>;
     fn guardar_config_local(&self, clave: &str, valor: &str) -> Result<(), String>;
     fn obtener_config_local(&self, clave: &str) -> Result<Option<String>, String>;
