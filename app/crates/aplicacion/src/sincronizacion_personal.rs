@@ -50,7 +50,11 @@ pub trait RepositorioSincronizacionPersonal: RepositorioEventos + RepositorioFus
     fn obtener_config_local(&self, clave: &str) -> Result<Option<String>, String>;
     fn eliminar_config_local(&self, clave: &str) -> Result<(), String>;
     fn lotes_leidos_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String>;
+    fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String>;
 
+    fn confirmar_publicacion_sync(
+        &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
+    ) -> Result<(), String>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
