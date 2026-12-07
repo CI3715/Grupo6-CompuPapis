@@ -3,5 +3,6 @@ pub mod categorias;
 pub mod fusion_eventos;
 pub mod respaldo;
 pub mod sincronizacion_personal;
+pub mod sugerencias;
 pub mod tasas_monedas;
 pub mod transporte_sincronizacion;
