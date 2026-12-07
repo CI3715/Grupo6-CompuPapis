@@ -11,19 +11,25 @@ pub fn validar_proyeccion_eventos(eventos: &[EventoLibro]) -> Result<(), ErrorDo
     proyectar_libro(eventos).map(|_| ())
 }
 
-// Revisamos las decisiones que realmente quedaron aplicadas en el libro.
-pub fn resoluciones_gastos_aplicadas(
+// Revisamos si la ultima decision se pudo aplicar
+pub fn estado_resoluciones_gastos(
     eventos: &[EventoLibro],
-) -> Result<HashSet<String>, ErrorDominio> {
+) -> Result<HashMap<String, Result<(), String>>, ErrorDominio> {
     let mut gastos = HashMap::new();
     let mut decisiones = HashMap::new();
+    let mut estados = HashMap::new();
 
+    // Buscamos los gastos y sus resoluciones
     for ev in ordenar_eventos_determinista(eventos) {
         if ev.tipo == "GastoDeGrupoAplicado" {
             let d: DatosGastoDeGrupoAplicado =
                 serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
 
-            gastos.entry(d.evento_servidor_id).or_insert(d.movimiento_id);
+            let id = d.evento_servidor_id.clone();
+
+            if !gastos.contains_key(&id) {
+                gastos.insert(id, d);
+            }
         } else if ev.tipo == "GastoDeGrupoCuentaResuelta" {
             let d: DatosGastoDeGrupoCuentaResuelta =
                 serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
@@ -32,24 +38,42 @@ pub fn resoluciones_gastos_aplicadas(
         }
     }
 
-    let mut resueltas = HashSet::new();
-
     if decisiones.is_empty() {
-        return Ok(resueltas);
+        return Ok(estados);
     }
 
     let libro = proyectar_libro(eventos)?;
 
     for (id, cuenta) in decisiones {
-        if let (Some(mov), Some(cta)) = (gastos.get(&id), libro.cuentas.get(&cuenta)) {
-            if cta.gastos_de_grupo.contains(mov) {
-                resueltas.insert(id);
+        let gasto = match gastos.get(&id) {
+            Some(g) => g,
+            None => {
+                estados.insert(id, Err("El gasto de grupo no existe en el libro.".to_string()));
+                continue;
             }
+        };
+
+        let cta = match libro.cuentas.get(&cuenta) {
+            Some(c) => c,
+            None => {
+                estados.insert(id, Err("La cuenta destino no existe.".to_string()));
+                continue;
+            }
+        };
+
+        // Revisamos la moneda y donde quedo el gasto
+        if gasto.monto.moneda() != cta.moneda {
+            estados.insert(id, Err("La moneda de la cuenta no coincide con la del gasto.".to_string()));
+        } else if !cta.gastos_de_grupo.contains(&gasto.movimiento_id) {
+            estados.insert(id, Err("El gasto no quedo aplicado en la cuenta elegida.".to_string()));
+        } else {
+            estados.insert(id, Ok(()));
         }
     }
 
-    Ok(resueltas)
+    Ok(estados)
 }
+
 // ==========================================
 // PROYECCIÓN DEL LIBRO (INV-04, INV-05, INV-13)
 // ==========================================

@@ -1911,3 +1911,207 @@ fn conflicto_sync_generico_tambien_queda_guardado() {
     assert!(!conflictos[0].resuelto);
     assert_eq!(a.obtener_eventos().unwrap(), vec![original]);
 }
+
+fn resolucion_prueba(gasto: &EventoLibro, cuenta_id: &str, segundos: i64) -> EventoLibro {
+    let datos: Value = serde_json::from_str(&gasto.datos_json).unwrap();
+    let mut res = evento("GastoDeGrupoCuentaResuelta", json!({
+        "evento_servidor_id": datos["evento_servidor_id"],
+        "cuenta_id": cuenta_id
+    }));
+
+    res.momento_registro = gasto.momento_registro + chrono::Duration::seconds(segundos);
+    res
+}
+
+fn gasto_en_conflicto(repo: &RepositorioSqlite, id: &str) -> EventoLibro {
+    repo.obtener_eventos().unwrap().into_iter()
+        .find(|e| e.id == id).unwrap()
+}
+
+#[test]
+fn resolucion_sync_cuenta_inexistente() {
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
+    let antes = a.obtener_eventos().unwrap();
+    let res = resolucion_prueba(&original, "cuenta-inexistente", 1);
+
+    b.fusionar_eventos(&[res.clone()]).unwrap();
+    sincronizar(&mut b, ruta.clone());
+    let inf = sincronizar(&mut a, ruta);
+
+    assert_eq!(inf.rechazados.len(), 1);
+    assert_eq!(inf.conflictos_pendientes.len(), 1);
+    assert!(!inf.rechazados[0].resuelto);
+    assert!(inf.rechazados[0].motivo.contains("La cuenta destino no existe"));
+    assert_eq!(inf.conflictos_pendientes[0], inf.rechazados[0]);
+
+    drop(a);
+    let mut a = dir.abrir("a");
+    assert_eq!(a.listar_conflictos_sync().unwrap(), inf.conflictos_pendientes);
+
+    let eventos = a.obtener_eventos().unwrap();
+    assert_eq!(eventos.len(), antes.len() + 1);
+    assert!(eventos.contains(&res));
+    for ev in antes {
+        assert!(eventos.contains(&ev));
+    }
+
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+
+    // Revisamos que el conflicto siga pendiente al importar
+    let otro = gasto_en_conflicto(&b, &original.id);
+    let informe = a.fusionar_eventos(&[otro]).unwrap();
+    assert!(!informe.rechazados[0].resuelto);
+    assert_eq!(informe.rechazados[0].motivo, inf.rechazados[0].motivo);
+}
+
+#[test]
+fn resolucion_sync_moneda_distinta() {
+    let dir = LibroPrueba::nuevo();
+    let (mut a, b, original, c1, c2) = libros_con_conflicto(&dir);
+    let euros = cuenta(&mut a, "Euros", "EUR");
+    let antes = a.obtener_eventos().unwrap();
+    let otro = gasto_en_conflicto(&b, &original.id);
+    let res = resolucion_prueba(&original, &euros, 1);
+
+    let inf = a.fusionar_eventos_sync(&[otro, res.clone()]).unwrap();
+    assert_eq!(inf.rechazados.len(), 1);
+    assert!(!inf.rechazados[0].resuelto);
+    assert!(inf.rechazados[0].motivo.contains("La moneda de la cuenta no coincide"));
+    assert_eq!(a.listar_conflictos_sync().unwrap(), inf.rechazados);
+
+    let eventos = a.obtener_eventos().unwrap();
+    assert_eq!(eventos.len(), antes.len() + 1);
+    assert!(eventos.contains(&res));
+    for ev in antes {
+        assert!(eventos.contains(&ev));
+    }
+
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &euros).unwrap().saldo_actual, "100.00");
+}
+
+#[test]
+fn resolucion_sync_valida_en_el_mismo_lote() {
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
+    let res = resolucion_prueba(&original, &c2, 1);
+    b.fusionar_eventos(&[res.clone()]).unwrap();
+
+    sincronizar(&mut b, ruta.clone());
+    let inf = sincronizar(&mut a, ruta);
+
+    assert_eq!(inf.rechazados.len(), 1);
+    assert!(inf.rechazados[0].resuelto);
+    assert!(inf.conflictos_pendientes.is_empty());
+    assert_eq!(a.listar_conflictos_sync().unwrap(), inf.rechazados);
+    assert!(a.obtener_eventos().unwrap().contains(&original));
+    assert!(a.obtener_eventos().unwrap().contains(&res));
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "100.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "80.00");
+}
+
+#[test]
+fn resolucion_sync_gana_la_ultima_decision() {
+    let dir = LibroPrueba::nuevo();
+    let (mut a, b, original, c1, c2) = libros_con_conflicto(&dir);
+    let otro = gasto_en_conflicto(&b, &original.id);
+    let primera = resolucion_prueba(&original, &c2, 1);
+    let segunda = resolucion_prueba(&original, "cuenta-inexistente", 2);
+
+    // Llegan en otro orden, pero la ultima decision sigue siendo la segunda
+    let inf = a.fusionar_eventos_sync(&[otro.clone(), segunda.clone(), primera.clone()]).unwrap();
+    assert!(!inf.rechazados[0].resuelto);
+    assert!(inf.rechazados[0].motivo.contains("La cuenta destino no existe"));
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+
+    // Elegir la cuenta donde ya esta el gasto tambien es una decision valida.
+    let ultima = resolucion_prueba(&original, &c1, 3);
+    let inf = a.fusionar_eventos_sync(&[otro, ultima.clone()]).unwrap();
+    assert!(inf.rechazados[0].resuelto);
+    assert!(!inf.rechazados[0].motivo.contains("No se pudo aplicar"));
+
+    drop(a);
+    let a = dir.abrir("a");
+    assert_eq!(a.listar_conflictos_sync().unwrap(), inf.rechazados);
+    let eventos = a.obtener_eventos().unwrap();
+    for ev in [original, primera, segunda, ultima] {
+        assert!(eventos.contains(&ev));
+    }
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+}
+
+#[test]
+fn resolucion_sync_local_invalida_no_se_guarda() {
+    let dir = LibroPrueba::nuevo();
+    let (mut a, b, original, _, _) = libros_con_conflicto(&dir);
+    let euros = cuenta(&mut a, "Euros", "EUR");
+    let otro = gasto_en_conflicto(&b, &original.id);
+    a.fusionar_eventos_sync(&[otro]).unwrap();
+    let antes = a.obtener_eventos().unwrap();
+
+    let err = a.resolver_conflicto_gasto_grupo(&original.id, "cuenta-inexistente").unwrap_err();
+    assert!(err.contains("no existe"));
+    let err = a.resolver_conflicto_gasto_grupo(&original.id, &euros).unwrap_err();
+    assert!(err.contains("moneda"));
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+    assert!(!a.listar_conflictos_sync().unwrap()[0].resuelto);
+}
+
+#[test]
+fn resolucion_sync_no_oculta_otros_datos_distintos() {
+    let dir = LibroPrueba::nuevo();
+    let (mut a, b, original, _, c2) = libros_con_conflicto(&dir);
+    let mut otro = gasto_en_conflicto(&b, &original.id);
+    let mut datos: Value = serde_json::from_str(&otro.datos_json).unwrap();
+    datos["concepto"] = json!("Otro concepto");
+    otro.datos_json = datos.to_string();
+
+    let res = resolucion_prueba(&original, &c2, 1);
+    let inf = a.fusionar_eventos_sync(&[otro, res.clone()]).unwrap();
+    assert!(!inf.rechazados[0].resuelto);
+    assert!(inf.rechazados[0].motivo.contains("no se resuelve solo eligiendo una cuenta"));
+    assert_eq!(a.listar_conflictos_sync().unwrap(), inf.rechazados);
+    let antes = a.obtener_eventos().unwrap();
+    assert!(antes.contains(&original));
+    assert!(antes.contains(&res));
+    assert!(a.resolver_conflicto_gasto_grupo(&original.id, &c2).is_err());
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn resolucion_sync_invalida_vuelve_a_dejar_pendiente_el_conflicto() {
+    let dir = LibroPrueba::nuevo();
+    let (mut a, b, original, c1, c2) = libros_con_conflicto(&dir);
+    let otro = gasto_en_conflicto(&b, &original.id);
+    let valida = resolucion_prueba(&original, &c2, 1);
+    a.fusionar_eventos_sync(&[otro, valida.clone()]).unwrap();
+    assert!(a.listar_conflictos_sync().unwrap()[0].resuelto);
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "80.00");
+
+    let invalida = resolucion_prueba(&original, "cuenta-inexistente", 2);
+    a.fusionar_eventos_sync(&[invalida.clone()]).unwrap();
+    drop(a);
+
+    let a = dir.abrir("a");
+    let conflictos = a.listar_conflictos_sync().unwrap();
+    assert_eq!(conflictos.len(), 1);
+    assert!(!conflictos[0].resuelto);
+    assert!(conflictos[0].motivo.contains("La cuenta destino no existe"));
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+    let eventos = a.obtener_eventos().unwrap();
+    for ev in [original, valida, invalida] {
+        assert!(eventos.contains(&ev));
+    }
+}

@@ -3,8 +3,53 @@ use std::collections::HashMap;
 
 use cuentas_claras_dominio::{
     ErrorDominio, EventoLibro, EventoRechazado, ResultadoFusion, eventos_equivalentes,
-    gasto_de_grupo_tiene_resolucion, servidor_id_de_gasto_de_grupo, validar_proyeccion_eventos,
+    estado_resoluciones_gastos, servidor_id_de_gasto_de_grupo, validar_proyeccion_eventos,
 };
+
+pub(crate) const DETALLE_RESOLUCION: &str = " No se pudo aplicar la resolución: ";
+pub(crate) const CONFLICTO_NO_RESOLUBLE: &str =
+    " Este conflicto no se resuelve solo eligiendo una cuenta.";
+
+// Revisamos que lo unico que cambie sea la cuenta del gasto
+pub(crate) fn servidor_del_conflicto(a: &EventoLibro, b: &EventoLibro) -> Option<String> {
+    let servidor_id = servidor_id_de_gasto_de_grupo(a)?;
+
+    if servidor_id_de_gasto_de_grupo(b)? != servidor_id {
+        return None;
+    }
+
+    let mut datos_a: serde_json::Value = serde_json::from_str(&a.datos_json).ok()?;
+    let datos_b: serde_json::Value = serde_json::from_str(&b.datos_json).ok()?;
+
+    if datos_a.get("cuenta_id")? == datos_b.get("cuenta_id")? {
+        return None;
+    }
+
+    datos_a.as_object_mut()?.insert(
+        "cuenta_id".into(), datos_b.get("cuenta_id")?.clone(),
+    );
+
+    if datos_a == datos_b {
+        Some(servidor_id)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn actualizar_estado_conflicto(
+    rechazo: &mut EventoRechazado, estado: Option<&Result<(), String>>,
+) {
+    rechazo.resuelto = false;
+
+    match estado {
+        Some(Ok(())) => rechazo.resuelto = true,
+        Some(Err(motivo)) => {
+            rechazo.motivo.push_str(DETALLE_RESOLUCION);
+            rechazo.motivo.push_str(motivo);
+        }
+        None => {}
+    }
+}
 
 /// Prepara los eventos nuevos y el informe; el adaptador debe guardarlos atómicamente.
 pub fn preparar_fusion(
@@ -44,8 +89,11 @@ pub fn preparar_fusion(
                     resuelto: false,
                     tipo: evento.tipo.clone(),
                 });
-                if let Some(servidor_id) = servidor_id_de_gasto_de_grupo(evento) {
-                    conflictos_gasto.push((resultado.rechazados.len() - 1, servidor_id));
+                let pos = resultado.rechazados.len() - 1;
+                if let Some(servidor_id) = servidor_del_conflicto(&libro[indice], evento) {
+                    conflictos_gasto.push((pos, servidor_id));
+                } else if evento.tipo == "GastoDeGrupoAplicado" {
+                    resultado.rechazados[pos].motivo.push_str(CONFLICTO_NO_RESOLUBLE);
                 }
             }
             continue;
@@ -54,10 +102,14 @@ pub fn preparar_fusion(
         libro.push(evento.clone());
         resultado.nuevos += 1;
     }
-    // La resolución puede venir en el mismo lote que el conflicto: se revisa al final.
-    for (posicion, servidor_id) in conflictos_gasto {
-        if gasto_de_grupo_tiene_resolucion(&libro, &servidor_id) {
-            resultado.rechazados[posicion].resuelto = true;
+    // Revisamos las resoluciones luego de recibir todos los eventos
+    if !conflictos_gasto.is_empty() {
+        let estados = estado_resoluciones_gastos(&libro)?;
+
+        for (posicion, servidor_id) in conflictos_gasto {
+            actualizar_estado_conflicto(
+                &mut resultado.rechazados[posicion], estados.get(&servidor_id),
+            );
         }
     }
     if libro.len() > existentes.len() {

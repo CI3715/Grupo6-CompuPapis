@@ -10,8 +10,11 @@ use crate::transporte_sincronizacion::{
 };
 use cuentas_claras_dominio::{
     ErrorDominio, EventoLibro, EventoRechazado, GeneradorId, Reloj, RepositorioEventos,
-    ResultadoFusion, eventos_equivalentes, resoluciones_gastos_aplicadas,
-    servidor_id_de_gasto_de_grupo,
+    ResultadoFusion, eventos_equivalentes, estado_resoluciones_gastos,
+};
+use crate::fusion_eventos::{
+    CONFLICTO_NO_RESOLUBLE, DETALLE_RESOLUCION, actualizar_estado_conflicto,
+    servidor_del_conflicto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -123,28 +126,6 @@ pub struct ConflictoSync {
     pub servidor_id: Option<String>,
 }
 
-// Nada mas asociamos una resolucion si el conflicto corresponde al mismo gasto.
-fn servidor_del_conflicto(a: &EventoLibro, b: &EventoLibro) -> Option<String> {
-    let servidor_id = servidor_id_de_gasto_de_grupo(a)?;
-
-    if servidor_id_de_gasto_de_grupo(b)? != servidor_id {
-        return None;
-    }
-
-    let mut datos_a: serde_json::Value = serde_json::from_str(&a.datos_json).ok()?;
-    let datos_b: serde_json::Value = serde_json::from_str(&b.datos_json).ok()?;
-
-    datos_a.as_object_mut()?.insert(
-        "cuenta_id".into(), datos_b.get("cuenta_id")?.clone(),
-    );
-
-    if datos_a == datos_b {
-        Some(servidor_id)
-    } else {
-        None
-    }
-}
-
 pub fn conflictos_para_guardar(
     libro: &[EventoLibro], entrantes: &[EventoLibro],
     rechazados: &[EventoRechazado],
@@ -171,7 +152,10 @@ pub fn conflictos_para_guardar(
 
         let mut rechazo = r.clone();
         rechazo.resuelto = false;
-
+        // Guardamos el motivo original, no el resultado de una decision pasada
+        if let Some((motivo, _)) = rechazo.motivo.split_once(DETALLE_RESOLUCION) {
+            rechazo.motivo = motivo.to_string();
+        }
         conflictos.push(ConflictoSync { rechazo, servidor_id });
     }
 
@@ -181,10 +165,10 @@ pub fn conflictos_para_guardar(
 pub fn conflictos_con_estado(
     conflictos: Vec<ConflictoSync>, eventos: &[EventoLibro],
 ) -> Result<Vec<EventoRechazado>, String> {
-    let resueltas = if conflictos.iter().any(|c| c.servidor_id.is_some()) {
-        resoluciones_gastos_aplicadas(eventos).map_err(|e| e.mensaje)?
+    let estados = if conflictos.iter().any(|c| c.servidor_id.is_some()) {
+        estado_resoluciones_gastos(eventos).map_err(|e| e.mensaje)?
     } else {
-        HashSet::new()
+        std::collections::HashMap::new()
     };
 
     let mut lista = Vec::new();
@@ -192,9 +176,14 @@ pub fn conflictos_con_estado(
     for c in conflictos {
         let mut r = c.rechazo;
 
-        r.resuelto = c.servidor_id.as_ref()
-            .is_some_and(|id| resueltas.contains(id));
+        let estado = c.servidor_id.as_ref().and_then(|id| estados.get(id));
+        actualizar_estado_conflicto(&mut r, estado);
 
+        if c.servidor_id.is_none() && r.tipo == "GastoDeGrupoAplicado"
+            && !r.motivo.ends_with(CONFLICTO_NO_RESOLUBLE)
+        {
+            r.motivo.push_str(CONFLICTO_NO_RESOLUBLE);
+        }
         lista.push(r);
     }
 
@@ -549,6 +538,7 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
                         c.evento_id == r.evento_id && c.tipo == r.tipo
                     }) {
                         r.resuelto = c.resuelto;
+                        r.motivo = c.motivo.clone();
                     }
                 }
 

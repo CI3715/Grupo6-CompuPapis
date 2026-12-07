@@ -82,8 +82,8 @@ pub struct EventoLibro {
 pub struct EventoRechazado {
     pub evento_id: String,
     pub motivo: String,
-    /// El usuario ya registró una resolución (`GastoDeGrupoCuentaResuelta`) para este
-    /// gasto. El conflicto se sigue informando, porque el evento no se reemplaza.
+    /// La ultima resolucion del gasto es valida y quedo aplicada en el libro.
+    /// Se sigue informando el conflicto porque el evento original no se reemplaza.
     #[serde(default)]
     pub resuelto: bool,
     /// Tipo del evento rechazado (por ejemplo, "GastoDeGrupoAplicado"). Permite que la
@@ -143,14 +143,12 @@ pub fn servidor_id_de_gasto_de_grupo(evento: &EventoLibro) -> Option<String> {
         .map(|d| d.evento_servidor_id)
 }
 
-/// Indica si el libro contiene alguna resolución del usuario para ese gasto del servidor.
+/// Muestra si la ultima resolucion de este gasto realmente se puede aplicar
 pub fn gasto_de_grupo_tiene_resolucion(eventos: &[EventoLibro], evento_servidor_id: &str) -> bool {
-    eventos.iter().any(|e| {
-        e.tipo == "GastoDeGrupoCuentaResuelta"
-            && serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(&e.datos_json)
-                .map(|d| d.evento_servidor_id == evento_servidor_id)
-                .unwrap_or(false)
-    })
+    match crate::estado_resoluciones_gastos(eventos) {
+        Ok(estados) => matches!(estados.get(evento_servidor_id), Some(Ok(()))),
+        Err(_) => false,
+    }
 }
 
 /// Deriva un UUID determinista a partir del identificador de un evento del servidor (Sección 2.1),

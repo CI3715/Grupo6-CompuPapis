@@ -822,3 +822,15 @@ También vemos qué pasa si recibimos un ingreso junto a un conflicto, pues el i
 Usamos la tabla `sync_personal_conflictos` para guardar los conflictos sin tocar los eventos originales del libro ni los respaldos. En `rechazados` tenemos los eventos que no se pudieron añadir en la última sincronización y en `conflictosPendientes` los conflictos que aun debemos resolver.
 
 Para ver los conflictos desde la interfaz usamos `invoke("consultar_conflictos_sync", { soloPendientes: true })`. Si queremos ver los que ya resolvimos, cambiamos el `true` por `false`, pero no hace falta volver a sincronizar para verlos.
+
+#### 10. Resoluciones de conflictos de sincronización
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml resolucion_sync
+```
+
+Para estas pruebas lo primero que hacemos es mandar 2 resoluciones, una para una cuenta que no existe y otra para una cuenta que tiene una moneda distinta a la del gasto, la idea es ver que se guarden las resoluciones que recibimos, pero que los saldos sigan igual y que el conflicto siga pendiente. También intentamos hacer lo mismo desde nuestro libro, pero en ese caso no se deberían guardar.
+
+Luego mandamos un conflicto junto con una resolución válida para ver si el gasto queda en la cuenta que elegimos. También mandamos varias resoluciones en distinto orden para ver que se tome la última según la fecha de registro, el dispositivo y el id.
+
+Y por último vemos qué pasa si los gastos tienen otros datos distintos aparte de la cuenta, pues en ese caso el conflicto no se debería resolver con solo cambiar la cuenta.

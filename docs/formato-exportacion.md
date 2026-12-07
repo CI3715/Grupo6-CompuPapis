@@ -60,7 +60,7 @@ Luego vemos cuáles de esos eventos tenemos guardados. Si no tenemos un evento l
 
 Antes de guardar los eventos nuevos revisamos que se pueda reconstruir el libro. Los guardamos en una sola transacción para que, si algo falla, no se guarde solo una parte de los eventos.
 
-Al final mostramos cuántos eventos agregamos, cuántos ya teníamos y cuáles rechazamos junto con el motivo. Si el rechazado es un gasto de grupo para el que ya existe una resolución del usuario, el informe lo marca como resuelto: sigue apareciendo como rechazado porque no reemplazamos eventos.
+Al final mostramos cuántos eventos añadimos, cuántos ya teníamos y cuáles rechazamos junto con el motivo. Si el conflicto es por la cuenta de un gasto de grupo, lo marcamos como resuelto cuando la última decisión es válida y el gasto queda en la cuenta elegida y si no se puede aplicar la decisión, mostramos el motivo y el conflicto queda pendiente. El evento recibido sigue saliendo como rechazado porque no sustituimos el original.
 
 Con los eventos nuevos también revisamos los datos de las categorías, los presupuestos y las valoraciones y si los datos son inválidos o no podemos reconstruir el libro con ellos, entonces no guardamos el lote.
 
@@ -69,6 +69,7 @@ Antes y después de agregar los eventos recibidos vemos si hay valoraciones que 
 Si nos llega una valoración con el mismo id que otra que ya tenemos, pero con una tasa distinta, entonces conservamos la que tenemos guardada y mostramos el conflicto en el informe de la fusión. Aun faltaria completar el manejo de estos conflictos en la sincronización.
 
 Los eventos de categorías, presupuestos y valoraciones también estan en los archivos cifrados y en los lotes de sincronización. Aun usamos el mismo formato de la Entrega 8 y no mandamos estos datos personales al servidor de Cuentas Claras.
+
 ---
 
 ## 3. Catálogo de Tipos de Evento
@@ -222,7 +223,7 @@ Registra la decisión del usuario sobre a qué cuenta se aplica un gasto de grup
 
 - El `id` del evento es un UUID aleatorio, `dispositivo_origen` es el dispositivo que decide y `momento_registro` es posterior a todo lo que ese libro ya contenía.
 - Efecto: Despues de recorrer los eventos, sumamos el monto del gasto a la cuenta donde estaba y se lo restamos a la cuenta indicada en `cuenta_id`. Si hay mas de una resolucion para el mismo gasto, nos quedamos con la última según el orden de los eventos.
-- Se ignora, sin invalidar el libro, si el gasto no existe, si la cuenta no existe, si la moneda de la cuenta es distinta o si el gasto ya está en esa cuenta.
+- Si el gasto o la cuenta no existen o las monedas no cuadran, no aplicamos la decisión y el libro se conserva. Si el gasto ya está en la cuenta elegida, la decisión es válida y no hace falta moverlo.
 
 ### 3.11. `CategoriaJerarquicaCreada`
 
@@ -461,6 +462,7 @@ Cuando hallamos una tasa válida podemos guardar la valoración que faltaba como
 Podemos importar los respaldos de las otras entregas si sus eventos y el formato son válidos.
 
 Aunque el encabezado siga teniendo la versión 1, una versión mas vieja de la aplicación tal vez no reconozca los eventos nuevos de la Entrega 9.
+
 ---
 
 ## 4. Formato Cifrado (`.ccbackup` y lotes `.ccsync`)

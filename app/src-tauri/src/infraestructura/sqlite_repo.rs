@@ -611,6 +611,16 @@ impl RepositorioSqlite {
     ) -> Result<(), String> {
         let servidor_id = {
             let conn = self.abrir()?;
+            let no_resoluble: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sync_personal_conflictos
+                 WHERE evento_id = ?1 AND tipo = 'GastoDeGrupoAplicado'
+                 AND servidor_id IS NULL)",
+                [evento_id], |fila| fila.get(0),
+            ).map_err(|e| e.to_string())?;
+
+            if no_resoluble {
+                return Err("Este conflicto no se resuelve solo eligiendo una cuenta.".into());
+            }
             let eventos = leer_eventos(&conn)?;
             let evento = eventos
                 .iter()
@@ -672,10 +682,17 @@ impl RepositorioSqlite {
             datos_json: serde_json::to_string(&datos).map_err(|e| e.to_string())?,
         };
 
-        // El libro resultante debe seguir proyectando antes de guardar nada.
+        // Vemos si la decision realmente se puede aplicar antes de guardarla
         let mut candidato = eventos;
         candidato.push(evento.clone());
-        crate::domain::validar_proyeccion_eventos(&candidato).map_err(|e| e.mensaje)?;
+        let estados = crate::domain::estado_resoluciones_gastos(&candidato)
+            .map_err(|e| e.mensaje)?;
+
+        match estados.get(evento_servidor_id) {
+            Some(Ok(())) => {}
+            Some(Err(motivo)) => return Err(motivo.clone()),
+            None => return Err("No se pudo aplicar la resolucion.".into()),
+        }
 
         tx.execute(
             "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
