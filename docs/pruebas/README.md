@@ -1,6 +1,6 @@
 # Guía de pruebas de Cuentas Claras
 
-Esta guía explica cómo ejecutar las pruebas de las Entregas 2, 3 y 4, qué comprueba cada grupo y cómo demostrar el funcionamiento en la aplicación. Complementa el [README del proyecto](../../README.md) y el [informe de verificación de la integración](../entregas-2-3-verificacion.md).
+En esta guía explicamos cómo correr las pruebas de las entregas, qué revisamos en cada una y cómo podemos repetir los ejemplos desde la aplicación. También sirve como complemento del [README del proyecto](../../README.md) y del [informe de verificación de la integración](../entregas-2-3-verificacion.md).
 
 ## 1. Preparación y directorios
 
@@ -42,6 +42,10 @@ cargo check --manifest-path app/src-tauri/Cargo.toml
 cargo test --manifest-path app/src-tauri/Cargo.toml
 cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings
+
+cargo test --manifest-path app/crates/dominio/Cargo.toml
+cargo test --manifest-path app/crates/aplicacion/Cargo.toml
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml pruebas_bd9
 
 cargo check --manifest-path server/Cargo.toml
 cargo test --manifest-path server/Cargo.toml
@@ -608,3 +612,240 @@ Para ejecutar opcionalmente la prueba del almacén de secretos contra el llavero
 ```bash
 cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so -- --ignored
 ```
+## Entrega 9: categorías, presupuestos y valoraciones
+
+Para los comandos de frontend, rendimiento y los resultados de integración, consulta [verificación de la entrega 9](../entrega-9-verificacion.md).
+
+### Pruebas de la bd local
+
+Para esta entrega tenemos 13 pruebas en el archivo [`pruebas_bd9.rs`](../../app/src-tauri/src/pruebas/cuentas_y_movimientos/pruebas_bd9.rs).
+
+Los resultados que obtuvimos al correr las pruebas y las cosas que aun falta revisar están en el [documento de verificación de la bd de la Entrega 9](../entrega-9-verificacion-bd.md).
+
+La idea de estas pruebas es revisar que podamos usar las categorías y los presupuestos nuevos sin perder los movimientos que ya teníamos guardados de antes.
+
+También queremos comprobar que, si cambiamos el nombre de una categoría, la archivamos o registramos otra tasa de cambio, los movimientos anteriores y los saldos de las cuentas sigan siendo iguales.
+
+Las pruebas usan SQLite real y no una bd en memoria. Creamos archivos temporales para cada caso y, en varios de ellos, cerramos y volvemos a abrir el libro para ver si se quedaron los datos (no hace falta iniciar el servidor ni entrar con una cuenta de usuario para correrlas).
+
+### Cómo correr las pruebas
+
+Desde la raíz del repositorio podemos correr las pruebas del dominio, aplicación y de Tauri por separado:
+
+```bash
+cargo test --manifest-path app/crates/dominio/Cargo.toml
+cargo test --manifest-path app/crates/aplicacion/Cargo.toml
+cargo test --manifest-path app/src-tauri/Cargo.toml
+```
+
+Si queremos correr nada mas las pruebas de la bd de la Entrega 9, usamos:
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml --lib pruebas_bd9
+```
+
+También tenemos el crate `app/crates/pruebas-bd`, que hace que podamos correr estas mismas pruebas sin cargar Tauri.
+
+Lo que hacemos es usar directamente los archivos del repositorio SQLite, respaldo y sincronización que ya tiene la aplicación, en vez de crear otras implementaciones para las pruebas.
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml pruebas_bd9
+```
+
+Si ya de antes compilamos las dependencias, podemos intentar aprovechar los archivos de esa compilación:
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml --target-dir app/src-tauri/target --offline pruebas_bd9
+```
+
+La opción `--offline` sirve si ya tenemos todas las dependencias necesarias descargadas, pero si faltan, debemos obtenerlas antes de poder correr las pruebas sin conexión.
+
+### Qué revisamos en cada prueba
+
+| Prueba | Qué revisamos |
+| --- | --- |
+| `reabrir_libro_anterior` | Creamos una bd con eventos de las entregas anteriores y chequeamos que podamos abrirla, cambiar el nombre de una categoría y archivarla sin cambiar los movimientos ni el saldo. |
+| `consultar_categorias_y_movimientos` | Revisamos las categorías activas y archivadas y los filtros de movimientos por categoría, subcategoría, cuenta y fecha. También revisamos que no se puedan crear categorías inválidas. |
+| `presupuestos_por_mes_al_reabrir` | Guardamos varios cambios de un presupuesto, volvemos a abrir el libro y vimos el límite que tenía en cada mes. |
+| `presupuestos_invalidos_no_se_guardan` | Revisamos que no se guarden presupuestos con montos inválidos, porcentajes fuera del rango permitido, meses inválidos o categorías que no son. |
+| `consultar_gastos_con_ajustes_y_grupos` | Consultamos los gastos de un mes tomando en cuenta los ajustes y gastos de grupo, sin incluir ingresos ni gastos de otros meses. |
+| `conservar_valoracion_al_cambiar_tasas` | Registramos tasas nuevas y eliminamos una tasa del catálogo para ver si un gasto anterior sigue usando la tasa que tenía guardada. |
+| `gasto_sin_tasa_y_conversion_inversa` | Vemos qué pasa cuando falta una tasa y tenemos que hacer una conversión en sentido inverso. |
+| `fallo_al_guardar_valoracion_revierte_el_gasto` | Provocamos un error al guardar la valoración para revisar que tampoco quede guardado el gasto. |
+| `exportar_e_importar_todos_los_eventos_e9` | Exportamos los 8 tipos de eventos nuevos (con y sin cifrado) y revisamos que podamos importarlos más de una vez sin repetirlos. |
+| `error_en_importacion_no_deja_eventos_a_medias` | Provocamos un error en SQLite en una importación para ver si se revierten los cambios que se hicieron antes del error. |
+| `eventos_repetidos_no_modifican_el_libro` | Revisamos qué pasa al recibir eventos que ya tenemos y otros que tienen el mismo id pero datos distintos. |
+| `sincronizar_libros_y_reabrir_sin_duplicados` | Usamos 2 libros y una carpeta compartida, hacemos cambios en ambos y revisamos que tengan los mismos eventos luego de sincronizarlos. También volvemos a abrirlos y repetimos la sincronización. |
+| `cambios_de_categorias_no_alteran_el_libro` | Comparamos las filas de SQLite antes y después de renombrar y archivar categorías, y revisamos que los saldos, gastos, ajustes, presupuestos y valoraciones se conserven. |
+
+### Cómo repetir los casos por separado
+
+#### 1. Categorías y movimientos anteriores
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml reabrir_libro_anterior
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml cambios_de_categorias_no_alteran_el_libro
+```
+
+En el primer caso creamos una cuenta con 100 USD y 2 gastos de 10 y 7.50 USD que usan una categoría guardada con el formato anterior.
+
+Luego cambiamos el nombre de esa categoría y la archivamos. El saldo tiene que seguir siendo de 82.50 USD, los movimientos deben mostrar el nombre nuevo y sus eventos originales deben estar igual.
+
+En el segundo caso usamos 2 cuentas, una en USD y otra en EUR. Renombramos y archivamos una categoría y una subcategoría por separado.
+
+Luego de cada cambio volvemos a abrir la bd y los saldos deben seguir siendo 85.50 USD y 85 EUR.
+
+También CHEQUEAMOS que las categorías archivadas no se puedan usar para gastos nuevos, pero que sus gastos anteriores aun salgan en las consultas.
+
+#### 2. Consultas de categorías y movimientos
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml consultar_categorias_y_movimientos
+```
+
+Tenemos una categoría con varias subcategorías y registramos gastos en 2 cuentas y distintos meses.
+
+Al revisar los gastos de noviembre deberia salir lo siguiente:
+
+| Filtro | Movimientos | Subtotal |
+| --- | --- | --- |
+| Categoría principal | 3 | -35 USD |
+| Categoría principal y primera cuenta | 2 | -30 USD |
+| Subcategoría Café y primera cuenta | 1 | -10 USD |
+
+También vemos si podemos seguir revisando estos movimientos después de archivar su categoría.
+
+#### 3. Presupuestos de meses anteriores
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml presupuestos_por_mes_al_reabrir
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml presupuestos_invalidos_no_se_guardan
+```
+
+Definimos un presupuesto de 100 USD para Octubre, luego lo cambiamos 2 veces en Noviembre y lo quitamos en Diciembre.
+
+Cerramos el libro y lo abrimos de nuevo para revisar qué presupuesto tenemos en cada mes.
+
+| Mes | Límite esperado | Umbral de aviso |
+| --- | --- | --- |
+| Septiembre | Sin presupuesto | - |
+| Octubre | 100 USD | 80% |
+| Noviembre | 160 USD | 90% |
+| Diciembre | Sin presupuesto | - |
+| Enero del año siguiente | Sin presupuesto | - |
+
+La idea es que los cambios de Noviembre y Diciembre no hagan que perdamos el límite que ya teníamos en Octubre.
+
+También tratamos de guardar presupuestos inválidos y revisamos que esos intentos no agreguen eventos al libro.
+
+#### 4. Gastos y ajustes
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml consultar_gastos_con_ajustes_y_grupos
+```
+
+Registramos un gasto de 20.50 USD y luego lo corregimos a 12.50 USD.
+
+También tenemos un gasto de grupo de 7.25 USD, un ingreso y otro gasto de Diciembre.
+
+Al revisar Noviembre debe salir el gasto corregido y el gasto de grupo, pero el ingreso y gasto de Diciembre no deben salir en esa consulta.
+
+Si filtramos por la categoría principal del gasto corregido, solo debe salir ese gasto con su ajuste.
+
+#### 5. Tasas de cambio y valoraciones
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml conservar_valoracion_al_cambiar_tasas
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml gasto_sin_tasa_y_conversion_inversa
+```
+
+Registramos un gasto de 30 USD cdel 10 de Noviembre y una tasa de 887 VES por dólar.
+
+El valor del gasto en bs debe ser 26610 VES.
+
+Luego registramos una tasa de 900 VES por dólar del 20 de Noviembre y otra con una fecha anterior al gasto, también quitamos del catálogo la tasa que usamos originalmente.
+
+Al volver a abrir el libro, el gasto anterior debe seguir usando la tasa de 887 VES por dólar. Un gasto nuevo del 22 de noviembre debe usar la tasa de 900.
+
+En la otra prueba empezamos con un gasto en EUR sin tener una tasa para pasarlo a USD. Revisamos que nos muestre que falta la tasa y que podamos hacer la conversión inversa cuando tengamos una que sirva.
+
+#### 6. Errores al guardar eventos
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml fallo_al_guardar_valoracion_revierte_el_gasto
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml error_en_importacion_no_deja_eventos_a_medias
+```
+
+Para estas pruebas provocamos errores en SQLite usando triggers.
+
+En el primer caso hacemos que falle el guardado de la valoración de un gasto. El gasto tampoco debe quedar guardado y el saldo debe seguir siendo 100 USD. Luego quitamos el trigger y volvemos a registrar el gasto. Esta vez esperamos un saldo de 85 USD.
+
+En el segundo caso provocamos un error mientras se importan los eventos de otro libro.
+
+La idea es que el libro destino se quede como estaba antes de importar y ya luego quitamos el trigger y repetimos la importación para ver si se pueden guardar todos los eventos.
+
+#### 7. Respaldos e importaciones repetidas
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml exportar_e_importar_todos_los_eventos_e9
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml eventos_repetidos_no_modifican_el_libro
+```
+
+Creamos un libro con categorías, presupuestos, gastos y valoraciones, lo exportamos y luego lo importamos en otro libro, esto lo con un respaldo sin cifrar y uno cifrado, después volvemos a abrir el libro destino e importamos el mismo archivo (la segunda importacion no puede agregar eventos nuevos).
+
+Tambien probamos con una clave incorrecta y eventos con el mismo id pero datos distintos, para ver que no se modifique lo que ya teníamos guardado.
+
+#### 8. Sincronización entre 2 libros
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml sincronizar_libros_y_reabrir_sin_duplicados
+```
+
+Para esta prueba usamos 2 archivos SQLite distintos y una carpeta temporal compartida.
+
+Primero sincronizamos los eventos de un libro con el otro, luego hacemos algunos cambios desde el segundo libro, como un cambio de nombre de una categoría, un presupuesto y un gasto nuevo.
+
+Volvemos a sincronizar y revisamos si ambos libros tienen los mismos eventos.
+
+Cerramos y abrimos los 2 libros y hacemos otra sincronización. En esta última no se deberian enviar ni recibir eventos, porque los 2 libros ya tienen la misma informacion.
+
+También revisamos que los 2 tengan el mismo presupuesto y que el saldo de la cuenta sea de 60 USD.
+
+#### 9. Conflictos pendientes de sincronización personal
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml conflicto_sync
+```
+
+Para estas pruebas cerramos y volvemos a abrir el libro para ver si se siguen guardando los conflictos que recibimos, también hacemos varias sincronizaciones para ver que no se guarde el mismo conflicto más de una vez, luego elegimos otra cuenta para resolver el conflicto del gasto y volvemos a abrir el libro para ver si se guardó el cambio y si el evento original sigue igual.
+
+También vemos qué pasa si recibimos un ingreso junto a un conflicto, pues el ingreso se debería guardar igual. Hacemos otra prueba con un conflicto al crear una cuenta.
+
+Usamos la tabla `sync_personal_conflictos` para guardar los conflictos sin tocar los eventos originales del libro ni los respaldos. En `rechazados` tenemos los eventos que no se pudieron añadir en la última sincronización y en `conflictosPendientes` los conflictos que aun debemos resolver.
+
+Para ver los conflictos desde la interfaz usamos `invoke("consultar_conflictos_sync", { soloPendientes: true })`. Si queremos ver los que ya resolvimos, cambiamos el `true` por `false`, pero no hace falta volver a sincronizar para verlos.
+
+#### 10. Resoluciones de conflictos de sincronización
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml resolucion_sync
+```
+
+Para estas pruebas lo primero que hacemos es mandar 2 resoluciones, una para una cuenta que no existe y otra para una cuenta que tiene una moneda distinta a la del gasto, la idea es ver que se guarden las resoluciones que recibimos, pero que los saldos sigan igual y que el conflicto siga pendiente. También intentamos hacer lo mismo desde nuestro libro, pero en ese caso no se deberían guardar.
+
+Luego mandamos un conflicto junto con una resolución válida para ver si el gasto queda en la cuenta que elegimos. También mandamos varias resoluciones en distinto orden para ver que se tome la última según la fecha de registro, el dispositivo y el id.
+
+Y por último vemos qué pasa si los gastos tienen otros datos distintos aparte de la cuenta, pues en ese caso el conflicto no se debería resolver con solo cambiar la cuenta.
+
+
+#### 11. Recuperación de sincronizaciones interrumpidas
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml reintento_sync
+```
+
+Para estas pruebas lo primero que hacemos es provocar fallos al guardar los eventos, los conflictos y los marcadores en SQLite, luego cerramos y volvemos a abrir el libro para ver que no se haya guardado solo una parte del lote. Quitamos el fallo y volvemos a sincronizar para revisar los eventos, los conflictos y los saldos.
+
+También vemos qué pasa si falla la publicación después de recibir los eventos del otro libro, pues al volver a sincronizar no se deberían perder los conflictos ni crear otro lote con los mismos eventos. Hacemos algo parecido con una carpeta compartida, pero esta vez el lote ya está escrito y el fallo ocurre al guardar los marcadores o la fecha de la última sincronización.
+
+Y por último usamos un repositorio Git local para ver qué pasa si dejamos un lote sin publicar mientras otro dispositivo manda nuevos eventos. La idea es que los 2 libros acaben con los mismos eventos y saldos, que no se dupliquen los lotes y que no se mande el archivo que quedó a medio escribir. 

@@ -60,6 +60,53 @@ fn movimiento_historico<R: RepositorioEventos>(
 }
 
 #[test]
+fn recuperar_categoria_de_movimientos_antiguos() {
+    let mut r = RepositorioEnMemoria::default();
+
+    let cuenta =
+        ejecutar_crear_cuenta(&mut r, "Cuenta", "banco", "USD", "100.00", "prueba").unwrap();
+
+    let id = movimiento_historico(&mut r, cuenta.id(), "gasto", "20.00");
+    movimiento_historico(&mut r, cuenta.id(), "gasto", "10.00");
+
+    let eventos = r.obtener_eventos().unwrap();
+    let categorias = proyectar_categorias(&eventos).unwrap();
+
+    let mut cant = 0;
+    let mut cat_id = String::new();
+
+    for cat in &categorias {
+        if cat.nombre == "Supermercado" {
+            cant += 1;
+            cat_id = cat.id.clone();
+        }
+    }
+
+    assert_eq!(cant, 1);
+
+    let detalle = ejecutar_obtener_detalle_cuenta(&r, cuenta.id()).unwrap();
+
+    assert_eq!(detalle.saldo_actual, "70.00");
+
+    for mov in &detalle.movimientos {
+        assert_eq!(mov.categoria, "Supermercado");
+        assert_eq!(mov.categoria_id.as_deref(), Some(cat_id.as_str()));
+    }
+
+    assert_eq!(r.obtener_eventos().unwrap(), eventos);
+
+    // Corregimos uno de los gastos antiguos
+    let detalle =
+        ejecutar_corregir_movimiento(&mut r, cuenta.id(), &id, "15.00", "prueba").unwrap();
+
+    assert_eq!(detalle.saldo_actual, "75.00");
+
+    for mov in &detalle.movimientos {
+        assert_eq!(mov.categoria_id.as_deref(), Some(cat_id.as_str()));
+    }
+}
+
+#[test]
 fn probar_error_correccion_ingreso_reportado() {
     let mut r = RepositorioEnMemoria::default();
     let c = ejecutar_crear_cuenta(

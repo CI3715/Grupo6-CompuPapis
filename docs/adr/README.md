@@ -18,6 +18,10 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 014: cifrado autenticado para respaldos y sincronización personal](014-cifrado-respaldo-sincronizacion.md)
 - [ADR 015: proyección y sincronización del libro personal](015-libro-personal-sincronizado.md)
 - [ADR 016: gastos de grupo elegidos en cuentas distintas](016-gastos-de-grupo-en-cuentas-distintas.md)
+- [ADR 018: categorías, presupuestos y valoraciones en el libro local](018-categorias-presupuestos-y-valoraciones.md)
+- [ADR 019: estado de las resoluciones de conflictos](019-estado-resoluciones-conflictos.md)
+- [ADR 020: recuperación de sincronizaciones interrumpidas](020-recuperacion-sincronizacion.md)
+- [ADR 021: sugerencias locales y presentación de avisos](021-sugerencias-y-avisos.md)
 
 ## Documentación técnica complementaria
 

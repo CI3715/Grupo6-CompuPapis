@@ -82,6 +82,65 @@ function IconoSocial() {
   );
 }
 
+function IconoCategorias() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
+      <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+    </svg>
+  );
+}
+
+function IconoPresupuestos() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="6" />
+      <circle cx="12" cy="12" r="2" />
+    </svg>
+  );
+}
+
+function IconoInforme() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 3v18h18" />
+      <rect width="4" height="7" x="7" y="10" rx="1" />
+      <rect width="4" height="12" x="15" y="5" rx="1" />
+    </svg>
+  );
+}
+
 function IconoTasas() {
   return (
     <svg
@@ -157,6 +216,24 @@ const ITEMS_NAV: {
     icono: IconoCuentas,
   },
   {
+    id: "categorias",
+    etiqueta: "Categorías",
+    etiquetaCorta: "Categorías",
+    icono: IconoCategorias,
+  },
+  {
+    id: "presupuestos",
+    etiqueta: "Presupuestos",
+    etiquetaCorta: "Presup.",
+    icono: IconoPresupuestos,
+  },
+  {
+    id: "informe",
+    etiqueta: "Gasto por categoría",
+    etiquetaCorta: "Gastos",
+    icono: IconoInforme,
+  },
+  {
     id: "patrimonio",
     etiqueta: "Patrimonio",
     etiquetaCorta: "Patrimonio",
@@ -184,6 +261,9 @@ const ITEMS_NAV: {
 
 const TITULOS_PANTALLA: Record<Pantalla, string> = {
   cuentas: "Mis cuentas",
+  categorias: "Categorías",
+  presupuestos: "Presupuestos",
+  informe: "Gasto por categoría",
   patrimonio: "Patrimonio",
   social: "Amigos y grupos",
   tasas: "Tasas de cambio",
