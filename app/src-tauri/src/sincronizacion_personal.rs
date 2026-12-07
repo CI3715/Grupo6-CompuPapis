@@ -587,6 +587,58 @@ impl TransporteGit {
         )?;
         Ok(ok)
     }
+    // Guardamos en un commit los lotes completos que quedaron en el clon
+    fn confirmar_lotes_locales(&self, mensaje: &str) -> Result<(), ErrorTransporte> {
+        if listar_lotes_en_carpeta(&self.dir_dispositivos())?.is_empty() {
+            return Ok(());
+        }
+
+        let ruta = ":(glob)dispositivos/*/*.ccsync";
+
+        let (ok, _, _) = self.ejecutar_git(Some(&self.directorio_clon), &["add", "--", ruta])?;
+
+        if !ok {
+            return Err(ErrorTransporte::ErrorOperacion(
+                "No se pudieron preparar los lotes de Git.".into(),
+            ));
+        }
+
+        let (ok, cambios, _) = self.ejecutar_git(
+            Some(&self.directorio_clon),
+            &["diff", "--cached", "--name-only", "--", ruta],
+        )?;
+
+        if !ok {
+            return Err(ErrorTransporte::ErrorOperacion(
+                "No se pudieron revisar los lotes de Git.".into(),
+            ));
+        }
+
+        if !cambios.trim().is_empty() {
+            let (ok, _, _) = self.ejecutar_git(
+                Some(&self.directorio_clon),
+                &[
+                    "-c",
+                    "user.name=Cuentas Claras",
+                    "-c",
+                    "user.email=sync@cuentas-claras.local",
+                    "commit",
+                    "-m",
+                    mensaje,
+                    "--",
+                    ruta,
+                ],
+            )?;
+
+            if !ok {
+                return Err(ErrorTransporte::ErrorOperacion(
+                    "No se pudieron confirmar los lotes de Git.".into(),
+                ));
+            }
+        }
+
+        Ok(())
+    }
 }
 
 fn crear_script_askpass_temporal() -> Result<PathBuf, ErrorTransporte> {
@@ -653,7 +705,8 @@ impl TransporteSincronizacion for TransporteGit {
                 Some(&self.directorio_clon),
                 &["remote", "set-url", "origin", &self.url_remota],
             );
-
+            // Puede que haya quedado un lote sin publicar al cerrar la aplicacion
+            self.confirmar_lotes_locales("Recuperar lotes de sincronizacion")?;
             let (ok_fetch, _, stderr_fetch) =
                 self.ejecutar_git(Some(&self.directorio_clon), &["fetch", "origin"])?;
             if !ok_fetch {
@@ -735,37 +788,7 @@ impl TransporteSincronizacion for TransporteGit {
     }
 
     fn publicar(&mut self, mensaje: &str) -> Result<ResultadoPublicacion, ErrorTransporte> {
-        let (ok_add, _, stderr_add) =
-            self.ejecutar_git(Some(&self.directorio_clon), &["add", "dispositivos"])?;
-        if !ok_add {
-            return Err(ErrorTransporte::ErrorOperacion(format!(
-                "No se pudieron preparar los archivos para publicar en Git: {}",
-                stderr_add.trim()
-            )));
-        }
-
-        let (ok_status, stdout_status, _) =
-            self.ejecutar_git(Some(&self.directorio_clon), &["status", "--porcelain"])?;
-        if ok_status && !stdout_status.trim().is_empty() {
-            let (ok_commit, _, stderr_commit) = self.ejecutar_git(
-                Some(&self.directorio_clon),
-                &[
-                    "-c",
-                    "user.name=Cuentas Claras",
-                    "-c",
-                    "user.email=sync@cuentas-claras.local",
-                    "commit",
-                    "-m",
-                    mensaje,
-                ],
-            )?;
-            if !ok_commit {
-                return Err(ErrorTransporte::ErrorOperacion(format!(
-                    "No se pudo confirmar el lote local en Git: {}",
-                    stderr_commit.trim()
-                )));
-            }
-        }
+        self.confirmar_lotes_locales(mensaje)?;
 
         if !self.head_tiene_commits()? {
             return Ok(ResultadoPublicacion::Publicado);

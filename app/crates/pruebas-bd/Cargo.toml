@@ -1,0 +1,27 @@
+[package]
+name = "cuentas-claras-pruebas-bd"
+version = "0.1.0"
+description = "Pruebas de integracion de la base de datos local"
+authors = ["CompuPapis"]
+license = "MIT"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[dev-dependencies]
+cuentas-claras-dominio = { path = "../dominio" }
+cuentas-claras-aplicacion = { path = "../aplicacion" }
+
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rust_decimal = { version = "1.36", features = ["serde-with-str"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+uuid = { version = "1.10", features = ["v4", "serde"] }
+
+argon2 = "0.5"
+ring = "0.17"
+base64 = "0.22"
+zeroize = "1"
+sha2 = "0.10"
+keyring = { version = "3.6", default-features = false }

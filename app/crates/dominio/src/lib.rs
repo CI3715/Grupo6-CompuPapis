@@ -9,15 +9,42 @@ pub use valores::*;
 mod categorias;
 pub use categorias::*;
 
+mod categorias_historicas;
+pub use categorias_historicas::{id_categoria_gasto_grupo, id_categoria_historica};
+mod presupuestos;
+pub use presupuestos::*;
+
 mod eventos;
 pub use eventos::*;
+mod eventos_e9;
+pub use eventos_e9::{TIPOS_EVENTOS_E9, validar_datos_evento_e9};
+
+mod sugerencias;
+pub use sugerencias::*;
+
+mod gasto_mensual;
+pub use gasto_mensual::*;
+
+mod avisos_presupuesto;
+pub use avisos_presupuesto::*;
+
+mod informe_gastos;
+pub use informe_gastos::*;
 
 mod proyeccion;
 pub use proyeccion::*;
 pub(crate) use proyeccion::{
     ProyeccionLibro, error_libro, proyectar_libro, sumar_exacto, validar_efecto_subtotal,
 };
-
+mod consultas_movimientos;
+pub use consultas_movimientos::*;
+mod consultas_presupuestos;
+pub use consultas_presupuestos::*;
+mod consultas_gastos;
+pub use consultas_gastos::*;
+mod valoraciones_gastos;
+pub(crate) use valoraciones_gastos::HistorialValoraciones;
+pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }
@@ -29,10 +56,48 @@ pub trait GeneradorId {
 pub use GeneradorId as GeneradorIdDominio;
 pub use Reloj as RelojDominio;
 
+pub const TIPOS_EVENTOS_CATEGORIAS: [&str; 6] = [
+    "CategoriaCreada",
+    "MovimientoRegistrado",
+    "CategoriaJerarquicaCreada",
+    "CategoriaRenombrada",
+    "CategoriaArchivada",
+    "CategoriaEliminada",
+];
+
 pub trait RepositorioEventos {
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String>;
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String>;
+    fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut nuevos = Vec::new();
 
+        for ev in self.obtener_eventos()? {
+            if TIPOS_EVENTOS_E9.contains(&ev.tipo.as_str()) {
+                nuevos.push(ev);
+            }
+        }
+
+        let ordenados = ordenar_eventos_determinista(&nuevos);
+        Ok(ordenados.into_iter().cloned().collect())
+    }
+
+    fn obtener_eventos_categorias(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut eventos = self.obtener_eventos()?;
+
+        eventos.retain(|ev| TIPOS_EVENTOS_CATEGORIAS.contains(&ev.tipo.as_str()));
+
+        Ok(eventos)
+    }
+    fn obtener_eventos_historial_presupuestos(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut eventos = self.obtener_eventos()?;
+
+        eventos.retain(|ev| {
+            let tipo = ev.tipo.as_str();
+            TIPOS_EVENTOS_CATEGORIAS.contains(&tipo) || TIPOS_EVENTOS_PRESUPUESTOS.contains(&tipo)
+        });
+
+        Ok(eventos)
+    }
     /// Solo para eventos recién creados: conserva el orden causal si el reloj retrocede.
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
         let mut nuevo = evento.clone();
@@ -366,9 +431,8 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
                     && c.nombre.to_lowercase() == cat_limpia.to_lowercase()
             })
         });
-    let cat_encontrada = seleccion.map(categoria_plana);
 
-    let cat_nombre_oficial = match &cat_encontrada {
+    let cat_nombre_oficial = match seleccion {
         Some(c) => c.nombre.clone(),
         None => {
             if proyeccion
