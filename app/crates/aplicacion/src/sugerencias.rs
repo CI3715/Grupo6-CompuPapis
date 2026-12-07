@@ -219,6 +219,9 @@ where
         ErrorDominio::nuevo("almacenamiento", "No se pudieron cargar las categorías.")
     })?;
     let categorias = proyectar_categorias(&eventos)?;
+    let guardada = repo.obtener_categoria_grupo(grupo_id).map_err(|_| {
+        ErrorDominio::nuevo("almacenamiento", "No se pudo leer la categoría del grupo.")
+    })?;
     let padres: HashMap<&str, &CategoriaJerarquica> = categorias
         .iter()
         .filter(|c| {
@@ -228,7 +231,8 @@ where
         .collect();
     Ok(categorias
         .iter()
-        .find(|c| etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida.as_str()))
+        .find(|c| guardada.as_deref() == Some(c.id.as_str()) && etiqueta_categoria_activa(c, &padres).is_some())
+        .or_else(|| categorias.iter().find(|c| etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida.as_str())))
         .map(|c| c.id.clone()))
 }
 
@@ -274,7 +278,16 @@ where
         )
     })?;
 
-    repo.guardar_categoria_grupo(grupo, &oficial).map_err(|_| {
+    let padres: HashMap<&str, &CategoriaJerarquica> = categorias
+        .iter()
+        .filter(|c| c.tipo == TipoMovimiento::Gasto && c.padre_id.is_none() && !c.archivada && !c.eliminada)
+        .map(|c| (c.id.as_str(), c))
+        .collect();
+    let categoria_id = categorias.iter().find(|c| c.id == limpia && etiqueta_categoria_activa(c, &padres).is_some())
+        .or_else(|| categorias.iter().find(|c| etiqueta_categoria_activa(c, &padres).as_deref() == Some(oficial.as_str())))
+        .map(|c| c.id.as_str())
+        .ok_or_else(|| ErrorDominio::nuevo("categoria", "La categoría elegida no está disponible."))?;
+    repo.guardar_categoria_grupo(grupo, categoria_id).map_err(|_| {
         ErrorDominio::nuevo(
             "almacenamiento",
             "No se pudo guardar la categoría del grupo.",
@@ -525,6 +538,11 @@ mod tests {
             categoria_efectiva_grupo(&repo, "g1").unwrap(),
             "Alimentación › Delivery"
         );
+
+        // La selección se conserva por identificador al renombrar.
+        crate::categorias::renombrar_categoria_jerarquica(&mut repo, &delivery.id, "Comida a domicilio", "pc", &reloj, &ids).unwrap();
+        assert_eq!(obtener_categoria_grupo(&repo, "g1").unwrap().as_deref(), Some("Alimentación › Comida a domicilio"));
+        assert_eq!(id_categoria_efectiva_grupo(&repo, "g1").unwrap().as_deref(), Some(delivery.id.as_str()));
 
         // Rechaza categoría de ingreso o inexistente
         assert!(elegir_categoria_grupo(&repo, "g1", Some("Salario")).is_err());

@@ -1,9 +1,4 @@
-/**
- * Adaptador de integración para la parte de Elías (Entrega 9):
- * - Intenta invocar los comandos Tauri del backend cuando estén disponibles.
- * - Mientras el equipo integra el backend de la Entrega 9, funciona con datos de prueba
- *   y almacenamiento local en el dispositivo (nunca envía textos de compras al servidor).
- */
+/** Adaptador Tauri para las sugerencias y categorías de grupo locales. */
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
@@ -30,7 +25,7 @@ export {
 
 /**
  * Consulta la sugerencia de categoría al backend Tauri (`sugerir_categoria`)
- * y, si el comando aún no está integrado, calcula la sugerencia localmente con datos de prueba.
+ * usando el catálogo y el historial reales del libro local.
  */
 export async function consultarSugerenciaCategoria(
   texto: string,
@@ -46,7 +41,7 @@ export async function consultarSugerenciaCategoria(
 
 /**
  * Obtiene la categoría configurada para un grupo (null si usa "Otros gastos" por defecto).
- * Intenta primero el comando Tauri `obtener_categoria_grupo` y cae a almacenamiento local.
+ * Consulta el comando Tauri `obtener_categoria_grupo`.
  */
 export async function obtenerCategoriaGrupo(
   usuarioId: string,
