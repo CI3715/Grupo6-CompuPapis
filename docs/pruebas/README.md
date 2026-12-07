@@ -834,3 +834,16 @@ Para estas pruebas lo primero que hacemos es mandar 2 resoluciones, una para una
 Luego mandamos un conflicto junto con una resolución válida para ver si el gasto queda en la cuenta que elegimos. También mandamos varias resoluciones en distinto orden para ver que se tome la última según la fecha de registro, el dispositivo y el id.
 
 Y por último vemos qué pasa si los gastos tienen otros datos distintos aparte de la cuenta, pues en ese caso el conflicto no se debería resolver con solo cambiar la cuenta.
+
+
+#### 11. Recuperación de sincronizaciones interrumpidas
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml reintento_sync
+```
+
+Para estas pruebas lo primero que hacemos es provocar fallos al guardar los eventos, los conflictos y los marcadores en SQLite, luego cerramos y volvemos a abrir el libro para ver que no se haya guardado solo una parte del lote. Quitamos el fallo y volvemos a sincronizar para revisar los eventos, los conflictos y los saldos.
+
+También vemos qué pasa si falla la publicación después de recibir los eventos del otro libro, pues al volver a sincronizar no se deberían perder los conflictos ni crear otro lote con los mismos eventos. Hacemos algo parecido con una carpeta compartida, pero esta vez el lote ya está escrito y el fallo ocurre al guardar los marcadores o la fecha de la última sincronización.
+
+Y por último usamos un repositorio Git local para ver qué pasa si dejamos un lote sin publicar mientras otro dispositivo manda nuevos eventos. La idea es que los 2 libros acaben con los mismos eventos y saldos, que no se dupliquen los lotes y que no se mande el archivo que quedó a medio escribir. 

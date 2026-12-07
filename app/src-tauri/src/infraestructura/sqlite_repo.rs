@@ -3,7 +3,7 @@ use crate::domain::{
 };
 use crate::domain::EventoRechazado;
 use cuentas_claras_aplicacion::sincronizacion_personal::{
-    ConflictoSync, conflictos_para_guardar, conflictos_con_estado,
+    CLAVE_ULTIMA_SYNC, ConflictoSync, conflictos_para_guardar, conflictos_con_estado,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, params};
@@ -330,13 +330,26 @@ impl RepositorioSqlite {
         Ok(set)
     }
 
-    pub fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
-        self.abrir()?
-            .execute(
-                "INSERT OR IGNORE INTO sync_personal_lotes_leidos (destino_clave, lote_clave, leido_en) VALUES (?1, ?2, ?3)",
-                params![destino_clave, lote_clave, Utc::now().to_rfc3339()],
-            )
-            .map_err(|e| e.to_string())?;
+    // Usamos la misma conexion para guardar los marcadores
+    fn guardar_marcas_sync(
+        conn: &Connection, destino: &str, lotes: &[String], ids: &[String],
+    ) -> Result<(), String> {
+        for lote in lotes {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_personal_lotes_leidos
+                 (destino_clave, lote_clave, leido_en) VALUES (?1, ?2, ?3)",
+                params![destino, lote, Utc::now().to_rfc3339()],
+            ).map_err(|_| "No se pudo guardar el lote leido.".to_string())?;
+        }
+
+        for id in ids {
+            conn.execute(
+                "INSERT OR IGNORE INTO sync_personal_eventos_enviados
+                 (destino_clave, evento_id) VALUES (?1, ?2)",
+                params![destino, id],
+            ).map_err(|_| "No se pudo guardar el identificador del evento.".to_string())?;
+        }
+
         Ok(())
     }
 
@@ -357,23 +370,22 @@ impl RepositorioSqlite {
         Ok(set)
     }
 
-    pub fn marcar_eventos_enviados(
-        &self,
-        destino_clave: &str,
-        evento_ids: &[String],
+    pub fn confirmar_publicacion_sync(
+        &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
     ) -> Result<(), String> {
         let mut conn = self.abrir()?;
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
-        for id in evento_ids {
-            tx.execute(
-                "INSERT OR IGNORE INTO sync_personal_eventos_enviados (destino_clave, evento_id) VALUES (?1, ?2)",
-                params![destino_clave, id],
-            )
-            .map_err(|e| e.to_string())?;
-        }
-        tx.commit().map_err(|e| e.to_string())?;
-        Ok(())
+        let tx = conn.transaction().map_err(|_| "No se pudo iniciar la transaccion.".to_string())?;
+
+        Self::guardar_marcas_sync(&tx, destino, lotes, ids)?;
+
+        tx.execute(
+            "INSERT OR REPLACE INTO config_local (clave, valor) VALUES (?1, ?2)",
+            params![CLAVE_ULTIMA_SYNC, ultima],
+        ).map_err(|_| "No se pudo guardar la fecha de sincronizacion.".to_string())?;
+
+        tx.commit().map_err(|_| "No se pudo confirmar la sincronizacion.".to_string())
     }
+
     pub fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
         let mut conn = self.abrir()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -423,17 +435,23 @@ impl RepositorioSqlite {
         &mut self,
         entrantes: &[EventoLibro],
     ) -> Result<ResultadoFusion, String> {
-        self.fusionar_eventos_locales(entrantes, false)
+        self.fusionar_eventos_locales(entrantes, false, None)
     }
 
     pub fn fusionar_eventos_sync(
         &mut self, entrantes: &[EventoLibro],
     ) -> Result<ResultadoFusion, String> {
-        self.fusionar_eventos_locales(entrantes, true)
+        self.fusionar_eventos_locales(entrantes, true, None)
     }
-
+    pub fn recibir_lotes_sync(
+        &mut self, entrantes: &[EventoLibro], destino: &str,
+        lotes: &[String], ids: &[String],
+    ) -> Result<ResultadoFusion, String> {
+        self.fusionar_eventos_locales(entrantes, true, Some((destino, lotes, ids)))
+    }
     fn fusionar_eventos_locales(
         &mut self, entrantes: &[EventoLibro], guardar_conflictos: bool,
+        marcas: Option<(&str, &[String], &[String])>,
     ) -> Result<ResultadoFusion, String> {
         let mut conn = self
             .abrir()
@@ -478,6 +496,10 @@ impl RepositorioSqlite {
                     params![c.rechazo.evento_id, c.rechazo.tipo, c.rechazo.motivo, c.servidor_id],
                 ).map_err(|_| "No se pudo guardar el conflicto de sincronizacion.".to_string())?;
             }
+        }
+        // Si falla un marcador tampoco se guardan los eventos ni los conflictos
+        if let Some((destino, lotes, ids)) = marcas {
+            Self::guardar_marcas_sync(&tx, destino, lotes, ids)?;
         }
         tx.commit()
             .map_err(|_| "No se pudo terminar la importación.".to_string())?;
@@ -1220,10 +1242,11 @@ impl cuentas_claras_aplicacion::respaldo::RepositorioFusion for RepositorioSqlit
 impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizacionPersonal
     for RepositorioSqlite
 {
-    fn fusionar_eventos_sync(
-        &mut self, entrantes: &[EventoLibro],
+    fn recibir_lotes_sync(
+        &mut self, entrantes: &[EventoLibro], destino: &str,
+        lotes: &[String], ids: &[String],
     ) -> Result<ResultadoFusion, String> {
-        RepositorioSqlite::fusionar_eventos_sync(self, entrantes)
+        RepositorioSqlite::recibir_lotes_sync(self, entrantes, destino, lotes, ids)
     }
 
     fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
@@ -1244,18 +1267,13 @@ impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizaci
     fn lotes_leidos_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
         RepositorioSqlite::lotes_leidos_destino(self, destino_clave)
     }
-    fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
-        RepositorioSqlite::marcar_lote_leido(self, destino_clave, lote_clave)
-    }
     fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
         RepositorioSqlite::eventos_enviados_destino(self, destino_clave)
     }
-    fn marcar_eventos_enviados(
-        &self,
-        destino_clave: &str,
-        evento_ids: &[String],
+    fn confirmar_publicacion_sync(
+        &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
     ) -> Result<(), String> {
-        RepositorioSqlite::marcar_eventos_enviados(self, destino_clave, evento_ids)
+        RepositorioSqlite::confirmar_publicacion_sync(self, destino, lotes, ids, ultima)
     }
 }
 

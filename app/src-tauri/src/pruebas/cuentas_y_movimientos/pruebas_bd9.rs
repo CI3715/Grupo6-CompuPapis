@@ -3,7 +3,8 @@ use crate::sqlite_repo::{RepositorioSqlite, EventoCambioRecibido};
 use crate::respaldo::*;
 use crate::sincronizacion_personal::{
     TransporteCarpeta, InformeSyncPersonal,
-    ejecutar_sincronizacion_personal,
+    ejecutar_sincronizacion_personal, TransporteMemoria, TransporteGit, TransporteSincronizacion,
+    ejecutar_sincronizacion_personal_con_cifrador, CLAVE_ULTIMA_SYNC, MAX_REINTENTOS_PUBLICACION,
 };
 use crate::GeneradorUuid;
 
@@ -2114,4 +2115,329 @@ fn resolucion_sync_invalida_vuelve_a_dejar_pendiente_el_conflicto() {
     for ev in [original, valida, invalida] {
         assert!(eventos.contains(&ev));
     }
+}
+
+fn sincronizar_reintento(
+    repo: &mut RepositorioSqlite, transporte: &mut dyn TransporteSincronizacion,
+) -> Result<InformeSyncPersonal, ErrorDominio> {
+    ejecutar_sincronizacion_personal_con_cifrador(
+        repo, transporte, &CifradorMemoria::nuevo(), "destino-prueba", FRASE,
+    )
+}
+
+fn probar_fallo_recepcion(tabla: &str) {
+    let dir = LibroPrueba::nuevo();
+    let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
+    let mut transporte = TransporteMemoria::nuevo();
+    let antes = a.obtener_eventos().unwrap();
+
+    movimiento(&mut b, &c2, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+    sincronizar_reintento(&mut b, &mut transporte).unwrap();
+
+    // Hacemos que falle una de las escrituras en SQLite
+    let conn = Connection::open(dir.ruta("a")).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER fallo_recepcion BEFORE INSERT ON {tabla}
+         BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END;"
+    )).unwrap();
+    drop(conn);
+
+    assert!(sincronizar_reintento(&mut a, &mut transporte).is_err());
+    drop(a);
+
+    let mut a = dir.abrir("a");
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+    assert!(a.listar_conflictos_sync().unwrap().is_empty());
+    assert!(a.lotes_leidos_destino("destino-prueba").unwrap().is_empty());
+    assert!(a.eventos_enviados_destino("destino-prueba").unwrap().is_empty());
+    assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_none());
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "100.00");
+
+    // Quitamos el fallo y volvemos a recibir el mismo lote
+    let conn = Connection::open(dir.ruta("a")).unwrap();
+    conn.execute_batch("DROP TRIGGER fallo_recepcion;").unwrap();
+    drop(conn);
+
+    let inf = sincronizar_reintento(&mut a, &mut transporte).unwrap();
+    assert_eq!(inf.recibidos, 1);
+    assert_eq!(inf.rechazados.len(), 1);
+    assert_eq!(inf.conflictos_pendientes.len(), 1);
+    assert_eq!(inf.conflictos_pendientes[0].evento_id, original.id);
+    assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 1);
+    assert_eq!(a.eventos_enviados_destino("destino-prueba").unwrap().len(), b.obtener_eventos().unwrap().len());
+
+    let despues = a.obtener_eventos().unwrap();
+    assert_eq!(despues.len(), antes.len() + 1);
+
+    for ev in antes {
+        assert!(despues.contains(&ev));
+    }
+
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "105.00");
+    drop(a);
+
+    let mut a = dir.abrir("a");
+    let inf = sincronizar_reintento(&mut a, &mut transporte).unwrap();
+
+    assert_eq!(inf.recibidos, 0);
+    assert_eq!(inf.enviados, 0);
+    assert!(inf.rechazados.is_empty());
+    assert_eq!(inf.conflictos_pendientes.len(), 1);
+    assert_eq!(a.obtener_eventos().unwrap(), despues);
+    assert_eq!(transporte.total_lotes(), 1);
+}
+
+#[test]
+fn reintento_sync_falla_guardado_evento() {
+    probar_fallo_recepcion("eventos_libro");
+}
+
+#[test]
+fn reintento_sync_falla_guardado_conflicto() {
+    probar_fallo_recepcion("sync_personal_conflictos");
+}
+
+#[test]
+fn reintento_sync_falla_marca_lote_recibido() {
+    probar_fallo_recepcion("sync_personal_lotes_leidos");
+}
+
+#[test]
+fn reintento_sync_falla_marca_eventos_recibidos() {
+    probar_fallo_recepcion("sync_personal_eventos_enviados");
+}
+
+#[test]
+fn reintento_sync_publicacion_interrumpida() {
+    let dir = LibroPrueba::nuevo();
+    let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
+    let mut transporte = TransporteMemoria::nuevo();
+
+    movimiento(&mut b, &c2, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+    sincronizar_reintento(&mut b, &mut transporte).unwrap();
+
+    let antes = a.obtener_eventos().unwrap();
+    movimiento(&mut a, &c1, "ingreso", "10.00", "2026-11-30", "Salario", "Otro pago");
+
+    let nuevo = a.obtener_eventos().unwrap().into_iter()
+        .find(|ev| !antes.contains(ev)).unwrap();
+
+    // Recibimos los eventos de b pero falla la publicacion de los nuestros
+    transporte.simular_conflicto_remoto(MAX_REINTENTOS_PUBLICACION);
+    assert!(sincronizar_reintento(&mut a, &mut transporte).is_err());
+    assert_eq!(transporte.total_lotes(), 2);
+
+    let despues = a.obtener_eventos().unwrap();
+    assert_eq!(despues.len(), antes.len() + 2);
+    assert!(despues.contains(&original));
+    drop(a);
+
+    // Volvemos a abrir y hacemos que falle de nuevo
+    let mut a = dir.abrir("a");
+    transporte.simular_conflicto_remoto(MAX_REINTENTOS_PUBLICACION);
+
+    assert!(sincronizar_reintento(&mut a, &mut transporte).is_err());
+    assert_eq!(transporte.total_lotes(), 2);
+    assert_eq!(a.obtener_eventos().unwrap(), despues);
+
+    let conflictos = a.listar_conflictos_sync().unwrap();
+    assert_eq!(conflictos.len(), 1);
+    assert!(!conflictos[0].resuelto);
+    assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 1);
+    assert!(!a.eventos_enviados_destino("destino-prueba").unwrap().contains(&nuevo.id));
+    assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_none());
+    drop(a);
+
+    let mut a = dir.abrir("a");
+    let inf = sincronizar_reintento(&mut a, &mut transporte).unwrap();
+
+    assert_eq!(inf.recibidos, 0);
+    assert_eq!(inf.enviados, 0);
+    assert_eq!(inf.conflictos_pendientes, conflictos);
+    assert_eq!(a.obtener_eventos().unwrap(), despues);
+    assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 2);
+    assert!(a.eventos_enviados_destino("destino-prueba").unwrap().contains(&nuevo.id));
+    assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_some());
+    assert_eq!(transporte.total_lotes(), 2);
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "90.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "105.00");
+
+    sincronizar_reintento(&mut b, &mut transporte).unwrap();
+    assert!(b.obtener_eventos().unwrap().iter().any(|ev| eventos_equivalentes(ev, &nuevo)));
+
+    let inf = sincronizar_reintento(&mut b, &mut transporte).unwrap();
+    assert_eq!(inf.recibidos, 0);
+    assert_eq!(inf.enviados, 0);
+    assert_eq!(transporte.total_lotes(), 2);
+}
+
+fn probar_fallo_publicado(tabla: &str, condicion: &str) {
+    let dir = LibroPrueba::nuevo();
+    let mut a = dir.abrir("a");
+    let c = cuenta(&mut a, "Banco", "USD");
+
+    movimiento(&mut a, &c, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+
+    let antes = a.obtener_eventos().unwrap();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let mut transporte = TransporteCarpeta::nuevo(ruta);
+
+    let conn = Connection::open(dir.ruta("a")).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER fallo_publicado BEFORE INSERT ON {tabla} {condicion}
+         BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END;"
+    )).unwrap();
+    drop(conn);
+
+    // Se escribe el lote pero falla el guardado de los marcadores
+    assert!(sincronizar_reintento(&mut a, &mut transporte).is_err());
+
+    let lotes = transporte.listar_lotes().unwrap();
+    assert_eq!(lotes.len(), 1);
+    drop(a);
+
+    let mut a = dir.abrir("a");
+
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+    assert!(a.lotes_leidos_destino("destino-prueba").unwrap().is_empty());
+    assert!(a.eventos_enviados_destino("destino-prueba").unwrap().is_empty());
+    assert!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap().is_none());
+
+    let conn = Connection::open(dir.ruta("a")).unwrap();
+    conn.execute_batch("DROP TRIGGER fallo_publicado;").unwrap();
+    drop(conn);
+
+    let inf = sincronizar_reintento(&mut a, &mut transporte).unwrap();
+
+    assert_eq!(inf.enviados, 0);
+    assert_eq!(inf.recibidos, 0);
+    assert_eq!(transporte.listar_lotes().unwrap(), lotes);
+    assert_eq!(a.lotes_leidos_destino("destino-prueba").unwrap().len(), 1);
+    assert_eq!(a.eventos_enviados_destino("destino-prueba").unwrap().len(), antes.len());
+    assert_eq!(a.obtener_config_local(CLAVE_ULTIMA_SYNC).unwrap(), Some(inf.ultima_sincronizacion));
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+
+    let mut b = dir.abrir("b");
+    let inf = sincronizar_reintento(&mut b, &mut transporte).unwrap();
+
+    assert_eq!(inf.recibidos, antes.len());
+
+    let recibidos = b.obtener_eventos().unwrap();
+    assert_eq!(recibidos.len(), antes.len());
+
+    for ev in &antes {
+        assert!(recibidos.iter().any(|r| eventos_equivalentes(r, ev)));
+    }
+
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&b, &c).unwrap().saldo_actual, "105.00");
+
+    let inf = sincronizar_reintento(&mut b, &mut transporte).unwrap();
+    assert_eq!(inf.recibidos, 0);
+    assert_eq!(inf.enviados, 0);
+}
+
+#[test]
+fn reintento_sync_falla_marca_eventos_publicados() {
+    probar_fallo_publicado("sync_personal_eventos_enviados", "");
+}
+
+#[test]
+fn reintento_sync_falla_guardado_ultima_sync() {
+    probar_fallo_publicado("config_local", "WHEN NEW.clave = 'sync_personal_ultima'");
+}
+
+#[test]
+fn reintento_sync_git_con_lote_pendiente() {
+    let dir = LibroPrueba::nuevo();
+    let remoto = dir.0.join("remoto.git");
+
+    let salida = std::process::Command::new("git")
+        .args(["init", "--bare", "-b", "main"]).arg(&remoto).output().unwrap();
+    assert!(salida.status.success());
+
+    let ruta_a = dir.0.join("git-a");
+    let ruta_b = dir.0.join("git-b");
+    let url = remoto.to_string_lossy().to_string();
+
+    let mut ta = TransporteGit::nuevo(url.clone(), "main".into(), ruta_a.clone(), None);
+    let mut tb = TransporteGit::nuevo(url.clone(), "main".into(), ruta_b, None);
+
+    let mut a = dir.abrir("a");
+    let mut b = dir.abrir("b");
+
+    let c = cuenta(&mut b, "Banco", "USD");
+    sincronizar_reintento(&mut b, &mut tb).unwrap();
+    sincronizar_reintento(&mut a, &mut ta).unwrap();
+
+    let antes = a.obtener_eventos().unwrap();
+    movimiento(&mut a, &c, "ingreso", "5.00", "2026-11-30", "Salario", "Pago a");
+
+    let faltantes: Vec<_> = a.obtener_eventos().unwrap().into_iter()
+        .filter(|ev| !antes.contains(ev)).collect();
+
+    let datos = serializar_eventos_ndjson(&faltantes, RelojPrueba.ahora()).unwrap();
+    let bytes = CifradorMemoria::nuevo().cifrar(datos.as_bytes(), FRASE).unwrap();
+    let disp = a.dispositivo_id().unwrap();
+
+    ta.escribir_lote(&disp, "pendiente.ccsync", &bytes).unwrap();
+
+    // Simulamos que cerramos la aplicacion despues de hacer git add
+    let salida = std::process::Command::new("git").current_dir(&ruta_a)
+        .args(["add", "dispositivos"]).output().unwrap();
+
+    assert!(salida.status.success());
+
+    std::fs::write(
+        ruta_a.join("dispositivos").join(&disp).join(".lote.tmp-1"),
+        b"incompleto",
+    ).unwrap();
+
+    drop(ta);
+    drop(a);
+
+    // Mientras tanto b manda otro ingreso
+    movimiento(&mut b, &c, "ingreso", "7.00", "2026-11-30", "Salario", "Pago b");
+    sincronizar_reintento(&mut b, &mut tb).unwrap();
+
+    let mut a = dir.abrir("a");
+    let mut ta = TransporteGit::nuevo(url, "main".into(), ruta_a, None);
+    let inf = sincronizar_reintento(&mut a, &mut ta).unwrap();
+
+    assert_eq!(inf.recibidos, 1);
+    assert_eq!(inf.enviados, 0);
+    assert_eq!(ta.listar_lotes().unwrap().len(), 3);
+
+    let inf = sincronizar_reintento(&mut b, &mut tb).unwrap();
+    assert_eq!(inf.recibidos, 1);
+
+    let eventos_a = a.obtener_eventos().unwrap();
+    let eventos_b = b.obtener_eventos().unwrap();
+
+    assert_eq!(eventos_a.len(), eventos_b.len());
+
+    for ev in &eventos_a {
+        assert!(eventos_b.iter().any(|e| eventos_equivalentes(e, ev)));
+    }
+
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c).unwrap().saldo_actual, "112.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&b, &c).unwrap().saldo_actual, "112.00");
+
+    let inf = sincronizar_reintento(&mut a, &mut ta).unwrap();
+
+    assert_eq!(inf.recibidos, 0);
+    assert_eq!(inf.enviados, 0);
+    assert_eq!(ta.listar_lotes().unwrap().len(), 3);
+
+    let salida = std::process::Command::new("git").arg("--git-dir").arg(&remoto)
+        .args(["ls-tree", "-r", "--name-only", "main"]).output().unwrap();
+
+    assert!(salida.status.success());
+
+    let archivos = String::from_utf8(salida.stdout).unwrap();
+    assert!(!archivos.contains(".tmp-"));
+    assert_eq!(archivos.lines().filter(|l| l.ends_with(".ccsync")).count(), 3);
 }

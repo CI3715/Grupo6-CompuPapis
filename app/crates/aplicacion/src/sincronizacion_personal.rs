@@ -39,8 +39,9 @@ pub trait AlmacenSecretos {
 
 /// Puerto de persistencia local para la configuración y el estado de sincronización personal.
 pub trait RepositorioSincronizacionPersonal: RepositorioEventos + RepositorioFusion {
-    fn fusionar_eventos_sync(
-        &mut self, entrantes: &[EventoLibro],
+    fn recibir_lotes_sync(
+        &mut self, entrantes: &[EventoLibro], destino: &str,
+        lotes: &[String], ids: &[String],
     ) -> Result<ResultadoFusion, String>;
 
     fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String>;
@@ -49,13 +50,7 @@ pub trait RepositorioSincronizacionPersonal: RepositorioEventos + RepositorioFus
     fn obtener_config_local(&self, clave: &str) -> Result<Option<String>, String>;
     fn eliminar_config_local(&self, clave: &str) -> Result<(), String>;
     fn lotes_leidos_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String>;
-    fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String>;
-    fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String>;
-    fn marcar_eventos_enviados(
-        &self,
-        destino_clave: &str,
-        evento_ids: &[String],
-    ) -> Result<(), String>;
+
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -447,29 +442,33 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
                 ErrorDominio::nuevo("archivo", crate::respaldo::MENSAJE_FRASE_O_DANADO)
             })?;
             let (_enc, eventos) = parsear_eventos_ndjson(&plano_texto)?;
+            // Puede que tengamos lotes propios que no se llegaron a publicar
+            if lote.dispositivo_id == mi_dispositivo {
+                for ev in &eventos {
+                    pendientes_publicados.push(ev.id.clone());
+                }
 
-            for ev in &eventos {
-                ids_en_destino.push(ev.id.clone());
+                lotes_por_publicar.insert(clave_lote);
+            } else {
+                for ev in &eventos {
+                    ids_en_destino.push(ev.id.clone());
+                }
+
+                claves_lotes_nuevos.push(clave_lote);
             }
+
             eventos_recibidos_lotes.extend(eventos);
-            claves_lotes_nuevos.push(clave_lote);
         }
 
-        if !claves_lotes_nuevos.is_empty() {
-            let res_fusion = repo
-                .fusionar_eventos_sync(&eventos_recibidos_lotes)
-                .map_err(|e| ErrorDominio::nuevo("sincronizacion", &e))?;
+        if !claves_lotes_nuevos.is_empty() || !eventos_recibidos_lotes.is_empty() {
+            let res_fusion = repo.recibir_lotes_sync(
+                &eventos_recibidos_lotes, destino_clave,
+                &claves_lotes_nuevos, &ids_en_destino,
+            ).map_err(|e| ErrorDominio::nuevo("sincronizacion", &e))?;
 
             total_recibidos += res_fusion.nuevos;
             total_ya_existian += res_fusion.ya_existian;
             todos_rechazados.extend(res_fusion.rechazados);
-
-            for clave_lote in claves_lotes_nuevos {
-                repo.marcar_lote_leido(destino_clave, &clave_lote)
-                    .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-            }
-            repo.marcar_eventos_enviados(destino_clave, &ids_en_destino)
-                .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
         }
 
         // Paso 3: Enviar eventos locales que el destino todavía no tiene (RNF-10)
@@ -523,14 +522,6 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
             .map_err(|e| e.a_error_dominio())?
         {
             ResultadoPublicacion::Publicado => {
-                for clave in &lotes_por_publicar {
-                    repo.marcar_lote_leido(destino_clave, clave)
-                        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-                }
-                if !pendientes_publicados.is_empty() {
-                    repo.marcar_eventos_enviados(destino_clave, &pendientes_publicados)
-                        .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
-                }
                 let conflictos = consultar_conflictos_sync(repo, false)?;
 
                 for r in &mut todos_rechazados {
@@ -545,8 +536,11 @@ pub fn ejecutar_sincronizacion_personal_con_puertos(
                 let conflictos_pendientes = conflictos.into_iter()
                     .filter(|c| !c.resuelto).collect();
                 let ahora_iso = reloj.ahora().to_rfc3339();
-                repo.guardar_config_local(CLAVE_ULTIMA_SYNC, &ahora_iso)
-                    .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
+                let lotes: Vec<String> = lotes_por_publicar.into_iter().collect();
+
+                repo.confirmar_publicacion_sync(
+                    destino_clave, &lotes, &pendientes_publicados, &ahora_iso,
+                ).map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
                 return Ok(InformeSyncPersonal {
                     enviados: total_enviados,
                     recibidos: total_recibidos,
@@ -606,6 +600,21 @@ mod tests {
                 eventos_enviados: Mutex::new(HashMap::new()),
             }
         }
+        fn guardar_marcas_sync(&self, destino: &str, lotes: &[String], ids: &[String]) {
+            let mut leidos = self.lotes_leidos.lock().unwrap();
+            let lista = leidos.entry(destino.to_string()).or_default();
+
+            for lote in lotes {
+                lista.insert(lote.clone());
+            }
+
+            let mut enviados = self.eventos_enviados.lock().unwrap();
+            let lista = enviados.entry(destino.to_string()).or_default();
+
+            for id in ids {
+                lista.insert(id.clone());
+            }
+        }
     }
 
     impl RepositorioEventos for RepoSyncMemoria {
@@ -631,8 +640,9 @@ mod tests {
     }
 
     impl RepositorioSincronizacionPersonal for RepoSyncMemoria {
-        fn fusionar_eventos_sync(
-            &mut self, entrantes: &[EventoLibro],
+        fn recibir_lotes_sync(
+            &mut self, entrantes: &[EventoLibro], destino: &str,
+            lotes: &[String], ids: &[String],
         ) -> Result<ResultadoFusion, String> {
             let res = self.fusionar_eventos(entrantes)?;
             let nuevos = conflictos_para_guardar(&self.eventos, entrantes, &res.rechazados);
@@ -649,7 +659,7 @@ mod tests {
                     self.conflictos.push(c);
                 }
             }
-
+            self.guardar_marcas_sync(destino, lotes, ids);
             Ok(res)
         }
 
@@ -682,15 +692,6 @@ mod tests {
                 .cloned()
                 .unwrap_or_default())
         }
-        fn marcar_lote_leido(&self, destino_clave: &str, lote_clave: &str) -> Result<(), String> {
-            self.lotes_leidos
-                .lock()
-                .unwrap()
-                .entry(destino_clave.into())
-                .or_default()
-                .insert(lote_clave.into());
-            Ok(())
-        }
         fn eventos_enviados_destino(&self, destino_clave: &str) -> Result<HashSet<String>, String> {
             Ok(self
                 .eventos_enviados
@@ -700,17 +701,11 @@ mod tests {
                 .cloned()
                 .unwrap_or_default())
         }
-        fn marcar_eventos_enviados(
-            &self,
-            destino_clave: &str,
-            evento_ids: &[String],
+        fn confirmar_publicacion_sync(
+            &self, destino: &str, lotes: &[String], ids: &[String], ultima: &str,
         ) -> Result<(), String> {
-            let mut guard = self.eventos_enviados.lock().unwrap();
-            let set = guard.entry(destino_clave.into()).or_default();
-            for id in evento_ids {
-                set.insert(id.clone());
-            }
-            Ok(())
+            self.guardar_marcas_sync(destino, lotes, ids);
+            self.guardar_config_local(CLAVE_ULTIMA_SYNC, ultima)
         }
     }
 
