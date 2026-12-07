@@ -646,6 +646,7 @@ mod tests {
             fecha: "2026-11-14".to_string(),
             monto: monto_desde_str("25.00", "USD"),
             incluye_centimos_redondeo: false,
+            categoria: None,
             categoria_id: None,
         };
         let mut datos_sin_cat_2 = datos_sin_cat_1.clone();
@@ -668,6 +669,7 @@ mod tests {
                 fecha: "2026-11-16".to_string(),
                 monto: monto_desde_str("60.00", "USD"),
                 incluye_centimos_redondeo: false,
+                categoria: None,
                 categoria_id: Some(sub_hotel.id.clone()),
             },
             &reloj,

@@ -456,11 +456,17 @@ export default function MisCuentasPage() {
       }));
     const historialTotal = [...historialCuenta, ...historialAprendido];
 
-    const propuesta = await consultarSugerenciaCategoria(
-      textoNota,
-      historialTotal,
-      categoriasConSubcategorias,
-    );
+    let propuesta: SugerenciaCategoria | null;
+    try {
+      propuesta = await consultarSugerenciaCategoria(
+        textoNota,
+        historialTotal,
+        categoriasConSubcategorias,
+      );
+    } catch (err: unknown) {
+      if (idSolicitud === solicitudSugerencia.current) setErrorMovimiento(normalizarError(err));
+      return;
+    }
     if (idSolicitud !== solicitudSugerencia.current) return;
 
     const siguiente = aplicarSugerenciaEnFormulario(
@@ -624,7 +630,10 @@ export default function MisCuentasPage() {
         sesionVencida={sesionVencida}
         onSesionVencida={marcarSesionVencida}
         cuentas={resumen.cuentas}
-        categorias={categorias}
+        categorias={categorias.map((categoria) => ({
+          ...categoria,
+          nombrePadre: categorias.find((padre) => padre.id === categoria.padreId)?.nombre ?? null,
+        }))}
         sincronizar={sync.sincronizar}
         ultimaSync={sync.ultimaSync}
         alCambiarLibro={cargarDatos}

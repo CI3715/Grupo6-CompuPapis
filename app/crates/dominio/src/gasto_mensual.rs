@@ -950,6 +950,7 @@ mod tests {
                 fecha: "2026-03-19".to_string(),
                 monto: monto_usd("40.00"),
                 incluye_centimos_redondeo: false,
+                categoria: None,
                 categoria_id: Some(cat_salud.clone()),
             },
         );
@@ -991,6 +992,7 @@ mod tests {
             fecha: "2026-03-21".to_string(),
             monto: monto_usd("25.00"),
             incluye_centimos_redondeo: false,
+            categoria: None,
             categoria_id: None,
         };
         let mut datos_cta2 = datos_cta1.clone();
@@ -1047,6 +1049,7 @@ mod tests {
             fecha: "2026-03-21".to_string(),
             monto: monto_usd("30.00"),
             incluye_centimos_redondeo: false,
+            categoria: None,
             categoria_id: None,
         };
         let ev_grupo = crear_evento("ev-4", "GastoDeGrupoAplicado", 4, &datos);
@@ -1099,6 +1102,7 @@ mod tests {
                 fecha: "2026-03-22".to_string(),
                 monto: monto_usd("15.00"),
                 incluye_centimos_redondeo: false,
+                categoria: None,
                 categoria_id: None,
             },
         );
@@ -1116,6 +1120,7 @@ mod tests {
                 fecha: "2026-03-23".to_string(),
                 monto: monto_usd("20.00"),
                 incluye_centimos_redondeo: false,
+                categoria: None,
                 categoria_id: None,
             },
         );

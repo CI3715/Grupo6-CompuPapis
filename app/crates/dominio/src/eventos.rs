@@ -254,6 +254,7 @@ mod pruebas_categoria_gasto_grupo {
             monto: Monto::nuevo(Decimal::new(centavos, 2), "USD").unwrap(),
             incluye_centimos_redondeo: false,
             categoria: categoria.map(str::to_string),
+            categoria_id: None,
         };
         EventoLibro {
             id,

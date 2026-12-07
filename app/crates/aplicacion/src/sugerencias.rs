@@ -231,8 +231,15 @@ where
         .collect();
     Ok(categorias
         .iter()
-        .find(|c| guardada.as_deref() == Some(c.id.as_str()) && etiqueta_categoria_activa(c, &padres).is_some())
-        .or_else(|| categorias.iter().find(|c| etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida.as_str())))
+        .find(|c| {
+            guardada.as_deref() == Some(c.id.as_str())
+                && etiqueta_categoria_activa(c, &padres).is_some()
+        })
+        .or_else(|| {
+            categorias.iter().find(|c| {
+                etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida.as_str())
+            })
+        })
         .map(|c| c.id.clone()))
 }
 
@@ -280,19 +287,30 @@ where
 
     let padres: HashMap<&str, &CategoriaJerarquica> = categorias
         .iter()
-        .filter(|c| c.tipo == TipoMovimiento::Gasto && c.padre_id.is_none() && !c.archivada && !c.eliminada)
+        .filter(|c| {
+            c.tipo == TipoMovimiento::Gasto && c.padre_id.is_none() && !c.archivada && !c.eliminada
+        })
         .map(|c| (c.id.as_str(), c))
         .collect();
-    let categoria_id = categorias.iter().find(|c| c.id == limpia && etiqueta_categoria_activa(c, &padres).is_some())
-        .or_else(|| categorias.iter().find(|c| etiqueta_categoria_activa(c, &padres).as_deref() == Some(oficial.as_str())))
+    let categoria_id = categorias
+        .iter()
+        .find(|c| c.id == limpia && etiqueta_categoria_activa(c, &padres).is_some())
+        .or_else(|| {
+            categorias.iter().find(|c| {
+                etiqueta_categoria_activa(c, &padres).as_deref() == Some(oficial.as_str())
+            })
+        })
         .map(|c| c.id.as_str())
-        .ok_or_else(|| ErrorDominio::nuevo("categoria", "La categoría elegida no está disponible."))?;
-    repo.guardar_categoria_grupo(grupo, categoria_id).map_err(|_| {
-        ErrorDominio::nuevo(
-            "almacenamiento",
-            "No se pudo guardar la categoría del grupo.",
-        )
-    })?;
+        .ok_or_else(|| {
+            ErrorDominio::nuevo("categoria", "La categoría elegida no está disponible.")
+        })?;
+    repo.guardar_categoria_grupo(grupo, categoria_id)
+        .map_err(|_| {
+            ErrorDominio::nuevo(
+                "almacenamiento",
+                "No se pudo guardar la categoría del grupo.",
+            )
+        })?;
     Ok(Some(oficial))
 }
 
@@ -376,13 +394,14 @@ mod tests {
             "movimiento_id": format!("mov-{id}"),
             "cuenta_id": "cta-1",
             "tipo": "gasto",
+            "monto": {"cantidad": "1.00", "moneda": "USD"},
             "fecha": "2026-11-10",
             "categoria": categoria,
             "categoria_id": categoria_id,
             "nota": nota
         });
         repo.eventos.push(EventoLibro {
-            id,
+            id: format!("historial-{id}"),
             tipo: "MovimientoRegistrado".into(),
             momento_registro: momento,
             dispositivo_origen: "pc".into(),
@@ -540,9 +559,23 @@ mod tests {
         );
 
         // La selección se conserva por identificador al renombrar.
-        crate::categorias::renombrar_categoria_jerarquica(&mut repo, &delivery.id, "Comida a domicilio", "pc", &reloj, &ids).unwrap();
-        assert_eq!(obtener_categoria_grupo(&repo, "g1").unwrap().as_deref(), Some("Alimentación › Comida a domicilio"));
-        assert_eq!(id_categoria_efectiva_grupo(&repo, "g1").unwrap().as_deref(), Some(delivery.id.as_str()));
+        crate::categorias::renombrar_categoria_jerarquica(
+            &mut repo,
+            &delivery.id,
+            "Comida a domicilio",
+            "pc",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+        assert_eq!(
+            obtener_categoria_grupo(&repo, "g1").unwrap().as_deref(),
+            Some("Alimentación › Comida a domicilio")
+        );
+        assert_eq!(
+            id_categoria_efectiva_grupo(&repo, "g1").unwrap().as_deref(),
+            Some(delivery.id.as_str())
+        );
 
         // Rechaza categoría de ingreso o inexistente
         assert!(elegir_categoria_grupo(&repo, "g1", Some("Salario")).is_err());

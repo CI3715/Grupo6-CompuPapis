@@ -2024,7 +2024,7 @@ fn resolucion_sync_cuenta_inexistente() {
     let antes = a.obtener_eventos().unwrap();
     let res = resolucion_prueba(&original, "cuenta-inexistente", 1);
 
-    b.fusionar_eventos(&[res.clone()]).unwrap();
+    b.fusionar_eventos(std::slice::from_ref(&res)).unwrap();
     sincronizar(&mut b, ruta.clone());
     let inf = sincronizar(&mut a, ruta);
 
@@ -2126,7 +2126,7 @@ fn resolucion_sync_valida_en_el_mismo_lote() {
 
     let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
     let res = resolucion_prueba(&original, &c2, 1);
-    b.fusionar_eventos(&[res.clone()]).unwrap();
+    b.fusionar_eventos(std::slice::from_ref(&res)).unwrap();
 
     sincronizar(&mut b, ruta.clone());
     let inf = sincronizar(&mut a, ruta);
@@ -2271,7 +2271,8 @@ fn resolucion_sync_invalida_vuelve_a_dejar_pendiente_el_conflicto() {
     );
 
     let invalida = resolucion_prueba(&original, "cuenta-inexistente", 2);
-    a.fusionar_eventos_sync(&[invalida.clone()]).unwrap();
+    a.fusionar_eventos_sync(std::slice::from_ref(&invalida))
+        .unwrap();
     drop(a);
 
     let a = dir.abrir("a");
