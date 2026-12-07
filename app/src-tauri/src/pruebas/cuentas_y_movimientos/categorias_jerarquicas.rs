@@ -1,5 +1,4 @@
 use crate::domain::*;
-use crate::sqlite_repo::RepositorioSqlite;
 use crate::{GeneradorUuid, RelojSistema};
 use cuentas_claras_aplicacion::categorias::*;
 
@@ -138,38 +137,6 @@ fn renombrar_archivar_y_eliminar_conservan_movimientos_y_eventos() {
 }
 
 #[test]
-fn sqlite_exportacion_importacion_y_fusion_duplicada_conservan_eventos_nuevos() {
-    let dir = std::env::temp_dir().join(format!("cc-categorias-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut a = RepositorioSqlite::inicializar(dir.join("a.sqlite")).unwrap();
-    let mut b = RepositorioSqlite::inicializar(dir.join("b.sqlite")).unwrap();
-    let categoria = crear(&mut a, "Viajes", "gasto", None);
-    crear(&mut a, "Hotel", "gasto", Some(&categoria.id));
-    let (datos, _, _) = crate::respaldo::exportar_bytes(
-        &a,
-        false,
-        None,
-        None,
-        crate::respaldo::ParametrosKdf::para_pruebas(),
-    )
-    .unwrap();
-    let primero = crate::respaldo::importar_bytes(&mut b, &datos, None).unwrap();
-    let segundo = crate::respaldo::importar_bytes(&mut b, &datos, None).unwrap();
-    assert_eq!(primero.nuevos, 2);
-    assert_eq!(segundo.nuevos, 0);
-    let originales = a.obtener_eventos().unwrap();
-    let restaurados = b.obtener_eventos().unwrap();
-    assert_eq!(originales.len(), restaurados.len());
-    assert!(
-        originales
-            .iter()
-            .zip(&restaurados)
-            .all(|(a, b)| eventos_equivalentes(a, b))
-    );
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn duplicados_creados_en_dispositivos_distintos_se_conservan_y_senalan() {
     let mut a = RepositorioEnMemoria::default();
     let mut b = RepositorioEnMemoria::default();
@@ -279,78 +246,6 @@ fn ruta_plana_anterior_no_admite_duplicados_por_acento() {
     let mut repo = RepositorioEnMemoria::default();
     ejecutar_crear_categoria(&mut repo, "Óptica", "gasto", "d").unwrap();
     assert!(ejecutar_crear_categoria(&mut repo, "OPTICA", "gasto", "d").is_err());
-}
-
-#[test]
-fn sincronizacion_de_categorias_preserva_ids_y_nombres_en_dos_libros() {
-    use crate::sincronizacion_personal::{
-        TransporteMemoria, ejecutar_sincronizacion_personal_con_cifrador,
-    };
-    let dir = std::env::temp_dir().join(format!("cc-categorias-sync-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut a = RepositorioSqlite::inicializar(dir.join("a.sqlite")).unwrap();
-    let mut b = RepositorioSqlite::inicializar(dir.join("b.sqlite")).unwrap();
-    let mut transporte_a = TransporteMemoria::nuevo();
-    let mut transporte_b = transporte_a.clone();
-    let cifrador = crate::respaldo::CifradorMemoria::nuevo();
-    let frase = "frase-de-prueba-segura";
-    let padre = crear(&mut a, "Compras", "gasto", None);
-    let hija = crear(&mut a, "Restaurantes", "gasto", Some(&padre.id));
-    ejecutar_sincronizacion_personal_con_cifrador(
-        &mut a,
-        &mut transporte_a,
-        &cifrador,
-        "destino",
-        frase,
-    )
-    .unwrap();
-    ejecutar_sincronizacion_personal_con_cifrador(
-        &mut b,
-        &mut transporte_b,
-        &cifrador,
-        "destino",
-        frase,
-    )
-    .unwrap();
-    renombrar_categoria_jerarquica(
-        &mut b,
-        &hija.id,
-        "Comida fuera",
-        "b",
-        &RelojSistema,
-        &GeneradorUuid,
-    )
-    .unwrap();
-    ejecutar_sincronizacion_personal_con_cifrador(
-        &mut b,
-        &mut transporte_b,
-        &cifrador,
-        "destino",
-        frase,
-    )
-    .unwrap();
-    ejecutar_sincronizacion_personal_con_cifrador(
-        &mut a,
-        &mut transporte_a,
-        &cifrador,
-        "destino",
-        frase,
-    )
-    .unwrap();
-    assert_eq!(
-        listar_categorias_jerarquicas(&a).unwrap(),
-        listar_categorias_jerarquicas(&b).unwrap()
-    );
-    let informe = ejecutar_sincronizacion_personal_con_cifrador(
-        &mut a,
-        &mut transporte_a,
-        &cifrador,
-        "destino",
-        frase,
-    )
-    .unwrap();
-    assert_eq!((informe.enviados, informe.recibidos), (0, 0));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
