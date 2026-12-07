@@ -4,8 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/app/AppShell";
+import AvisosPresupuestoBanner from "@/app/AvisosPresupuestoBanner";
 import PantallaCategorias from "@/app/categorias";
+import PantallaInformeGastos from "@/app/informe-gastos";
 import PantallaPatrimonio from "@/app/patrimonio";
+import PantallaPresupuestos from "@/app/presupuestos";
 import PantallaRespaldo from "@/app/respaldo";
 import DiagnosticoLibro from "@/app/diagnostico-libro";
 import PantallaSocial from "@/app/social";
@@ -30,6 +33,7 @@ import {
   rutaCategoriaActiva,
 } from "@/lib/opcionesCategoria";
 import type {
+  AvisoPresupuesto,
   Categoria,
   CategoriaNodo,
   DetalleCuenta,
@@ -40,6 +44,7 @@ import type {
   Movimiento,
   MovimientoHistorialSugerencia,
   Pantalla,
+  ResultadoRegistroMovimiento,
   ResumenCuentas,
   SugerenciaCategoria,
 } from "@/lib/tipos";
@@ -114,7 +119,9 @@ interface EvaluacionMovimiento {
 }
 
 async function leerNodosCategorias(): Promise<CategoriaNodo[]> {
-  const nodos = await invoke<(CategoriaNodo & { duplicada: boolean })[]>("listar_categorias_jerarquicas");
+  const nodos = await invoke<(CategoriaNodo & { duplicada: boolean })[]>(
+    "listar_categorias_jerarquicas",
+  );
   return nodos.map((n) => ({ ...n, hermanaDuplicada: n.duplicada }));
 }
 
@@ -208,6 +215,9 @@ export default function MisCuentasPage() {
   );
   const [advertenciaSaldoNegativo, setAdvertenciaSaldoNegativo] =
     useState(false);
+  const [avisosPresupuesto, setAvisosPresupuesto] = useState<
+    AvisoPresupuesto[]
+  >([]);
   const selectCategoriaRef = useRef<HTMLSelectElement | null>(null);
   const solicitudSugerencia = useRef(0);
 
@@ -400,9 +410,7 @@ export default function MisCuentasPage() {
 
     // En gastos se deja vacío para no adivinar "Otros gastos" cuando no hay sugerencia (RF-INF-06)
     const inicialCat =
-      tipoMov === "gasto"
-        ? ""
-        : primeraCategoriaId(nodos, tipoMov);
+      tipoMov === "gasto" ? "" : primeraCategoriaId(nodos, tipoMov);
     setCategoriaMovimiento(inicialCat);
     setSeleccionManualCategoria(false);
     setSugerenciaCategoria(null);
@@ -464,7 +472,8 @@ export default function MisCuentasPage() {
         categoriasConSubcategorias,
       );
     } catch (err: unknown) {
-      if (idSolicitud === solicitudSugerencia.current) setErrorMovimiento(normalizarError(err));
+      if (idSolicitud === solicitudSugerencia.current)
+        setErrorMovimiento(normalizarError(err));
       return;
     }
     if (idSolicitud !== solicitudSugerencia.current) return;
@@ -524,14 +533,17 @@ export default function MisCuentasPage() {
         setAdvertenciaSaldoNegativo(true);
         return;
       }
-      const nuevoDetalle = await invoke<DetalleCuenta>("registrar_movimiento", {
-        cuentaId: cuentaSeleccionadaId,
-        tipo: tipoMovimiento,
-        monto: montoMovimiento,
-        fecha: fechaMovimiento,
-        categoria: categoriaMovimiento,
-        nota: notaMovimiento || null,
-      });
+      const resultadoRegistro = await invoke<ResultadoRegistroMovimiento>(
+        "registrar_movimiento",
+        {
+          cuentaId: cuentaSeleccionadaId,
+          tipo: tipoMovimiento,
+          monto: montoMovimiento,
+          fecha: fechaMovimiento,
+          categoria: categoriaMovimiento,
+          nota: notaMovimiento || null,
+        },
+      );
       if (
         tipoMovimiento === "gasto" &&
         notaMovimiento.trim() &&
@@ -543,7 +555,8 @@ export default function MisCuentasPage() {
           fechaMovimiento,
         );
       }
-      setDetalleCuenta(nuevoDetalle);
+      setDetalleCuenta(resultadoRegistro);
+      setAvisosPresupuesto(resultadoRegistro.avisosPresupuesto ?? []);
       setMostrarFormMovimiento(false);
       setAdvertenciaSaldoNegativo(false);
       setSugerenciaCategoria(null);
@@ -632,7 +645,9 @@ export default function MisCuentasPage() {
         cuentas={resumen.cuentas}
         categorias={categorias.map((categoria) => ({
           ...categoria,
-          nombrePadre: categorias.find((padre) => padre.id === categoria.padreId)?.nombre ?? null,
+          nombrePadre:
+            categorias.find((padre) => padre.id === categoria.padreId)
+              ?.nombre ?? null,
         }))}
         sincronizar={sync.sincronizar}
         ultimaSync={sync.ultimaSync}
@@ -659,6 +674,21 @@ export default function MisCuentasPage() {
     );
   } else if (pantalla === "categorias") {
     contenidoPantalla = <PantallaCategorias />;
+  } else if (pantalla === "presupuestos") {
+    contenidoPantalla = (
+      <PantallaPresupuestos
+        onIrTasas={() => irAPantalla("tasas")}
+        onIrInforme={() => irAPantalla("informe")}
+        onIrCategorias={() => irAPantalla("categorias")}
+      />
+    );
+  } else if (pantalla === "informe") {
+    contenidoPantalla = (
+      <PantallaInformeGastos
+        onIrPresupuestos={() => irAPantalla("presupuestos")}
+        onIrTasas={() => irAPantalla("tasas")}
+      />
+    );
   } else if (pantalla === "respaldo") {
     contenidoPantalla = (
       <PantallaRespaldo
@@ -710,6 +740,16 @@ export default function MisCuentasPage() {
             Revisa el campo «{errorMovimiento.campo}»: {errorMovimiento.mensaje}
           </div>
         )}
+
+        <AvisosPresupuestoBanner
+          avisos={avisosPresupuesto}
+          obtenerSimbolo={obtenerSimbolo}
+          onVerPresupuestos={() => {
+            setAvisosPresupuesto([]);
+            irAPantalla("presupuestos");
+          }}
+          onCerrar={() => setAvisosPresupuesto([])}
+        />
 
         {/* Composición del saldo (Sección 2.3) */}
         <section className="section-block">
@@ -1005,11 +1045,11 @@ export default function MisCuentasPage() {
                     )}
                   </select>
 
-                {rutaCategoria && (
-                  <span className="field-hint">
-                    Categoría elegida: {rutaCategoria}
-                  </span>
-                )}
+                  {rutaCategoria && (
+                    <span className="field-hint">
+                      Categoría elegida: {rutaCategoria}
+                    </span>
+                  )}
 
                   {mostrarNuevaCategoria && (
                     <div className="inline-input-row">
