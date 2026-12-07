@@ -1710,3 +1710,204 @@ fn cambios_de_categorias_no_alteran_el_libro() {
     }
 }
 
+// Armamos 2 libros con el mismo gasto de grupo pero en cuentas diferentes
+fn libros_con_conflicto(
+    dir: &LibroPrueba,
+) -> (RepositorioSqlite, RepositorioSqlite, EventoLibro, String, String) {
+    let mut a = dir.abrir("a");
+    let mut b = dir.abrir("b");
+
+    let c1 = cuenta(&mut a, "Banco", "USD");
+    let c2 = cuenta(&mut a, "Efectivo", "USD");
+
+    b.fusionar_eventos(&a.obtener_eventos().unwrap()).unwrap();
+
+    let mut original = evento("GastoDeGrupoAplicado", json!({
+        "movimiento_id": uuid::Uuid::new_v4().to_string(),
+        "cuenta_id": c1,
+        "evento_servidor_id": uuid::Uuid::new_v4().to_string(),
+        "grupo_id": "grupo-1",
+        "gasto_id": "gasto-1",
+        "concepto": "Cena",
+        "fecha": "2026-12-01",
+        "monto": {"cantidad": "20.00", "moneda": "USD"},
+        "incluye_centimos_redondeo": false
+    }));
+
+    original.momento_registro = a.obtener_eventos().unwrap().iter()
+        .map(|e| e.momento_registro).max().unwrap() + chrono::Duration::seconds(1);
+
+    let mut otro = original.clone();
+    let mut datos: Value = serde_json::from_str(&otro.datos_json).unwrap();
+
+    datos["cuenta_id"] = json!(c2);
+    otro.datos_json = datos.to_string();
+
+    a.fusionar_eventos(&[original.clone()]).unwrap();
+    b.fusionar_eventos(&[otro]).unwrap();
+
+    (a, b, original, c1, c2)
+}
+
+#[test]
+fn conflicto_sync_sigue_pendiente_al_reabrir() {
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let (mut a, mut b, original, _, _) = libros_con_conflicto(&dir);
+    let antes = a.obtener_eventos().unwrap();
+
+    sincronizar(&mut b, ruta.clone());
+    let inf = sincronizar(&mut a, ruta);
+
+    assert_eq!(inf.rechazados.len(), 1);
+    assert_eq!(inf.conflictos_pendientes.len(), 1);
+
+    drop(a);
+
+    let a = dir.abrir("a");
+    let conflictos = a.listar_conflictos_sync().unwrap();
+
+    assert_eq!(conflictos, inf.conflictos_pendientes);
+    assert_eq!(conflictos[0].evento_id, original.id);
+    assert_eq!(conflictos[0].tipo, original.tipo);
+    assert!(!conflictos[0].motivo.is_empty());
+    assert!(!conflictos[0].resuelto);
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn conflicto_sync_no_se_duplica() {
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let (mut a, mut b, _, _, _) = libros_con_conflicto(&dir);
+
+    sincronizar(&mut b, ruta.clone());
+    let primera = sincronizar(&mut a, ruta.clone());
+
+    assert_eq!(primera.conflictos_pendientes.len(), 1);
+
+    for _ in 0..3 {
+        let inf = sincronizar(&mut a, ruta.clone());
+
+        assert!(inf.rechazados.is_empty());
+        assert_eq!(inf.conflictos_pendientes, primera.conflictos_pendientes);
+        assert_eq!(a.listar_conflictos_sync().unwrap().len(), 1);
+    }
+
+    // Leemos el lote de nuevo
+    let conn = Connection::open(dir.ruta("a")).unwrap();
+    conn.execute("DELETE FROM sync_personal_lotes_leidos", []).unwrap();
+    drop(conn);
+
+    let inf = sincronizar(&mut a, ruta);
+
+    assert_eq!(inf.rechazados.len(), 1);
+    assert_eq!(inf.conflictos_pendientes.len(), 1);
+    assert_eq!(a.listar_conflictos_sync().unwrap().len(), 1);
+}
+
+#[test]
+fn conflicto_sync_resuelto_se_conserva_al_reabrir() {
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
+
+    sincronizar(&mut b, ruta.clone());
+    sincronizar(&mut a, ruta.clone());
+
+    let antes = a.obtener_eventos().unwrap();
+
+    a.resolver_conflicto_gasto_grupo(&original.id, &c2).unwrap();
+
+    drop(a);
+
+    let mut a = dir.abrir("a");
+    let conflictos = a.listar_conflictos_sync().unwrap();
+
+    assert_eq!(conflictos.len(), 1);
+    assert!(conflictos[0].resuelto);
+    assert_eq!(a.obtener_eventos().unwrap().len(), antes.len() + 1);
+
+    for ev in antes {
+        assert!(a.obtener_eventos().unwrap().contains(&ev));
+    }
+
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "100.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "80.00");
+
+    let inf = sincronizar(&mut a, ruta);
+
+    assert!(inf.conflictos_pendientes.is_empty());
+    assert_eq!(a.listar_conflictos_sync().unwrap(), conflictos);
+}
+
+#[test]
+fn conflicto_sync_no_impide_recibir_eventos_validos() {
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let (mut a, mut b, original, c1, c2) = libros_con_conflicto(&dir);
+    let antes = a.obtener_eventos().unwrap();
+
+    movimiento(&mut b, &c2, "ingreso", "5.00", "2026-11-30", "Salario", "Pago");
+
+    sincronizar(&mut b, ruta.clone());
+    let inf = sincronizar(&mut a, ruta);
+
+    assert_eq!(inf.recibidos, 1);
+    assert_eq!(inf.rechazados.len(), 1);
+    assert_eq!(inf.conflictos_pendientes[0].evento_id, original.id);
+
+    let despues = a.obtener_eventos().unwrap();
+
+    assert_eq!(despues.len(), antes.len() + 1);
+
+    for ev in antes {
+        assert!(despues.contains(&ev));
+    }
+
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c1).unwrap().saldo_actual, "80.00");
+    assert_eq!(ejecutar_obtener_detalle_cuenta(&a, &c2).unwrap().saldo_actual, "105.00");
+}
+
+#[test]
+fn conflicto_sync_generico_tambien_queda_guardado() {
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let mut a = dir.abrir("a");
+    let mut b = dir.abrir("b");
+
+    cuenta(&mut a, "Banco", "USD");
+
+    let original = a.obtener_eventos().unwrap()[0].clone();
+    let mut otro = original.clone();
+    let mut datos: Value = serde_json::from_str(&otro.datos_json).unwrap();
+
+    datos["nombre"] = json!("Otra cuenta");
+    otro.datos_json = datos.to_string();
+
+    b.fusionar_eventos(&[otro]).unwrap();
+
+    sincronizar(&mut b, ruta.clone());
+    sincronizar(&mut a, ruta);
+
+    drop(a);
+
+    let a = dir.abrir("a");
+    let conflictos = a.listar_conflictos_sync().unwrap();
+
+    assert_eq!(conflictos.len(), 1);
+    assert_eq!(conflictos[0].evento_id, original.id);
+    assert_eq!(conflictos[0].tipo, "CuentaCreada");
+    assert!(!conflictos[0].resuelto);
+    assert_eq!(a.obtener_eventos().unwrap(), vec![original]);
+}

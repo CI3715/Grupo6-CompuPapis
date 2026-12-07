@@ -1,6 +1,10 @@
 use crate::domain::{
     EventoLibro, RepositorioEventos, ResultadoFusion, id_derivado_evento_servidor,
 };
+use crate::domain::EventoRechazado;
+use cuentas_claras_aplicacion::sincronizacion_personal::{
+    ConflictoSync, conflictos_para_guardar, conflictos_con_estado,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -191,7 +195,16 @@ impl RepositorioSqlite {
             [],
         )
         .map_err(|e| e.to_string())?;
-
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS sync_personal_conflictos (
+                evento_id TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                motivo TEXT NOT NULL,
+                servidor_id TEXT,
+                PRIMARY KEY (evento_id, tipo)
+            )",
+            [],
+        ).map_err(|e| e.to_string())?;
         conn.execute_batch(
             "CREATE TRIGGER IF NOT EXISTS impedir_modificar_eventos
              BEFORE UPDATE ON eventos_libro
@@ -361,10 +374,66 @@ impl RepositorioSqlite {
         tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
+    pub fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
+        let mut conn = self.abrir()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut conflictos = Vec::new();
+
+        let mut stmt = tx.prepare(
+            "SELECT evento_id, tipo, motivo, servidor_id FROM sync_personal_conflictos"
+        ).map_err(|e| e.to_string())?;
+
+        let filas = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        }).map_err(|e| e.to_string())?;
+
+        // Guardamos los datos de cada conflicto
+        for fila in filas {
+            let (id, tipo, motivo, servidor_id) = fila.map_err(|e| e.to_string())?;
+
+            let rechazo = EventoRechazado {
+                evento_id: id,
+                tipo,
+                motivo,
+                resuelto: false,
+            };
+
+            let conflicto = ConflictoSync {
+                rechazo,
+                servidor_id,
+            };
+
+            conflictos.push(conflicto);
+        }
+
+        drop(stmt);
+
+        if conflictos.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Revisamos que conflictos ya se resolvieron
+        let eventos = leer_eventos(&tx)?;
+        tx.commit().map_err(|e| e.to_string())?;
+
+        conflictos_con_estado(conflictos, &eventos)
+    }
 
     pub fn fusionar_eventos(
         &mut self,
         entrantes: &[EventoLibro],
+    ) -> Result<ResultadoFusion, String> {
+        self.fusionar_eventos_locales(entrantes, false)
+    }
+
+    pub fn fusionar_eventos_sync(
+        &mut self, entrantes: &[EventoLibro],
+    ) -> Result<ResultadoFusion, String> {
+        self.fusionar_eventos_locales(entrantes, true)
+    }
+
+    fn fusionar_eventos_locales(
+        &mut self, entrantes: &[EventoLibro], guardar_conflictos: bool,
     ) -> Result<ResultadoFusion, String> {
         let mut conn = self
             .abrir()
@@ -394,7 +463,22 @@ impl RepositorioSqlite {
             )
             .map_err(|_| "No se pudo guardar el evento.".to_string())?;
         }
+        // Guardamos los rechazos antes de confirmar la fusion.
+        if guardar_conflictos && !res.rechazados.is_empty() {
+            let libro = leer_eventos(&tx)?;
+            let conflictos = conflictos_para_guardar(&libro, entrantes, &res.rechazados);
 
+            for c in conflictos {
+                tx.execute(
+                    "INSERT INTO sync_personal_conflictos
+                    (evento_id, tipo, motivo, servidor_id) VALUES (?1, ?2, ?3, ?4)
+                    ON CONFLICT(evento_id, tipo) DO UPDATE SET servidor_id = CASE
+                        WHEN sync_personal_conflictos.servidor_id = excluded.servidor_id
+                        THEN excluded.servidor_id ELSE NULL END",
+                    params![c.rechazo.evento_id, c.rechazo.tipo, c.rechazo.motivo, c.servidor_id],
+                ).map_err(|_| "No se pudo guardar el conflicto de sincronizacion.".to_string())?;
+            }
+        }
         tx.commit()
             .map_err(|_| "No se pudo terminar la importación.".to_string())?;
 
@@ -1119,6 +1203,15 @@ impl cuentas_claras_aplicacion::respaldo::RepositorioFusion for RepositorioSqlit
 impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizacionPersonal
     for RepositorioSqlite
 {
+    fn fusionar_eventos_sync(
+        &mut self, entrantes: &[EventoLibro],
+    ) -> Result<ResultadoFusion, String> {
+        RepositorioSqlite::fusionar_eventos_sync(self, entrantes)
+    }
+
+    fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
+        RepositorioSqlite::listar_conflictos_sync(self)
+    }
     fn dispositivo_id(&self) -> Result<String, String> {
         RepositorioSqlite::dispositivo_id(self)
     }

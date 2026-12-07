@@ -830,6 +830,19 @@ fn resolver_conflicto_gasto_grupo(
 }
 
 #[tauri::command]
+fn consultar_conflictos_sync(
+    state: State<'_, AppState>,
+    solo_pendientes: Option<bool>,
+) -> Result<Vec<domain::EventoRechazado>, ErrorDominio> {
+    let repo = state.repo.lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+
+    sincronizacion_personal::consultar_conflictos_sync(
+        &*repo, solo_pendientes.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
 fn obtener_config_sync_personal(
     state: State<'_, AppState>,
 ) -> Result<sincronizacion_personal::EstadoConfigSyncPersonal, ErrorDominio> {
@@ -1001,6 +1014,7 @@ pub fn run() {
             verificar_archivo_cifrado,
             importar_copia_seguridad,
             resolver_conflicto_gasto_grupo,
+            consultar_conflictos_sync,
             obtener_config_sync_personal,
             guardar_config_sync_personal,
             limpiar_config_sync_personal,

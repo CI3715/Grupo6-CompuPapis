@@ -11,6 +11,45 @@ pub fn validar_proyeccion_eventos(eventos: &[EventoLibro]) -> Result<(), ErrorDo
     proyectar_libro(eventos).map(|_| ())
 }
 
+// Revisamos las decisiones que realmente quedaron aplicadas en el libro.
+pub fn resoluciones_gastos_aplicadas(
+    eventos: &[EventoLibro],
+) -> Result<HashSet<String>, ErrorDominio> {
+    let mut gastos = HashMap::new();
+    let mut decisiones = HashMap::new();
+
+    for ev in ordenar_eventos_determinista(eventos) {
+        if ev.tipo == "GastoDeGrupoAplicado" {
+            let d: DatosGastoDeGrupoAplicado =
+                serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+
+            gastos.entry(d.evento_servidor_id).or_insert(d.movimiento_id);
+        } else if ev.tipo == "GastoDeGrupoCuentaResuelta" {
+            let d: DatosGastoDeGrupoCuentaResuelta =
+                serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+
+            decisiones.insert(d.evento_servidor_id, d.cuenta_id);
+        }
+    }
+
+    let mut resueltas = HashSet::new();
+
+    if decisiones.is_empty() {
+        return Ok(resueltas);
+    }
+
+    let libro = proyectar_libro(eventos)?;
+
+    for (id, cuenta) in decisiones {
+        if let (Some(mov), Some(cta)) = (gastos.get(&id), libro.cuentas.get(&cuenta)) {
+            if cta.gastos_de_grupo.contains(mov) {
+                resueltas.insert(id);
+            }
+        }
+    }
+
+    Ok(resueltas)
+}
 // ==========================================
 // PROYECCIÓN DEL LIBRO (INV-04, INV-05, INV-13)
 // ==========================================

@@ -808,3 +808,17 @@ Volvemos a sincronizar y revisamos si ambos libros tienen los mismos eventos.
 Cerramos y abrimos los 2 libros y hacemos otra sincronización. En esta última no se deberian enviar ni recibir eventos, porque los 2 libros ya tienen la misma informacion.
 
 También revisamos que los 2 tengan el mismo presupuesto y que el saldo de la cuenta sea de 60 USD.
+
+#### 9. Conflictos pendientes de sincronización personal
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml conflicto_sync
+```
+
+Para estas pruebas cerramos y volvemos a abrir el libro para ver si se siguen guardando los conflictos que recibimos, también hacemos varias sincronizaciones para ver que no se guarde el mismo conflicto más de una vez, luego elegimos otra cuenta para resolver el conflicto del gasto y volvemos a abrir el libro para ver si se guardó el cambio y si el evento original sigue igual.
+
+También vemos qué pasa si recibimos un ingreso junto a un conflicto, pues el ingreso se debería guardar igual. Hacemos otra prueba con un conflicto al crear una cuenta.
+
+Usamos la tabla `sync_personal_conflictos` para guardar los conflictos sin tocar los eventos originales del libro ni los respaldos. En `rechazados` tenemos los eventos que no se pudieron añadir en la última sincronización y en `conflictosPendientes` los conflictos que aun debemos resolver.
+
+Para ver los conflictos desde la interfaz usamos `invoke("consultar_conflictos_sync", { soloPendientes: true })`. Si queremos ver los que ya resolvimos, cambiamos el `true` por `false`, pero no hace falta volver a sincronizar para verlos.
