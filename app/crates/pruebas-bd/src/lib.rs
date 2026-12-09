@@ -39,3 +39,8 @@ impl domain::GeneradorId for GeneradorUuid {
 #[cfg(test)]
 #[path = "../../../src-tauri/src/pruebas/cuentas_y_movimientos/pruebas_bd9.rs"]
 mod pruebas_bd9;
+
+
+#[cfg(test)]
+#[path = "../../../src-tauri/src/pruebas/cuentas_y_movimientos/pruebas_bd10.rs"]
+mod pruebas_bd10;

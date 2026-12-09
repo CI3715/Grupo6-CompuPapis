@@ -1,0 +1,264 @@
+use crate::GeneradorUuid;
+use crate::domain::*;
+use crate::sqlite_repo::{EventoCambioRecibido, RepositorioSqlite};
+use cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica;
+use cuentas_claras_aplicacion::consultas_informes::consultar_datos_informes_locales;
+use cuentas_claras_aplicacion::tasas_monedas::{ejecutar_eliminar_tasa, ejecutar_registrar_tasa};
+use chrono::{DateTime, Local, Utc};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::path::PathBuf;
+
+struct LibroPrueba(PathBuf);
+
+impl LibroPrueba {
+    fn nuevo() -> Self {
+        let ruta = std::env::temp_dir().join(format!("bd10-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&ruta).unwrap();
+        Self(ruta)
+    }
+
+    fn abrir(&self) -> RepositorioSqlite {
+        RepositorioSqlite::inicializar(self.0.join("libro.sqlite")).unwrap()
+    }
+}
+
+impl Drop for LibroPrueba {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct RelojPrueba(&'static str);
+
+impl Reloj for RelojPrueba {
+    fn ahora(&self) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(self.0).unwrap().with_timezone(&Utc)
+    }
+}
+
+const INICIO: RelojPrueba = RelojPrueba("2026-10-01T12:00:00Z");
+const RELOJ: RelojPrueba = RelojPrueba("2026-12-01T12:00:00Z");
+
+fn cuenta(repo: &mut RepositorioSqlite, nombre: &str, moneda: &str) -> String {
+    ejecutar_crear_cuenta_con_puertos(
+        repo, nombre, "banco", moneda, "100.00", "prueba", &INICIO, &GeneradorUuid,
+    )
+    .unwrap()
+    .id()
+    .to_string()
+}
+
+fn movimiento(
+    repo: &mut RepositorioSqlite,
+    cuenta_id: &str,
+    tipo: &str,
+    monto: &str,
+    fecha: &str,
+    categoria: &str,
+    nota: &str,
+) -> String {
+    let detalle = ejecutar_registrar_movimiento_con_puertos(
+        repo,
+        RegistrarMovimiento {
+            cuenta_id,
+            tipo_str: tipo,
+            monto_str: monto,
+            fecha_str: fecha,
+            categoria_str: categoria,
+            nota_opt: Some(nota.to_string()),
+            dispositivo_id: "prueba",
+        },
+        &RELOJ,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    detalle.movimientos.iter().find(|m| m.nota.as_deref() == Some(nota))
+        .unwrap().id.clone()
+}
+
+fn evento(tipo: &str, datos: Value) -> EventoLibro {
+    EventoLibro {
+        id: uuid::Uuid::new_v4().to_string(),
+        tipo: tipo.to_string(),
+        momento_registro: RELOJ.ahora(),
+        dispositivo_origen: "prueba".to_string(),
+        datos_json: datos.to_string(),
+    }
+}
+
+struct RepoMemoria {
+    eventos: Result<Vec<EventoLibro>, String>,
+    lecturas: Cell<usize>,
+}
+
+impl RepositorioEventos for RepoMemoria {
+    fn guardar_evento(&mut self, _: &EventoLibro) -> Result<(), String> {
+        Err("El repo de prueba es de solo lectura".into())
+    }
+
+    fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String> {
+        self.lecturas.set(self.lecturas.get() + 1);
+        self.eventos.clone()
+    }
+}
+
+#[test]
+fn consulta_informes_libro_vacio() {
+    let dir = LibroPrueba::nuevo();
+    let repo = dir.abrir();
+    let datos = consultar_datos_informes_locales(&repo).unwrap();
+
+    assert!(datos.cuentas.is_empty());
+    assert!(datos.datos_gastos.gastos.is_empty());
+    assert!(datos.datos_gastos.ajustes.is_empty());
+    assert!(datos.historial_presupuestos.is_empty());
+    assert_eq!(datos.datos_gastos.moneda_base, "USD");
+    assert!(repo.obtener_eventos().unwrap().is_empty());
+}
+
+#[test]
+fn consulta_informes_desde_sqlite() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco", "USD");
+    let euros = cuenta(&mut repo, "Euros", "EUR");
+    let vacia = cuenta(&mut repo, "Ahorros", "USD");
+    let padre = crear_categoria_jerarquica(
+        &mut repo, "Viajes", "gasto", None, "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap().id;
+    let hija = crear_categoria_jerarquica(
+        &mut repo, "Hotel", "gasto", Some(&padre), "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap().id;
+
+    let gasto = movimiento(&mut repo, &banco, "gasto", "20.50", "2026-11-15", &hija, "Hotel");
+    let ingreso = movimiento(&mut repo, &euros, "ingreso", "50.00", "2026-10-15", "Salario", "Pago");
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "12.50", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &euros, &ingreso, "45.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    repo.guardar_evento_local(&evento("PresupuestoDefinido", json!({
+        "categoria_id": padre, "monto": {"cantidad": "100.00", "moneda": "USD"},
+        "mes_vigencia": "2026-10", "umbral_aviso": 80
+    }))).unwrap();
+    repo.guardar_evento_local(&evento("PresupuestoCambiado", json!({
+        "categoria_id": padre, "monto": {"cantidad": "150.00", "moneda": "USD"},
+        "mes_vigencia": "2026-11", "umbral_aviso": 85
+    }))).unwrap();
+
+    repo.guardar_moneda_grupo("grupo-1", "USD").unwrap();
+    repo.elegir_cuenta_grupo_verificada("grupo-1", &banco).unwrap();
+    let parte = EventoCambioRecibido {
+        id: "parte-1".into(), cursor: 1, tipo: "gasto_grupo".into(),
+        grupo_id: "grupo-1".into(), grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-grupo-1".into(), concepto: "Cena".into(),
+        fecha: "2026-11-20".into(), moneda: "USD".into(),
+        monto_parte: "7.25".into(), incluye_centimos_redondeo: false,
+    };
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte]).unwrap(), 0);
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+
+    let repo = dir.abrir();
+    let datos = consultar_datos_informes_locales(&repo).unwrap();
+    assert_eq!(datos.cuentas.len(), 3);
+    let banco = datos.cuentas.iter().find(|c| c.id == banco).unwrap();
+    let euros = datos.cuentas.iter().find(|c| c.id == euros).unwrap();
+    let vacia = datos.cuentas.iter().find(|c| c.id == vacia).unwrap();
+    assert!(vacia.movimientos.is_empty());
+    assert_eq!(banco.saldo_inicial, Decimal::from(100));
+    assert_eq!(banco.fecha_creacion, INICIO.ahora().with_timezone(&Local).date_naive());
+    assert_eq!(banco.movimientos.len(), 3);
+    assert_eq!(euros.moneda, "EUR");
+    assert_eq!(euros.movimientos.len(), 2);
+    assert!(datos.datos_gastos.tasas.is_empty());
+
+    let original = banco.movimientos.iter().find(|m| m.id == gasto).unwrap();
+    assert_eq!(original.monto, Decimal::new(-2050, 2));
+    assert_eq!(original.monto_vigente, Decimal::new(1250, 2));
+    assert_eq!(original.categoria_id.as_deref(), Some(hija.as_str()));
+    let ajuste = banco.movimientos.iter().find(|m| m.es_ajuste).unwrap();
+    assert_eq!(ajuste.tipo_original, TipoMovimiento::Gasto);
+    assert_eq!(ajuste.referencia_id.as_deref(), Some(gasto.as_str()));
+    assert_eq!(ajuste.fecha_original.to_string(), "2026-11-15");
+    assert_eq!(ajuste.monto, Decimal::from(8));
+    let pago = euros.movimientos.iter().find(|m| m.id == ingreso).unwrap();
+    assert_eq!(pago.monto, Decimal::from(50));
+    assert_eq!(pago.monto_vigente, Decimal::from(45));
+    // Vemos tambien la correccion del ingreso
+    let ajuste_ingreso = euros.movimientos.iter().find(|m| m.es_ajuste).unwrap();
+    assert_eq!(ajuste_ingreso.tipo_original, TipoMovimiento::Ingreso);
+    assert_eq!(ajuste_ingreso.referencia_id.as_deref(), Some(ingreso.as_str()));
+    assert_eq!(ajuste_ingreso.monto, Decimal::from(-5));
+    assert_eq!(datos.datos_gastos.gastos.len(), 2);
+    assert_eq!(datos.datos_gastos.ajustes.len(), 1);
+    let grupo = datos.datos_gastos.gastos.iter().find(|g| g.es_gasto_de_grupo).unwrap();
+    assert_eq!(grupo.monto_vigente, Decimal::new(725, 2));
+    let cat = datos.datos_gastos.categorias.iter().find(|c| c.id == hija).unwrap();
+    assert_eq!(cat.padre_id.as_deref(), Some(padre.as_str()));
+    // Vemos que se conserve el historial de los presupuestos
+    assert_eq!(datos.historial_presupuestos.len(), 2);
+    assert_eq!(datos.historial_presupuestos[0].mes_vigencia, "2026-10");
+    assert_eq!(datos.historial_presupuestos[1].monto.as_ref().unwrap().cantidad(), Decimal::from(150));
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    // Cambiamos el orden de los eventos para ver so obtenemos los mismos datos
+    let mut eventos = antes.clone();
+    eventos.reverse();
+    let memoria = RepoMemoria { eventos: Ok(eventos), lecturas: Cell::new(0) };
+    let otros = consultar_datos_informes_locales(&memoria).unwrap();
+    // Comprobamos el orden de los eventos para ver si obtenemos los datos
+    assert_eq!(memoria.lecturas.get(), 1);
+    assert_eq!(otros.cuentas, datos.cuentas);
+    assert_eq!(otros.datos_gastos.gastos, datos.datos_gastos.gastos);
+    assert_eq!(otros.datos_gastos.categorias, datos.datos_gastos.categorias);
+    assert_eq!(otros.historial_presupuestos.len(), datos.historial_presupuestos.len());
+}
+
+#[test]
+fn consulta_informes_conserva_valoraciones() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let cta = cuenta(&mut repo, "Dolares", "USD");
+    let tasa = ejecutar_registrar_tasa(
+        &mut repo, "USD", "VES", "887.00", "2026-11-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    let gasto = movimiento(&mut repo, &cta, "gasto", "30.00", "2026-11-10", "Alimentación", "Pizza");
+    ejecutar_eliminar_tasa(&mut repo, &tasa.id, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+    let nueva = ejecutar_registrar_tasa(
+        &mut repo, "USD", "VES", "900.00", "2026-11-09", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    let antes = repo.obtener_eventos().unwrap();
+    let datos = consultar_datos_informes_locales(&repo).unwrap();
+    let gastos = &datos.datos_gastos;
+    assert!(gastos.tasas.iter().any(|t| t.id == nueva.id));
+    assert!(!gastos.tasas.iter().any(|t| t.id == tasa.id));
+    let original = gastos.gastos.iter().find(|g| g.movimiento_id == gasto).unwrap();
+    let valor = tasa_para_gasto(original, "VES", gastos).unwrap().tasa.unwrap();
+    assert_eq!(valor.id, tasa.id);
+    assert_eq!(valor.valor, Decimal::from(887));
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn consulta_informes_error_de_lectura() {
+    let repo = RepoMemoria { eventos: Err("Error de lectura".into()), lecturas: Cell::new(0) };
+    let error = consultar_datos_informes_locales(&repo).unwrap_err();
+    assert_eq!(error.campo, "almacenamiento");
+    assert_eq!(repo.lecturas.get(), 1);
+}
+
+#[test]
+fn consulta_informes_libro_inconsistente() {
+    let repo = RepoMemoria {
+        eventos: Ok(vec![evento("CuentaCreada", json!({}))]), lecturas: Cell::new(0),
+    };
+    assert!(consultar_datos_informes_locales(&repo).is_err());
+}

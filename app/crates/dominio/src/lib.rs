@@ -42,6 +42,8 @@ mod consultas_presupuestos;
 pub use consultas_presupuestos::*;
 mod consultas_gastos;
 pub use consultas_gastos::*;
+mod consultas_informes;
+pub use consultas_informes::*;
 mod valoraciones_gastos;
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
