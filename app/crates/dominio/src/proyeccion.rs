@@ -500,6 +500,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 )
                 .map_err(|_| error_libro())?
                 .cantidad();
+                historial_valoraciones.registrar_movimiento(&d.movimiento_id, orden);
                 let (tipo, firmado) = match d.tipo {
                     TipoMovimiento::Ingreso => {
                         cta.ingresos = sumar_exacto(cta.ingresos, cant)?;
@@ -507,7 +508,6 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     }
                     TipoMovimiento::Gasto => {
                         cta.gastos = sumar_exacto(cta.gastos, cant)?;
-                        historial_valoraciones.registrar_gasto(&d.movimiento_id, orden);
                         ("gasto", -cant)
                     }
                 };
@@ -666,7 +666,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 .cantidad();
 
                 cta.gastos = sumar_exacto(cta.gastos, cant)?;
-                historial_valoraciones.registrar_gasto(&d.movimiento_id, orden);
+                historial_valoraciones.registrar_movimiento(&d.movimiento_id, orden);
                 cta.originales.insert(
                     d.movimiento_id.clone(),
                     (

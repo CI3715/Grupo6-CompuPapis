@@ -1616,7 +1616,9 @@ impl RepositorioEventos for RepositorioSqlite {
         if cambia_valoraciones(&evento.tipo) {
             completar_valoraciones(&tx)?;
         }
-        if crate::domain::TIPOS_EVENTOS_E9.contains(&evento.tipo.as_str()) {
+        if crate::domain::TIPOS_EVENTOS_E9.contains(&evento.tipo.as_str())
+            || evento.tipo == "ValoracionIngresoFijada"
+        {
             let mut eventos = leer_eventos(&tx)?;
             eventos.push(evento.clone());
 

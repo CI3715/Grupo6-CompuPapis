@@ -3,6 +3,7 @@ pub mod avisos_presupuesto;
 pub mod categorias;
 pub mod consultas_categorias;
 pub mod consultas_gastos;
+pub mod consultas_informes;
 pub mod consultas_movimientos;
 pub mod consultas_presupuestos;
 pub mod fusion_eventos;

@@ -26,6 +26,11 @@ mod pruebas_categorias_jerarquicas;
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_bd9.rs"]
 mod pruebas_bd9;
+
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_bd10.rs"]
+mod pruebas_bd10;
+
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/presupuestos.rs"]
 mod pruebas_presupuestos;
