@@ -92,3 +92,8 @@ impl FiltroInforme {
             }
 
             return Err(ErrorInformeGastos::CuentaInexistente.into());
+        }
+
+        return Ok(());
+    }
+}
