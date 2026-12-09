@@ -46,6 +46,8 @@ mod consultas_informes;
 pub use consultas_informes::*;
 mod saldos_mensuales;
 pub use saldos_mensuales::*;
+mod evolucion_mensual;
+pub use evolucion_mensual::*;
 mod valoraciones_gastos;
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};

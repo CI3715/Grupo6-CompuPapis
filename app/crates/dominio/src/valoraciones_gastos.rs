@@ -31,7 +31,7 @@ struct RegistroTasa {
 pub(crate) struct HistorialValoraciones {
     tasas: Vec<RegistroTasa>,
     indices: HashMap<String, usize>,
-    gastos: HashMap<String, usize>,
+    movimientos: HashMap<String, usize>,
     fijas: HashMap<String, HashMap<String, String>>,
 }
 
@@ -65,8 +65,9 @@ impl HistorialValoraciones {
         Ok(())
     }
 
-    pub(crate) fn registrar_gasto(&mut self, id: &str, orden: usize) {
-        self.gastos.insert(id.to_string(), orden);
+
+    pub(crate) fn registrar_movimiento(&mut self, id: &str, orden: usize) {
+        self.movimientos.insert(id.to_string(), orden);
     }
 
     pub(crate) fn buscar(
@@ -74,7 +75,17 @@ impl HistorialValoraciones {
         gasto: &GastoVigenteLibro,
         base: &str,
     ) -> Result<TasaAplicable, ErrorDominio> {
-        if gasto.moneda == base {
+        self.buscar_movimiento(&gasto.movimiento_id, &gasto.moneda, gasto.fecha, base)
+    }
+
+    pub(crate) fn buscar_movimiento(
+        &self,
+        movimiento_id: &str,
+        moneda: &str,
+        fecha: NaiveDate,
+        base: &str,
+    ) -> Result<TasaAplicable, ErrorDominio> {
+        if moneda == base {
             return Ok(TasaAplicable {
                 tasa: None,
                 inversa: false,
@@ -82,17 +93,17 @@ impl HistorialValoraciones {
         }
 
         let pos = *self
-            .gastos
-            .get(&gasto.movimiento_id)
+            .movimientos
+            .get(movimiento_id)
             .ok_or_else(error_libro)?;
-        if let Some(id) = self.fijada(&gasto.movimiento_id, base) {
+        if let Some(id) = self.fijada(movimiento_id, base) {
             let pos = self.indices.get(id).ok_or_else(error_libro)?;
             let tasa = &self.tasas[*pos].tasa;
 
             return buscar_tasa_aplicable(
-                &gasto.moneda,
+                moneda,
                 base,
-                gasto.fecha,
+                fecha,
                 std::slice::from_ref(tasa),
             );
         }
@@ -102,15 +113,15 @@ impl HistorialValoraciones {
         for r in &self.tasas {
             let t = &r.tasa;
 
-            let directa = t.origen == gasto.moneda && t.destino == base;
+            let directa = t.origen == moneda && t.destino == base;
 
-            let inversa = t.destino == gasto.moneda && t.origen == base;
+            let inversa = t.destino == moneda && t.origen == base;
 
             if !directa && !inversa {
                 continue;
             }
 
-            if r.fecha > gasto.fecha {
+            if r.fecha > fecha {
                 continue;
             }
 
@@ -130,20 +141,20 @@ impl HistorialValoraciones {
         }
 
         if !disponibles.is_empty() {
-            return buscar_tasa_aplicable(&gasto.moneda, base, gasto.fecha, &disponibles);
+            return buscar_tasa_aplicable(moneda, base, fecha, &disponibles);
         }
 
         // Si no habia tasa, tomamos la primera que sirva
         if let Some(t) = primera {
             return buscar_tasa_aplicable(
-                &gasto.moneda,
+                moneda,
                 base,
-                gasto.fecha,
+                fecha,
                 std::slice::from_ref(t),
             );
         }
 
-        buscar_tasa_aplicable(&gasto.moneda, base, gasto.fecha, &[])
+        buscar_tasa_aplicable(moneda, base, fecha, &[])
     }
 }
 

@@ -3,7 +3,7 @@ use crate::domain::*;
 use crate::sqlite_repo::{EventoCambioRecibido, RepositorioSqlite};
 use cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica;
 use cuentas_claras_aplicacion::consultas_informes::{
-    consultar_datos_informes_locales, consultar_saldos_mensuales,
+    consultar_datos_informes_locales, consultar_evolucion_mensual, consultar_saldos_mensuales,
 };
 use cuentas_claras_aplicacion::tasas_monedas::{ejecutar_eliminar_tasa, ejecutar_registrar_tasa};
 use chrono::{DateTime, Local, NaiveDate, Utc};
@@ -448,4 +448,119 @@ fn saldos_mensuales_error_de_lectura() {
 
     assert_eq!(error.campo, "almacenamiento");
     assert_eq!(repo.lecturas.get(), 1);
+}
+
+#[test]
+fn evolucion_mensual_con_ajustes_y_grupo() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco evolucion", "USD");
+    cuenta(&mut repo, "Sin movimientos", "USD");
+    let ingreso = movimiento(&mut repo, &banco, "ingreso", "70.00", "2026-10-15", "Salario", "Pago");
+    let gasto = movimiento(&mut repo, &banco, "gasto", "40.00", "2026-10-20", "Alimentación", "Comida");
+    // Corregimos los montos del ingreso y del gasto
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &ingreso, "90.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "30.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    repo.guardar_moneda_grupo("grupo-evolucion", "USD").unwrap();
+    repo.elegir_cuenta_grupo_verificada("grupo-evolucion", &banco).unwrap();
+    let parte = EventoCambioRecibido {
+        id: "parte-evolucion".into(), cursor: 1, tipo: "gasto_grupo".into(),
+        grupo_id: "grupo-evolucion".into(), grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-evolucion".into(), concepto: "Cena".into(),
+        fecha: "2026-11-20".into(), moneda: "USD".into(),
+        monto_parte: "7.25".into(), incluye_centimos_redondeo: false,
+    };
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte]).unwrap(), 0);
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+
+    let repo = dir.abrir();
+    let desde = dia_cierre("2026-10-10");
+    let hasta = dia_cierre("2026-12-15");
+    let datos = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let meses = &datos.meses;
+    assert_eq!(meses.len(), 3);
+    assert_eq!(meses[0].desde, desde);
+    assert_eq!(meses[2].hasta, hasta);
+    assert_eq!(meses[0].cantidad_movimientos, 2);
+    assert_eq!(meses[0].por_moneda["USD"].ingresos, Decimal::from(90));
+    assert_eq!(meses[0].por_moneda["USD"].gastos, Decimal::from(30));
+    assert_eq!(meses[0].por_moneda["USD"].neto, Decimal::from(60));
+    assert_eq!(meses[1].cantidad_movimientos, 1);
+    assert_eq!(meses[1].totales_en_base.as_ref().unwrap().neto, Decimal::new(-725, 2));
+    assert_eq!(meses[2].cantidad_movimientos, 0);
+    assert_eq!(meses[2].totales_en_base.as_ref().unwrap().neto, Decimal::ZERO);
+    let total = datos.totales_en_base.as_ref().unwrap();
+    assert_eq!(total.ingresos, Decimal::from(90));
+    assert_eq!(total.gastos, Decimal::new(3725, 2));
+    assert_eq!(total.neto, Decimal::new(5275, 2));
+    // Vemos si la consulta no cambia los datos guardados
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    let memoria = RepoMemoria { eventos: Ok(antes), lecturas: Cell::new(0) };
+    let otros = consultar_evolucion_mensual(&memoria, desde, hasta, hasta).unwrap();
+    assert_eq!(memoria.lecturas.get(), 1);
+    assert_eq!(otros, datos);
+}
+
+#[test]
+fn evolucion_mensual_con_tasas_historicas() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros evolucion", "EUR");
+    let bolivares = cuenta(&mut repo, "Bolivares evolucion", "VES");
+    let tasa = ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    ejecutar_registrar_tasa(
+        &mut repo, "USD", "VES", "2.00", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    movimiento(&mut repo, &euros, "ingreso", "100.00", "2026-10-15", "Salario", "Pago euros");
+    movimiento(&mut repo, &euros, "gasto", "20.00", "2026-10-15", "Alimentación", "Gasto euros");
+    movimiento(&mut repo, &bolivares, "ingreso", "10.00", "2026-10-16", "Salario", "Pago Bs");
+
+    // Cambiar las tasas no puede cambiar los valores anteriores
+    ejecutar_eliminar_tasa(&mut repo, &tasa.id, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.50", "2026-10-10", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-10-31");
+    let datos = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let total = datos.meses[0].totales_en_base.as_ref().unwrap();
+    assert_eq!(total.ingresos, Decimal::from(125));
+    assert_eq!(total.gastos, Decimal::from(24));
+    assert_eq!(total.neto, Decimal::from(101));
+    assert!(datos.meses[0].tasas_faltantes.is_empty());
+}
+
+#[test]
+fn evolucion_mensual_sin_tasas_y_fechas() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "EUR sin tasa", "EUR");
+    let usdt = cuenta(&mut repo, "USDT sin tasa", "USDT");
+    let banco = cuenta(&mut repo, "USD evolucion", "USD");
+    movimiento(&mut repo, &euros, "gasto", "5.00", "2026-10-20", "Alimentación", "Gasto 1");
+    movimiento(&mut repo, &euros, "gasto", "6.00", "2026-10-20", "Alimentación", "Gasto 2");
+    movimiento(&mut repo, &usdt, "ingreso", "9.00", "2026-10-20", "Salario", "Pago USDT");
+    movimiento(&mut repo, &banco, "ingreso", "12.00", "2026-11-15", "Salario", "Pago USD");
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-11-30");
+    let datos = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let octubre = &datos.meses[0];
+    assert!(octubre.totales_en_base.is_none());
+    // Si falta alguna tasa no mostramos el total
+    assert_eq!(octubre.tasas_faltantes.len(), 2);
+    assert_eq!(octubre.por_moneda["EUR"].gastos, Decimal::from(11));
+    assert_eq!(octubre.por_moneda["USDT"].ingresos, Decimal::from(9));
+    assert_eq!(datos.meses[1].totales_en_base.as_ref().unwrap().neto, Decimal::from(12));
+    assert!(datos.totales_en_base.is_none());
+    assert_eq!(consultar_evolucion_mensual(&repo, hasta, desde, hasta).unwrap_err().campo, "desde");
+    assert_eq!(consultar_evolucion_mensual(&repo, desde, hasta, desde).unwrap_err().campo, "hasta");
 }
