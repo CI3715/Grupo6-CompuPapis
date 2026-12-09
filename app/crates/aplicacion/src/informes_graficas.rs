@@ -104,6 +104,98 @@ pub fn preparar_grafica_gastos(informe: InformeGastosPorCategoria) -> InformeGas
     }
 }
 
+/// Datos mensuales en el contrato consumido por la interfaz de informes.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PuntoPatrimonio {
+    mes: String,
+    valor: Option<String>,
+    tasa_faltante: Option<TasaFaltanteGrafica>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InformePatrimonioGrafica {
+    moneda_base: String,
+    evolucion: Vec<PuntoPatrimonio>,
+}
+
+pub fn preparar_grafica_patrimonio(
+    datos: cuentas_claras_dominio::DatosPatrimonioMensual,
+) -> InformePatrimonioGrafica {
+    InformePatrimonioGrafica {
+        moneda_base: datos.moneda_base,
+        evolucion: datos
+            .cierres
+            .into_iter()
+            .map(|c| PuntoPatrimonio {
+                mes: c.fecha.format("%Y-%m").to_string(),
+                valor: c.valoracion.total_en_base.map(|m| m.to_string()),
+                tasa_faltante: c.valoracion.tasas_faltantes.into_iter().next().map(|t| {
+                    TasaFaltanteGrafica {
+                        origen: t.origen,
+                        destino: t.destino,
+                        fecha: t.fecha.to_string(),
+                    }
+                }),
+            })
+            .collect(),
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MesEvolucionGrafica {
+    mes: String,
+    ingresos: Option<String>,
+    gastos: Option<String>,
+    neto: Option<String>,
+    tasa_faltante: Option<TasaFaltanteGrafica>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InformeEvolucionGrafica {
+    moneda_base: String,
+    total_ingresos: Option<String>,
+    total_gastos: Option<String>,
+    total_neto: Option<String>,
+    meses: Vec<MesEvolucionGrafica>,
+}
+
+pub fn preparar_grafica_evolucion(
+    datos: cuentas_claras_dominio::DatosEvolucionMensual,
+) -> InformeEvolucionGrafica {
+    let decimales = datos.decimales_base;
+    let importe = |v: rust_decimal::Decimal| format!("{:.*}", decimales as usize, v);
+    let total = datos.totales_en_base;
+    InformeEvolucionGrafica {
+        moneda_base: datos.moneda_base,
+        total_ingresos: total.as_ref().map(|t| importe(t.ingresos)),
+        total_gastos: total.as_ref().map(|t| importe(t.gastos)),
+        total_neto: total.as_ref().map(|t| importe(t.neto)),
+        meses: datos
+            .meses
+            .into_iter()
+            .map(|m| MesEvolucionGrafica {
+                mes: m.mes,
+                ingresos: m.totales_en_base.as_ref().map(|t| importe(t.ingresos)),
+                gastos: m.totales_en_base.as_ref().map(|t| importe(t.gastos)),
+                neto: m.totales_en_base.as_ref().map(|t| importe(t.neto)),
+                tasa_faltante: m
+                    .tasas_faltantes
+                    .into_iter()
+                    .next()
+                    .map(|t| TasaFaltanteGrafica {
+                        origen: t.origen,
+                        destino: t.destino,
+                        fecha: t.fecha.to_string(),
+                    }),
+            })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,5 +245,85 @@ mod tests {
         assert_eq!(json["faltantes"][0]["origen"], "EUR");
         assert_eq!(json["categorias"][0]["subcategorias"][0]["total"], "12.34");
         assert!(json["categorias"][0]["total"].is_null());
+    }
+
+    #[test]
+    fn evolucion_serializa_montos_y_oculta_mes_sin_tasa() {
+        use chrono::NaiveDate;
+        use cuentas_claras_dominio::{
+            DatosEvolucionMensual, MesEvolucion, TasaFaltanteEvolucion, TotalesEvolucion,
+        };
+        use std::collections::BTreeMap;
+        let fecha = NaiveDate::from_ymd_opt(2026, 1, 31).unwrap();
+        let mes = MesEvolucion {
+            mes: "2026-01".into(),
+            desde: fecha,
+            hasta: fecha,
+            cantidad_movimientos: 1,
+            por_moneda: BTreeMap::new(),
+            totales_en_base: None,
+            tasas_faltantes: vec![TasaFaltanteEvolucion {
+                origen: "EUR".into(),
+                destino: "USD".into(),
+                fecha,
+                mensaje: "Falta tasa".into(),
+            }],
+        };
+        let informe = DatosEvolucionMensual {
+            moneda_base: "USD".into(),
+            decimales_base: 2,
+            meses: vec![mes],
+            totales_en_base: None,
+        };
+        let json = serde_json::to_value(preparar_grafica_evolucion(informe)).unwrap();
+        assert!(json["meses"][0]["ingresos"].is_null());
+        assert!(json["totalNeto"].is_null());
+        assert_eq!(json["meses"][0]["tasaFaltante"]["fecha"], "2026-01-31");
+        let importe = TotalesEvolucion {
+            ingresos: "12.345".parse().unwrap(),
+            gastos: "2.00".parse().unwrap(),
+            neto: "10.345".parse().unwrap(),
+        };
+        let informe = DatosEvolucionMensual {
+            moneda_base: "USD".into(),
+            decimales_base: 2,
+            meses: vec![],
+            totales_en_base: Some(importe),
+        };
+        let json = serde_json::to_value(preparar_grafica_evolucion(informe)).unwrap();
+        assert_eq!(json["totalGastos"], "2.00");
+    }
+
+    #[test]
+    fn patrimonio_muestra_cierres_y_no_inventa_valor_sin_tasa() {
+        use chrono::NaiveDate;
+        use cuentas_claras_dominio::{
+            CierreSaldosMensual, DatosPatrimonioMensual, TasaFaltanteCierre, ValoracionCierre,
+        };
+        let fecha = NaiveDate::from_ymd_opt(2026, 2, 28).unwrap();
+        let cierre = CierreSaldosMensual {
+            fecha,
+            cuentas: vec![],
+            valoracion: ValoracionCierre {
+                tasas_faltantes: vec![TasaFaltanteCierre {
+                    origen: "EUR".into(),
+                    destino: "USD".into(),
+                    fecha,
+                    mensaje: "Falta tasa".into(),
+                }],
+                ..Default::default()
+            },
+        };
+        let informe = DatosPatrimonioMensual {
+            moneda_base: "USD".into(),
+            monedas: vec![],
+            tasas: vec![],
+            cierres: vec![cierre.clone()],
+            saldo_al_final: cierre,
+        };
+        let json = serde_json::to_value(preparar_grafica_patrimonio(informe)).unwrap();
+        assert_eq!(json["evolucion"][0]["mes"], "2026-02");
+        assert!(json["evolucion"][0]["valor"].is_null());
+        assert_eq!(json["evolucion"][0]["tasaFaltante"]["origen"], "EUR");
     }
 }

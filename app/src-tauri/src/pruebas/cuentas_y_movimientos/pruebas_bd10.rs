@@ -947,3 +947,32 @@ fn patrimonio_mensual_tasa_inversa_y_faltante() {
     assert_eq!(filtrado.cierres[0].valoracion.total_en_base, Some(Decimal::from(100)));
     assert!(filtrado.cierres[0].valoracion.tasas_faltantes.is_empty());
 }
+#[test]
+#[ignore = "medición de rendimiento en release con 50.000 movimientos"]
+fn rendimiento_informe_anual_con_50000_movimientos() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let cuenta_id = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Cuenta rendimiento", "banco", "USD", "100.00", "prueba",
+        &RelojPrueba("2025-12-01T12:00:00Z"), &GeneradorUuid,
+    ).unwrap().id().to_string();
+    let mut db = rusqlite::Connection::open(dir.0.join("libro.sqlite")).unwrap();
+    let tx = db.transaction().unwrap();
+    {
+        let mut insercion = tx.prepare("INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json) VALUES (?1, 'MovimientoRegistrado', ?2, 'perf', ?3)").unwrap();
+        let base = DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z").unwrap();
+        for i in 0..50_000 {
+            let datos = json!({"movimiento_id": format!("perf-m-{i}"), "cuenta_id": cuenta_id, "tipo": "gasto", "monto": {"cantidad": "1.00", "moneda": "USD"}, "fecha": format!("2026-{:02}-01", i % 12 + 1), "categoria": "Alimentación", "nota": "Prueba"});
+            let instante = (base + chrono::Duration::milliseconds(i)).to_rfc3339();
+            insercion.execute(rusqlite::params![format!("perf-e-{i}"), instante, datos.to_string()]).unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    drop(db);
+    let inicio = std::time::Instant::now();
+    let resultado = consultar_evolucion_mensual_filtrada(&repo, Some("2026-01-01"), Some("2026-12-31"), None, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()).unwrap();
+    let duracion = inicio.elapsed();
+    assert_eq!(resultado.meses.iter().map(|m| m.cantidad_movimientos).sum::<usize>(), 50_000);
+    println!("Informe de evolución con SQLite y 50.000 movimientos: {duracion:?}");
+    assert!(duracion < std::time::Duration::from_secs(1), "El informe tardó {duracion:?}; límite: 1 s");
+}

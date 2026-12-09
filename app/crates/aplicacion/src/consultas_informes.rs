@@ -18,9 +18,7 @@ pub fn consultar_datos_informes_locales<R: RepositorioEventos>(
         }
     };
 
-    let datos = reconstruir_datos_informes(&eventos);
-
-    return datos;
+    reconstruir_datos_informes(&eventos)
 }
 
 pub fn consultar_saldos_mensuales<R: RepositorioEventos>(
@@ -69,9 +67,7 @@ pub fn consultar_saldos_mensuales_filtrados<R: RepositorioEventos>(
     let datos = consultar_datos_informes_locales(repo)?;
 
     // Sacamos los saldos de cada mes
-    let resp = calcular_saldos_mensuales_filtrados(&datos, &filtro);
-
-    return resp;
+    calcular_saldos_mensuales_filtrados(&datos, &filtro)
 }
 
 pub fn consultar_evolucion_mensual_filtrada<R: RepositorioEventos>(
@@ -86,9 +82,7 @@ pub fn consultar_evolucion_mensual_filtrada<R: RepositorioEventos>(
     let datos = consultar_datos_informes_locales(repo)?;
 
     // Sacamos los ingresos y gastos de cada mes
-    let resp = calcular_evolucion_mensual_filtrada(&datos, &filtro);
-
-    return resp;
+    calcular_evolucion_mensual_filtrada(&datos, &filtro)
 }
 
 pub fn consultar_gastos_por_categoria_filtrados<R: RepositorioEventos>(
@@ -106,7 +100,5 @@ pub fn consultar_gastos_por_categoria_filtrados<R: RepositorioEventos>(
     let cuenta = filtro.cuenta_id();
 
     // Usamos la consulta de gastos que ya teniamos
-    let resp = calcular_gastos_por_categoria(&datos, rango, cuenta);
-
-    return resp;
+    calcular_gastos_por_categoria(&datos, rango, cuenta)
 }

@@ -786,6 +786,50 @@ fn consultar_informe_gastos(
 }
 
 #[tauri::command]
+fn consultar_informe_patrimonio(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<cuentas_claras_aplicacion::informes_graficas::InformePatrimonioGrafica, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let datos =
+        cuentas_claras_aplicacion::consultas_informes::consultar_saldos_mensuales_filtrados(
+            &*repo,
+            desde.as_deref(),
+            hasta.as_deref(),
+            cuenta_id.as_deref(),
+            chrono::Local::now().date_naive(),
+        )?;
+    Ok(cuentas_claras_aplicacion::informes_graficas::preparar_grafica_patrimonio(datos))
+}
+
+#[tauri::command]
+fn consultar_informe_evolucion(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<cuentas_claras_aplicacion::informes_graficas::InformeEvolucionGrafica, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let datos =
+        cuentas_claras_aplicacion::consultas_informes::consultar_evolucion_mensual_filtrada(
+            &*repo,
+            desde.as_deref(),
+            hasta.as_deref(),
+            cuenta_id.as_deref(),
+            chrono::Local::now().date_naive(),
+        )?;
+    Ok(cuentas_claras_aplicacion::informes_graficas::preparar_grafica_evolucion(datos))
+}
+
+#[tauri::command]
 fn sugerir_categoria(
     state: State<'_, AppState>,
     texto: String,
@@ -1174,6 +1218,8 @@ pub fn run() {
             consultar_avance_presupuestos,
             consultar_informe_gastos_por_categoria,
             consultar_informe_gastos,
+            consultar_informe_patrimonio,
+            consultar_informe_evolucion,
             sugerir_categoria,
             registrar_movimiento,
             corregir_movimiento,
