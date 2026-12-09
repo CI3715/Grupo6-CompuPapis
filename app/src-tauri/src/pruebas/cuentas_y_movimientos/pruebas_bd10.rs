@@ -2,9 +2,11 @@ use crate::GeneradorUuid;
 use crate::domain::*;
 use crate::sqlite_repo::{EventoCambioRecibido, RepositorioSqlite};
 use cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica;
-use cuentas_claras_aplicacion::consultas_informes::consultar_datos_informes_locales;
+use cuentas_claras_aplicacion::consultas_informes::{
+    consultar_datos_informes_locales, consultar_saldos_mensuales,
+};
 use cuentas_claras_aplicacion::tasas_monedas::{ejecutar_eliminar_tasa, ejecutar_registrar_tasa};
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -261,4 +263,189 @@ fn consulta_informes_libro_inconsistente() {
         eventos: Ok(vec![evento("CuentaCreada", json!({}))]), lecturas: Cell::new(0),
     };
     assert!(consultar_datos_informes_locales(&repo).is_err());
+}
+
+fn dia_cierre(fecha: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(fecha, "%Y-%m-%d").unwrap()
+}
+
+fn saldo_cierre(cierre: &CierreSaldosMensual, id: &str) -> Option<Decimal> {
+    cierre.cuentas.iter().find(|c| c.cuenta_id == id).map(|c| c.saldo)
+}
+
+#[test]
+fn saldos_mensuales_desde_sqlite() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco mensual", "USD");
+    let vacia = cuenta(&mut repo, "Ahorros mensual", "USD");
+    let noviembre = RelojPrueba("2026-11-10T12:00:00Z");
+    let euros = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Euros mensual", "banco", "EUR", "15.00", "prueba",
+        &noviembre, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    // Registramos los movimientos en un orden diferente al de sus fechas
+    let gasto = movimiento(&mut repo, &banco, "gasto", "30.00", "2026-11-30", "Alimentación", "Gasto noviembre");
+    movimiento(&mut repo, &banco, "ingreso", "25.00", "2026-10-15", "Salario", "Pago anterior");
+    movimiento(&mut repo, &banco, "ingreso", "10.00", "2026-10-31", "Salario", "Pago al cierre");
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "20.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+    let repo = dir.abrir();
+    let desde = dia_cierre("2026-10-20");
+    let hasta = dia_cierre("2027-01-31");
+    let datos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+    let cierres = &datos.cierres;
+
+    assert_eq!(cierres.len(), 4);
+    assert_eq!(cierres[0].fecha, dia_cierre("2026-10-31"));
+    assert_eq!(cierres[1].fecha, dia_cierre("2026-11-30"));
+    assert_eq!(cierres[2].fecha, dia_cierre("2026-12-31"));
+    assert_eq!(cierres[3].fecha, hasta);
+    assert_eq!(saldo_cierre(&cierres[0], &banco), Some(Decimal::from(135)));
+    assert_eq!(saldo_cierre(&cierres[1], &banco), Some(Decimal::from(105)));
+    assert_eq!(saldo_cierre(&cierres[2], &banco), Some(Decimal::from(115)));
+    assert_eq!(saldo_cierre(&cierres[3], &banco), Some(Decimal::from(115)));
+    assert_eq!(saldo_cierre(&cierres[0], &euros), None);
+
+    for cierre in &cierres[1..] {
+        assert_eq!(saldo_cierre(cierre, &euros), Some(Decimal::from(15)));
+    }
+
+    // Comparamos cada cierre con la consulta de patrimonio anterior
+    for cierre in cierres {
+        let fecha = cierre.fecha.to_string();
+        let anterior = ejecutar_consultar_patrimonio(&repo, Some(&fecha), hasta).unwrap();
+        assert_eq!(anterior.filas.len(), cierre.cuentas.len());
+        assert_eq!(saldo_cierre(cierre, &vacia), Some(Decimal::from(100)));
+
+        for cta in &cierre.cuentas {
+            let fila = anterior.filas.iter().find(|f| f.cuenta_id == cta.cuenta_id).unwrap();
+            assert_eq!(fila.moneda, cta.moneda);
+            assert_eq!(Decimal::from_str_exact(&fila.saldo).unwrap(), cta.saldo);
+        }
+    }
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+    let memoria = RepoMemoria { eventos: Ok(antes), lecturas: Cell::new(0) };
+    let otros = consultar_saldos_mensuales(&memoria, desde, hasta, hasta).unwrap();
+    assert_eq!(memoria.lecturas.get(), 1);
+    assert_eq!(otros, datos);
+}
+
+#[test]
+fn saldos_mensuales_cero_y_negativos() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Cuenta de prueba", "USD");
+    movimiento(&mut repo, &banco, "gasto", "100.00", "2026-10-31", "Alimentación", "Saldo cero");
+    movimiento(&mut repo, &banco, "gasto", "20.25", "2026-11-01", "Alimentación", "Saldo negativo");
+    movimiento(&mut repo, &banco, "ingreso", "20.25", "2026-12-01", "Salario", "Recuperar saldo");
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-12-31");
+    let datos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+    // Revisamos que el saldo pueda quedar en 0 o ser negativo
+    assert_eq!(datos.cierres.len(), 3);
+    assert_eq!(saldo_cierre(&datos.cierres[0], &banco), Some(Decimal::ZERO));
+    assert_eq!(saldo_cierre(&datos.cierres[1], &banco), Some(Decimal::new(-2025, 2)));
+    assert_eq!(saldo_cierre(&datos.cierres[2], &banco), Some(Decimal::ZERO));
+}
+
+#[test]
+fn saldos_mensuales_con_gasto_grupal() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Cuenta del grupo", "USD");
+    repo.guardar_moneda_grupo("grupo-mensual", "USD").unwrap();
+    repo.elegir_cuenta_grupo_verificada("grupo-mensual", &banco).unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-mensual".into(), cursor: 1, tipo: "gasto_grupo".into(),
+        grupo_id: "grupo-mensual".into(), grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-mensual".into(), concepto: "Comida".into(),
+        fecha: "2026-11-20".into(), moneda: "USD".into(),
+        monto_parte: "7.25".into(), incluye_centimos_redondeo: false,
+    };
+    // Revisamos que el gasto no se aplique 2 veces
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte]).unwrap(), 0);
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-12-31");
+    let datos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+
+    assert_eq!(saldo_cierre(&datos.cierres[0], &banco), Some(Decimal::from(100)));
+    assert_eq!(saldo_cierre(&datos.cierres[1], &banco), Some(Decimal::new(9275, 2)));
+    assert_eq!(saldo_cierre(&datos.cierres[2], &banco), Some(Decimal::new(9275, 2)));
+}
+
+#[test]
+fn saldos_mensuales_conservan_monedas_y_tasas() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros", "EUR");
+    let tasa = ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.15", "2026-10-30", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+    let nueva = ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-11-30", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-11-30");
+    let datos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+
+    assert_eq!(datos.moneda_base, "USD");
+    assert!(datos.monedas.iter().any(|m| m.codigo == "EUR"));
+    assert!(datos.tasas.contains(&tasa));
+    assert!(datos.tasas.contains(&nueva));
+
+    for cierre in &datos.cierres {
+        let cta = cierre.cuentas.iter().find(|c| c.cuenta_id == euros).unwrap();
+        assert_eq!(cta.moneda, "EUR");
+        assert_eq!(cta.saldo, Decimal::from(100));
+    }
+}
+
+#[test]
+fn saldos_mensuales_fechas_y_libro_vacio() {
+    let repo = RepoMemoria { eventos: Ok(Vec::new()), lecturas: Cell::new(0) };
+    let desde = dia_cierre("2023-12-20");
+    let hasta = dia_cierre("2024-03-15");
+    let datos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+    let fechas: Vec<_> = datos.cierres.iter().map(|c| c.fecha).collect();
+
+    assert_eq!(fechas, vec![
+        dia_cierre("2023-12-31"), dia_cierre("2024-01-31"), dia_cierre("2024-02-29"),
+    ]);
+    assert!(datos.cierres.iter().all(|c| c.cuentas.is_empty()));
+    // No tomamos en cuenta el mes que aun no ha terminado
+    let parcial = consultar_saldos_mensuales(&repo, dia_cierre("2024-03-01"), hasta, hasta).unwrap();
+    assert!(parcial.cierres.is_empty());
+
+    let cierre = consultar_saldos_mensuales(&repo, dia_cierre("2024-02-29"), dia_cierre("2024-02-29"), hasta).unwrap();
+    assert_eq!(cierre.cierres.len(), 1);
+    assert_eq!(cierre.cierres[0].fecha, dia_cierre("2024-02-29"));
+
+    let error = consultar_saldos_mensuales(&repo, hasta, desde, hasta).unwrap_err();
+    assert_eq!(error.campo, "desde");
+    let error = consultar_saldos_mensuales(&repo, desde, hasta, dia_cierre("2024-03-14")).unwrap_err();
+    assert_eq!(error.campo, "hasta");
+}
+
+#[test]
+fn saldos_mensuales_error_de_lectura() {
+    let repo = RepoMemoria { eventos: Err("No se pudo abrir el libro".into()), lecturas: Cell::new(0) };
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-11-30");
+    let error = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap_err();
+
+    assert_eq!(error.campo, "almacenamiento");
+    assert_eq!(repo.lecturas.get(), 1);
 }
