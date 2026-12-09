@@ -1,6 +1,6 @@
 
 use crate::{
-    DatosInformes, ErrorDominio, MovimientoInforme, RangoFechasInforme,
+    DatosInformes, ErrorDominio, FiltroInforme, MovimientoInforme, RangoFechasInforme,
     TipoMovimiento, buscar_moneda_en, convertir_monto_a_base, sumar_exacto,
 };
 use chrono::{Datelike, Duration, NaiveDate};
@@ -118,15 +118,20 @@ pub fn calcular_evolucion_mensual(
     hasta: NaiveDate,
     hoy: NaiveDate,
 ) -> Result<DatosEvolucionMensual, ErrorDominio> {
-    if desde > hasta {
-        return Err(ErrorDominio::nuevo("desde", "La fecha inicial es mayor que la final."));
-    }
-    if hasta > hoy {
-        return Err(ErrorDominio::nuevo("hasta", "La fecha no puede ser futura."));
-    }
-    if desde.year() < 1 || hasta.year() > 9999 {
-        return Err(ErrorDominio::nuevo("fecha", "Rango de fechas no válido."));
-    }
+    let filtro = FiltroInforme::nuevo(RangoFechasInforme { desde, hasta }, None, hoy)?;
+
+    calcular_evolucion_mensual_filtrada(datos, &filtro)
+}
+
+pub fn calcular_evolucion_mensual_filtrada(
+    datos: &DatosInformes,
+    filtro: &FiltroInforme,
+) -> Result<DatosEvolucionMensual, ErrorDominio> {
+    filtro.validar_cuenta(datos)?;
+
+    let rango = filtro.rango();
+    let desde = rango.desde;
+    let hasta = rango.hasta;
 
     let base = &datos.datos_gastos.moneda_base;
     let decimales_base = buscar_moneda_en(base, &datos.datos_gastos.monedas)?.decimales;
@@ -134,9 +139,13 @@ pub fn calcular_evolucion_mensual(
     let primero = numero_mes(desde);
 
     for cta in &datos.cuentas {
+        // Solo revisamos los movimientos de la cuenta elegida
+        if !filtro.incluye_cuenta(&cta.id) {
+            continue;
+        }
         for mov in &cta.movimientos {
             // El monto vigente ya tiene los ajustes del movimiento
-            if mov.es_ajuste || mov.fecha < desde || mov.fecha > hasta {
+            if mov.es_ajuste || !filtro.incluye_fecha(mov.fecha) {
                 continue;
             }
             let pos = (numero_mes(mov.fecha) - primero) as usize;

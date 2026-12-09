@@ -4,7 +4,8 @@ use crate::sqlite_repo::{EventoCambioRecibido, RepositorioSqlite};
 use cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica;
 use cuentas_claras_aplicacion::consultas_informes::{
     consultar_datos_informes_locales, consultar_evolucion_mensual, consultar_gastos_por_categoria,
-    consultar_saldos_mensuales,
+    consultar_saldos_mensuales, consultar_saldos_mensuales_filtrados,
+    consultar_evolucion_mensual_filtrada, consultar_gastos_por_categoria_filtrados,
 };
 use cuentas_claras_aplicacion::tasas_monedas::{ejecutar_eliminar_tasa, ejecutar_registrar_tasa};
 use chrono::{DateTime, Local, NaiveDate, Utc};
@@ -711,4 +712,112 @@ fn gastos_por_categoria_con_moneda_de_presupuesto_anterior() {
     assert!(datos.informe.total_general_en_base.is_none());
     assert_eq!(datos.informe.tasas_faltantes[0].origen, "VES");
     assert_eq!(datos.informe.tasas_faltantes[0].destino, "EUR");
+}
+
+#[test]
+fn filtros_informes_por_cuenta_y_fechas() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco filtros", "USD");
+    let euros = cuenta(&mut repo, "Euros filtros", "EUR");
+
+    movimiento(&mut repo, &banco, "ingreso", "25.00", "2026-10-05", "Salario", "Antes del rango");
+    movimiento(&mut repo, &banco, "gasto", "20.00", "2026-10-15", "Alimentación", "Inicio del rango");
+    movimiento(&mut repo, &banco, "ingreso", "10.00", "2026-10-31", "Salario", "Pago");
+    movimiento(&mut repo, &banco, "gasto", "5.00", "2026-11-15", "Alimentación", "Fin del rango");
+    movimiento(&mut repo, &banco, "gasto", "9.00", "2026-11-16", "Alimentación", "Fuera del rango");
+    movimiento(&mut repo, &euros, "gasto", "50.00", "2026-10-20", "Alimentación", "Otra cuenta");
+
+    let antes = repo.obtener_eventos().unwrap();
+
+    let desde = Some("2026-10-15");
+    let hasta = Some("2026-11-15");
+    let hoy = dia_cierre("2026-12-01");
+    let id = format!(" {} ", banco);
+
+    // Para el saldo si contamos lo que ocurrio antes del rango
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, desde, hasta, Some(&id), hoy).unwrap();
+
+    assert_eq!(saldos.cierres.len(), 1);
+    assert_eq!(saldos.cierres[0].cuentas.len(), 1);
+    assert_eq!(saldo_cierre(&saldos.cierres[0], &banco), Some(Decimal::from(115)));
+    assert_eq!(saldos.saldo_al_final.fecha, dia_cierre("2026-11-15"));
+    assert_eq!(saldo_cierre(&saldos.saldo_al_final, &banco), Some(Decimal::from(110)));
+    assert_eq!(saldo_cierre(&saldos.saldo_al_final, &euros), None);
+
+    // En ingresos y gastos solo contamos las fechas del rango
+    let evolucion = consultar_evolucion_mensual_filtrada(&repo, desde, hasta, Some(&id), hoy).unwrap();
+
+    assert_eq!(evolucion.meses.len(), 2);
+
+    let total = evolucion.totales_en_base.unwrap();
+
+    assert_eq!(total.ingresos, Decimal::from(10));
+    assert_eq!(total.gastos, Decimal::from(25));
+    assert_eq!(total.neto, Decimal::from(-15));
+    assert!(evolucion.meses.iter().all(|m| m.tasas_faltantes.is_empty()));
+
+    let gastos = consultar_gastos_por_categoria_filtrados(&repo, desde, hasta, Some(&id), hoy).unwrap();
+
+    assert_eq!(gastos.informe.cuenta_id.as_deref(), Some(banco.as_str()));
+    assert_eq!(gastos.informe.cantidad_gastos, 2);
+    assert_eq!(gastos.informe.total_general_en_base.unwrap().cantidad(), Decimal::from(25));
+    assert!(!gastos.informe.presupuestos_aplicables);
+
+    // Al quitar el filtro aparece la tasa faltante de la otra cuenta
+    let todos = consultar_evolucion_mensual_filtrada(&repo, desde, hasta, Some(" "), hoy).unwrap();
+
+    assert!(todos.totales_en_base.is_none());
+    assert_eq!(todos.meses[0].tasas_faltantes[0].origen, "EUR");
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn filtros_informes_datos_invalidos_y_rango_vacio() {
+    let repo = RepoMemoria { eventos: Ok(Vec::new()), lecturas: Cell::new(0) };
+
+    let hoy = dia_cierre("2026-11-15");
+    let desde = Some("2026-11-01");
+    let hasta = Some("2026-11-15");
+
+    // Una fecha incorrecta no debe hacer que se lea el libro
+    let error = consultar_saldos_mensuales_filtrados(&repo, Some("2026-02-30"), hasta, None, hoy).unwrap_err();
+    assert_eq!(error.campo, "desde");
+
+    let error = consultar_evolucion_mensual_filtrada(&repo, desde, None, None, hoy).unwrap_err();
+    assert_eq!(error.campo, "desde");
+
+    let error = consultar_gastos_por_categoria_filtrados(&repo, desde, Some("2026-11-16"), None, hoy).unwrap_err();
+    assert_eq!(error.campo, "hasta");
+
+    assert_eq!(repo.lecturas.get(), 0);
+
+    let error = consultar_saldos_mensuales_filtrados(&repo, desde, hasta, Some("no-existe"), hoy).unwrap_err();
+    assert_eq!(error.campo, "cuenta");
+
+    let error = consultar_evolucion_mensual_filtrada(&repo, desde, hasta, Some("no-existe"), hoy).unwrap_err();
+    assert_eq!(error.campo, "cuenta");
+
+    let error = consultar_gastos_por_categoria_filtrados(&repo, desde, hasta, Some("no-existe"), hoy).unwrap_err();
+    assert_eq!(error.campo, "cuenta");
+
+    assert_eq!(repo.lecturas.get(), 3);
+
+    // Sin datos usamos el rango del mes hasta hoy
+    let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, None, hoy).unwrap();
+
+    assert_eq!(datos.meses.len(), 1);
+    assert_eq!(datos.meses[0].desde, dia_cierre("2026-11-01"));
+    assert_eq!(datos.meses[0].hasta, hoy);
+    assert_eq!(datos.meses[0].cantidad_movimientos, 0);
+
+    let datos = consultar_saldos_mensuales_filtrados(&repo, None, None, None, hoy).unwrap();
+
+    assert!(datos.cierres.is_empty());
+    assert!(datos.saldo_al_final.cuentas.is_empty());
+
+    let datos = consultar_gastos_por_categoria_filtrados(&repo, None, None, None, hoy).unwrap();
+
+    assert_eq!(datos.informe.cantidad_gastos, 0);
+    assert_eq!(repo.lecturas.get(), 6);
 }

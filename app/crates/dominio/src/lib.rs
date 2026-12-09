@@ -50,6 +50,8 @@ mod evolucion_mensual;
 pub use evolucion_mensual::*;
 mod gastos_por_categoria;
 pub use gastos_por_categoria::*;
+mod filtros_informes;
+pub use filtros_informes::*;
 mod valoraciones_gastos;
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};

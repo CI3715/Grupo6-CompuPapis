@@ -1,8 +1,8 @@
 use crate::{
-    DatosInformes, ErrorDominio, Moneda, RangoFechasInforme, TasaCambio,
+    DatosInformes, ErrorDominio, FiltroInforme, Moneda, RangoFechasInforme, TasaCambio,
     TipoCuenta, sumar_exacto,
 };
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{Duration, NaiveDate};
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +26,7 @@ pub struct DatosPatrimonioMensual {
     pub monedas: Vec<Moneda>,
     pub tasas: Vec<TasaCambio>,
     pub cierres: Vec<CierreSaldosMensual>,
+    pub saldo_al_final: CierreSaldosMensual,
 }
 
 pub fn calcular_saldos_mensuales(
@@ -35,23 +36,27 @@ pub fn calcular_saldos_mensuales(
     hoy: NaiveDate,
 ) -> Result<DatosPatrimonioMensual, ErrorDominio> {
 
-    if desde > hasta {
-        return Err(ErrorDominio::nuevo("desde", "La fecha inicial es mayor que la final."));
-    }
+    let filtro = FiltroInforme::nuevo(RangoFechasInforme { desde, hasta }, None, hoy)?;
 
-    if hasta > hoy {
-        return Err(ErrorDominio::nuevo("hasta", "La fecha no puede ser futura."));
-    }
+    calcular_saldos_mensuales_filtrados(datos, &filtro)
+}
 
-    if desde.year() < 1 || hasta.year() > 9999 {
-        return Err(ErrorDominio::nuevo("fecha", "Rango de fechas no válido."));
-    }
+pub fn calcular_saldos_mensuales_filtrados(
+    datos: &DatosInformes,
+    filtro: &FiltroInforme,
+) -> Result<DatosPatrimonioMensual, ErrorDominio> {
+    filtro.validar_cuenta(datos)?;
+
+    let rango = filtro.rango();
+    let desde = rango.desde;
+    let hasta = rango.hasta;
 
     let mut resp = DatosPatrimonioMensual {
         moneda_base: datos.datos_gastos.moneda_base.clone(),
         monedas: datos.datos_gastos.monedas.clone(),
         tasas: datos.datos_gastos.tasas.clone(),
         cierres: Vec::new(),
+        saldo_al_final: CierreSaldosMensual { fecha: hasta, cuentas: Vec::new() },
     };
 
     let mut dia = desde;
@@ -76,19 +81,22 @@ pub fn calcular_saldos_mensuales(
         dia = fecha + Duration::days(1);
     }
 
-    if resp.cierres.is_empty() {
-        return Ok(resp);
+    // Calculamos tambien el saldo de la fecha final aunque no cierre el mes
+    let falta_cierre = resp.cierres.last().map(|m| m.fecha) != Some(hasta);
+
+    if falta_cierre {
+        resp.cierres.push(CierreSaldosMensual { fecha: hasta, cuentas: Vec::new() });
     }
 
-    let fin = resp.cierres[resp.cierres.len() - 1].fecha;
+    let fin = hasta;
 
     for cta in &datos.cuentas {
-        if cta.fecha_creacion > fin {
+        if !filtro.incluye_cuenta(&cta.id) || cta.fecha_creacion > fin {
             continue;
         }
 
         let mut movs = Vec::new();
-
+        // Los movimientos anteriores al rango tambien afectan el saldo
         for mov in &cta.movimientos {
             if mov.fecha <= fin {
                 movs.push(mov);
@@ -122,6 +130,11 @@ pub fn calcular_saldos_mensuales(
             mes.cuentas.push(dato);
         }
     }
-
+    // Separamos la fecha final de los cierres de meses completos
+    if falta_cierre {
+        resp.saldo_al_final = resp.cierres.pop().ok_or_else(crate::error_libro)?;
+    } else if let Some(cierre) = resp.cierres.last() {
+        resp.saldo_al_final = cierre.clone();
+    }
     return Ok(resp);
 }
