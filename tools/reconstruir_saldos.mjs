@@ -206,6 +206,7 @@ export function reconstruirDesdeNdjson(contenido) {
       case "PresupuestoCambiado":
       case "PresupuestoQuitado":
       case "ValoracionGastoFijada":
+      case "ValoracionIngresoFijada":
         break;
       default:
         break;

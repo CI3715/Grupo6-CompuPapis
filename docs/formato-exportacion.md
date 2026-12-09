@@ -410,6 +410,12 @@ Al reconstruir el libro revisamos que el gasto y la tasa existan, que las moneda
 
 Hacemos la revisión después de recorrer los eventos, porque la valoración puede tener una fecha de registro anterior a la del gasto.
 
+#### ValoracionIngresoFijada (Entrega 10)
+
+Usamos los mismos campos de `ValoracionGastoFijada`, pero `movimiento_id` debe ser el id de un ingreso original. El id del evento se genera con la misma clave y el prefijo `cuentas-claras:valoracion-ingreso` y se dejan el momento y dispositivo de la tasa usada.
+
+Al abrir un libro anterior o registrar una tasa, completamos las valoraciones de ingresos que faltan, pero si no hay una tasa valida para la fecha del ingreso, no se crea el evento hasta tener una que sirva, aparte de eso, los eventos de gastos existentes conservan su id y contenido y las valoraciones no cambian los saldos de las cuentas.
+
 ### 3.19. Compatibilidad con los libros anteriores
 
 Seguimos usando la versión 1 del formato de exportación. Lo que cambia son los tipos de eventos que podemos guardar y leer.
@@ -461,7 +467,7 @@ Cuando hallamos una tasa válida podemos guardar la valoración que faltaba como
 
 Podemos importar los respaldos de las otras entregas si sus eventos y el formato son válidos.
 
-Aunque el encabezado siga teniendo la versión 1, una versión mas vieja de la aplicación tal vez no reconozca los eventos nuevos de la Entrega 9.
+Aunque el encabezado siga teniendo la versión 1, una versión mas vieja de la aplicación tal vez no reconozca los eventos nuevos de las Entregas 9 y 10.
 
 ### 3.11. `PresupuestoDefinido`
 Define el límite mensual inicial de gasto para una categoría a partir de `mes_vigencia`.
@@ -582,7 +588,7 @@ Los archivos creados antes del formato binario son un documento JSON. La aplicac
    - `GastoDeGrupoCuentaResuelta` → al acabar de recorrer todos los eventos, para cada `evento_servidor_id` toma la última resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
    - `CategoriaJerarquicaCreada`, `CategoriaRenombrada`, `CategoriaArchivada` y `CategoriaEliminada` → cambian las categorías del libro, pero no los saldos de las cuentas.
    - `PresupuestoDefinido`, `PresupuestoCambiado` y `PresupuestoQuitado` → nos permiten saber qué límite de gasto teníamos en cada mes, pero tampoco afectan los saldos.
-   - `ValoracionGastoFijada` → guarda la referencia a la tasa que usamos para valorar un gasto en otra moneda, pero sin cambiar su monto original.
+   - `ValoracionGastoFijada` y `ValoracionIngresoFijada` → guardan la referencia a la tasa que usamos para valorar un movimiento en otra moneda, pero sin cambiar su monto original.
 
 Si cambiamos el nombre de una categoría o la archivamos, sus movimientos siguen contando para el saldo de la cuenta.
 

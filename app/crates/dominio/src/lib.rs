@@ -46,6 +46,8 @@ mod consultas_informes;
 pub use consultas_informes::*;
 mod saldos_mensuales;
 pub use saldos_mensuales::*;
+mod valoracion_patrimonio;
+pub use valoracion_patrimonio::{SubtotalCierre, TasaFaltanteCierre, ValoracionCierre};
 mod evolucion_mensual;
 pub use evolucion_mensual::*;
 mod gastos_por_categoria;

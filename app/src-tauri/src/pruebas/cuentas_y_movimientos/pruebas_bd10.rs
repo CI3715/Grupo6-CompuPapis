@@ -821,3 +821,129 @@ fn filtros_informes_datos_invalidos_y_rango_vacio() {
     assert_eq!(datos.informe.cantidad_gastos, 0);
     assert_eq!(repo.lecturas.get(), 6);
 }
+
+#[test]
+fn valoraciones_ingreso_y_gasto_se_conservan() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros valoraciones", "EUR");
+
+    let tasa = ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let ingreso = movimiento(&mut repo, &euros, "ingreso", "100.00", "2026-10-15", "Salario", "Pago original");
+    let gasto = movimiento(&mut repo, &euros, "gasto", "20.00", "2026-10-15", "Alimentación", "Gasto original");
+
+    let eventos = repo.obtener_eventos().unwrap();
+
+    // Chequeamos que los 2 movimientos tengan su propia valoracion
+    for (id, tipo) in [(&ingreso, "ValoracionIngresoFijada"), (&gasto, "ValoracionGastoFijada")] {
+        let mut cant = 0;
+
+        for ev in &eventos {
+            if ev.tipo == tipo {
+                let datos: Value = serde_json::from_str(&ev.datos_json).unwrap();
+
+                if datos["movimiento_id"].as_str() == Some(id.as_str()) && datos["moneda_base"] == "USD" {
+                    assert_eq!(datos["tasa_id"].as_str(), Some(tasa.id.as_str()));
+                    cant += 1;
+                }
+            }
+        }
+
+        assert_eq!(cant, 1);
+    }
+
+    // Agregamos una tasa para Octubre pero luego de registrar los movimientos
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.30", "2026-10-10", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.50", "2026-11-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_eliminar_tasa(&mut repo, &tasa.id, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+
+    let repo = dir.abrir();
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-11-30");
+    let datos = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+
+    let total = datos.meses[0].totales_en_base.as_ref().unwrap();
+
+    assert_eq!(total.ingresos, Decimal::from(120));
+    assert_eq!(total.gastos, Decimal::from(24));
+    assert_eq!(total.neto, Decimal::from(96));
+
+    // El patrimonio si cambia con las tasas de cada cierre
+    let datos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+
+    assert_eq!(datos.cierres[0].valoracion.total_en_base, Some(Decimal::from(234)));
+    assert_eq!(datos.cierres[1].valoracion.total_en_base, Some(Decimal::from(270)));
+    assert_eq!(datos.cierres[1].valoracion.por_cuenta[&euros], Some(Decimal::from(270)));
+    assert_eq!(datos.cierres[0].valoracion.por_moneda["EUR"].saldo, Decimal::from(180));
+    assert_eq!(datos.cierres[0].valoracion.por_moneda["EUR"].tasa.as_ref().unwrap().valor, Decimal::new(130, 2));
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+    assert!(fijaciones_faltantes(&antes).unwrap().is_empty());
+
+    // Simulamos un libro anterior que aun no guardaba las valoraciones de ingresos
+    let mut viejo = antes.clone();
+    viejo.retain(|ev| ev.tipo != "ValoracionIngresoFijada");
+
+    let nuevas = fijaciones_faltantes(&viejo).unwrap();
+
+    assert_eq!(nuevas.len(), 1);
+    assert!(antes.contains(&nuevas[0]));
+
+    viejo.extend(nuevas);
+
+    assert!(validar_proyeccion_eventos(&viejo).is_ok());
+}
+
+#[test]
+fn patrimonio_mensual_tasa_inversa_y_faltante() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let banco = cuenta(&mut repo, "Banco cierres", "USD");
+    let euros = cuenta(&mut repo, "Euros cierres", "EUR");
+
+    let tasa = ejecutar_registrar_tasa(
+        &mut repo, "USD", "EUR", "0.80", "2026-11-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-11-30");
+    let datos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+
+    // La tasa de Noviembre no sirve para el cierre de Octubre
+    let octubre = &datos.cierres[0].valoracion;
+
+    assert!(octubre.total_en_base.is_none());
+    assert_eq!(octubre.por_cuenta[&banco], Some(Decimal::from(100)));
+    assert_eq!(octubre.por_cuenta[&euros], None);
+    assert_eq!(octubre.tasas_faltantes[0].origen, "EUR");
+    assert_eq!(octubre.tasas_faltantes[0].destino, "USD");
+    assert_eq!(octubre.tasas_faltantes[0].fecha, dia_cierre("2026-10-31"));
+
+    let noviembre = &datos.cierres[1].valoracion;
+
+    assert_eq!(noviembre.total_en_base, Some(Decimal::from(225)));
+    assert_eq!(noviembre.por_cuenta[&euros], Some(Decimal::from(125)));
+    assert!(noviembre.por_moneda["EUR"].inversa);
+    assert_eq!(noviembre.por_moneda["EUR"].tasa.as_ref(), Some(&tasa));
+    assert_eq!(&datos.saldo_al_final.valoracion, noviembre);
+
+    let filtrado = consultar_saldos_mensuales_filtrados(
+        &repo, Some("2026-10-01"), Some("2026-10-31"), Some(&banco), hasta,
+    ).unwrap();
+
+    assert_eq!(filtrado.cierres[0].valoracion.total_en_base, Some(Decimal::from(100)));
+    assert!(filtrado.cierres[0].valoracion.tasas_faltantes.is_empty());
+}

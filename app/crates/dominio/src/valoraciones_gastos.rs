@@ -2,7 +2,7 @@ use crate::proyeccion::EstadoCuentaInterno;
 use crate::{
     ErrorDominio, GastoVigenteLibro, TasaAplicable, TasaCambio, buscar_tasa_aplicable, error_libro,
 };
-use crate::{EventoLibro, TipoMovimiento, id_derivado_evento_servidor, reconstruir_datos_gastos};
+use crate::{EventoLibro, TipoMovimiento, id_derivado_evento_servidor, proyectar_libro};
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -168,15 +168,28 @@ pub(crate) struct DatosValoracionFijada {
 fn error_valoracion() -> ErrorDominio {
     ErrorDominio::nuevo(
         "valoracion",
-        "La valoracion no coincide con el gasto o la tasa del libro.",
+        "La valoracion no coincide con el movimiento o la tasa del libro.",
     )
 }
 
-fn id_fijacion(movimiento: &str, base: &str) -> String {
-    // El ID depende del gasto y la moneda base
+fn tipo_fijacion(tipo: &TipoMovimiento) -> &str {
+    match tipo {
+        TipoMovimiento::Ingreso => "ValoracionIngresoFijada",
+        TipoMovimiento::Gasto => "ValoracionGastoFijada",
+    }
+}
+
+fn id_fijacion(tipo: &str, movimiento: &str, base: &str) -> String {
     let clave = format!("{}:{movimiento}:{base}", movimiento.len());
 
-    id_derivado_evento_servidor("cuentas-claras:valoracion-gasto", &clave)
+    // Conservamos los ids de las valoraciones de gastos anteriores
+    let prefijo = if tipo == "ValoracionIngresoFijada" {
+        "cuentas-claras:valoracion-ingreso"
+    } else {
+        "cuentas-claras:valoracion-gasto"
+    };
+
+    id_derivado_evento_servidor(prefijo, &clave)
 }
 
 pub(crate) fn leer_fijacion(datos: &str) -> Result<DatosValoracionFijada, ErrorDominio> {
@@ -196,7 +209,7 @@ pub(crate) fn leer_fijacion(datos: &str) -> Result<DatosValoracionFijada, ErrorD
 pub(crate) fn validar_evento_fijacion(ev: &EventoLibro) -> Result<(), ErrorDominio> {
     let d = leer_fijacion(&ev.datos_json)?;
 
-    if ev.id != id_fijacion(&d.movimiento_id, &d.moneda_base)
+    if ev.id != id_fijacion(&ev.tipo, &d.movimiento_id, &d.moneda_base)
         || ev.dispositivo_origen.trim().is_empty()
     {
         return Err(error_valoracion());
@@ -215,46 +228,73 @@ impl HistorialValoraciones {
         eventos: &[EventoLibro],
         cuentas: &HashMap<String, EstadoCuentaInterno>,
     ) -> Result<(), ErrorDominio> {
-        if !eventos.iter().any(|e| e.tipo == "ValoracionGastoFijada") {
-            return Ok(());
-        }
 
-        let mut gastos = HashMap::new();
-        // Guardamos la moneda y fecha de cada gastos
-        for cta in cuentas.values() {
-            for (id, (tipo, _, _, fecha)) in &cta.originales {
-                if tipo == &TipoMovimiento::Gasto {
-                    gastos.insert(id.as_str(), (cta.moneda.as_str(), fecha.as_str()));
-                }
+        let mut hay_valoraciones = false;
+
+        for ev in eventos {
+            if ev.tipo == "ValoracionGastoFijada" || ev.tipo == "ValoracionIngresoFijada" {
+                hay_valoraciones = true;
+                break;
             }
         }
 
-        let fuentes: HashMap<_, _> = eventos.iter().map(|e| (e.id.as_str(), e)).collect();
+        if !hay_valoraciones {
+            return Ok(());
+        }
+
+        let mut movs = HashMap::new();
+
+        // Guardamos los datos de los movimientos originales
+        for cta in cuentas.values() {
+            for (id, (tipo, _, _, fecha)) in &cta.originales {
+                movs.insert(id.as_str(), (cta.moneda.as_str(), fecha.as_str(), tipo));
+            }
+        }
+
+        let mut fuentes = HashMap::new();
 
         for ev in eventos {
-            if ev.tipo != "ValoracionGastoFijada" {
+            fuentes.insert(ev.id.as_str(), ev);
+        }
+
+        // Revisamos las valoraciones que hay en el libro
+        for ev in eventos {
+            if ev.tipo != "ValoracionGastoFijada" && ev.tipo != "ValoracionIngresoFijada" {
                 continue;
             }
 
             validar_evento_fijacion(ev)?;
+
             let d = leer_fijacion(&ev.datos_json)?;
 
-            let (moneda, fecha) = gastos
-                .get(d.movimiento_id.as_str())
-                .copied()
-                .ok_or_else(error_valoracion)?;
+            let (moneda, fecha, tipo) = match movs.get(d.movimiento_id.as_str()) {
+                Some(dato) => *dato,
+                None => return Err(error_valoracion()),
+            };
 
-            let dia =
-                NaiveDate::parse_from_str(fecha, "%Y-%m-%d").map_err(|_| error_valoracion())?;
+            // Revisamos si corresponde a un ingreso o a un gasto
+            if ev.tipo != tipo_fijacion(tipo) {
+                return Err(error_valoracion());
+            }
 
-            let pos = self.indices.get(&d.tasa_id).ok_or_else(error_valoracion)?;
+            let dia = match NaiveDate::parse_from_str(fecha, "%Y-%m-%d") {
+                Ok(f) => f,
+                Err(_) => return Err(error_valoracion()),
+            };
 
-            let tasa = &self.tasas[*pos].tasa;
+            let pos = match self.indices.get(&d.tasa_id) {
+                Some(i) => *i,
+                None => return Err(error_valoracion()),
+            };
 
-            let origen = fuentes
-                .get(d.tasa_id.as_str())
-                .ok_or_else(error_valoracion)?;
+            let tasa = &self.tasas[pos].tasa;
 
+            let origen = match fuentes.get(d.tasa_id.as_str()) {
+                Some(e) => e,
+                None => return Err(error_valoracion()),
+            };
+
+            // Comprobamos que se mantengan los datos de la tasa
             if moneda == d.moneda_base.as_str()
                 || ev.momento_registro != origen.momento_registro
                 || ev.dispositivo_origen != origen.dispositivo_origen
@@ -262,9 +302,14 @@ impl HistorialValoraciones {
                 return Err(error_valoracion());
             }
 
-            // Revisamos el par y la fecha aunque la tasa fue eliminada
-            buscar_tasa_aplicable(moneda, &d.moneda_base, dia, std::slice::from_ref(tasa))
-                .map_err(|_| error_valoracion())?;
+            // La tasa puede haber sido eliminada pero igual debemos conservarla
+            let resultado = buscar_tasa_aplicable(
+                moneda, &d.moneda_base, dia, std::slice::from_ref(tasa),
+            );
+
+            if resultado.is_err() {
+                return Err(error_valoracion());
+            }
 
             self.fijas
                 .entry(d.movimiento_id)
@@ -280,51 +325,59 @@ impl HistorialValoraciones {
 pub fn fijaciones_faltantes(eventos: &[EventoLibro]) -> Result<Vec<EventoLibro>, ErrorDominio> {
     if !eventos
         .iter()
-        .any(|e| matches!(e.tipo.as_str(), "TasaRegistrada" | "ValoracionGastoFijada"))
+        .any(|e| matches!(e.tipo.as_str(), "TasaRegistrada" | "ValoracionGastoFijada" | "ValoracionIngresoFijada"))
     {
         return Ok(Vec::new());
     }
 
-    let datos = reconstruir_datos_gastos(eventos)?;
-    let historial = &datos.historial_valoraciones;
+    let libro = proyectar_libro(eventos)?;
+    let historial = &libro.historial_valoraciones;
 
     let fuentes: HashMap<_, _> = eventos.iter().map(|e| (e.id.as_str(), e)).collect();
 
     let mut resp = Vec::new();
 
-    for gasto in &datos.gastos {
-        for moneda in &datos.monedas {
-            let base = moneda.codigo.as_str();
+    // Recorremos los ingresos y gastos sin tomar los ajustes por separado
+    for cta in libro.cuentas.values() {
+        for (id, (tipo, _, _, fecha)) in &cta.originales {
+            let dia = NaiveDate::parse_from_str(fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
+            let tipo_evento = tipo_fijacion(tipo);
 
-            if gasto.moneda == base || historial.fijada(&gasto.movimiento_id, base).is_some() {
-                continue;
+            for moneda in &libro.monedas {
+                let base = moneda.codigo.as_str();
+
+                // Si ya tiene una tasa guardada no la cambiamos
+                if cta.moneda == base || historial.fijada(id, base).is_some() {
+                    continue;
+                }
+
+                // Si falta una tasa dejamos pendiente la valoracion
+                let tasa = match historial.buscar_movimiento(id, &cta.moneda, dia, base) {
+                    Ok(r) => match r.tasa {
+                        Some(t) => t,
+                        None => continue,
+                    },
+                    Err(e) if e.campo == "tasa" => continue,
+                    Err(e) => return Err(e),
+                };
+
+                let origen = fuentes.get(tasa.id.as_str()).ok_or_else(error_valoracion)?;
+
+                let d = DatosValoracionFijada {
+                    movimiento_id: id.clone(),
+                    moneda_base: base.to_string(),
+                    tasa_id: tasa.id,
+                };
+
+                // Usamos los datos de la tasa para que el evento sea el mismo
+                resp.push(EventoLibro {
+                    id: id_fijacion(tipo_evento, id, base),
+                    tipo: tipo_evento.to_string(),
+                    momento_registro: origen.momento_registro,
+                    dispositivo_origen: origen.dispositivo_origen.clone(),
+                    datos_json: serde_json::to_string(&d).map_err(|_| error_valoracion())?,
+                });
             }
-
-            let tasa = match historial.buscar(gasto, base) {
-                Ok(r) => match r.tasa {
-                    Some(t) => t,
-                    None => continue,
-                },
-                Err(e) if e.campo == "tasa" => continue,
-                Err(e) => return Err(e),
-            };
-
-            let origen = fuentes.get(tasa.id.as_str()).ok_or_else(error_valoracion)?;
-
-            let d = DatosValoracionFijada {
-                movimiento_id: gasto.movimiento_id.clone(),
-                moneda_base: base.to_string(),
-                tasa_id: tasa.id,
-            };
-
-            resp.push(EventoLibro {
-                id: id_fijacion(&d.movimiento_id, base),
-                tipo: "ValoracionGastoFijada".into(),
-                // Usamos los datos de la tasa para no generar eventos distintos
-                momento_registro: origen.momento_registro,
-                dispositivo_origen: origen.dispositivo_origen.clone(),
-                datos_json: serde_json::to_string(&d).map_err(|_| error_valoracion())?,
-            });
         }
     }
 

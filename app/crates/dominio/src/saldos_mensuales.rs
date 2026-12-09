@@ -1,7 +1,8 @@
 use crate::{
     DatosInformes, ErrorDominio, FiltroInforme, Moneda, RangoFechasInforme, TasaCambio,
-    TipoCuenta, sumar_exacto,
+    TipoCuenta, ValoracionCierre, buscar_moneda_en, sumar_exacto,
 };
+use crate::valoracion_patrimonio::valorar_cierre;
 use chrono::{Duration, NaiveDate};
 use rust_decimal::Decimal;
 
@@ -14,10 +15,11 @@ pub struct SaldoCuentaMensual {
     pub saldo: Decimal,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CierreSaldosMensual {
     pub fecha: NaiveDate,
     pub cuentas: Vec<SaldoCuentaMensual>,
+    pub valoracion: ValoracionCierre,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,7 +58,11 @@ pub fn calcular_saldos_mensuales_filtrados(
         monedas: datos.datos_gastos.monedas.clone(),
         tasas: datos.datos_gastos.tasas.clone(),
         cierres: Vec::new(),
-        saldo_al_final: CierreSaldosMensual { fecha: hasta, cuentas: Vec::new() },
+        saldo_al_final: CierreSaldosMensual {
+            fecha: hasta,
+            cuentas: Vec::new(),
+            valoracion: ValoracionCierre::default(),
+        },
     };
 
     let mut dia = desde;
@@ -72,6 +78,7 @@ pub fn calcular_saldos_mensuales_filtrados(
         resp.cierres.push(CierreSaldosMensual {
             fecha,
             cuentas: Vec::new(),
+            valoracion: ValoracionCierre::default(),
         });
 
         if fecha == hasta {
@@ -85,7 +92,11 @@ pub fn calcular_saldos_mensuales_filtrados(
     let falta_cierre = resp.cierres.last().map(|m| m.fecha) != Some(hasta);
 
     if falta_cierre {
-        resp.cierres.push(CierreSaldosMensual { fecha: hasta, cuentas: Vec::new() });
+        resp.cierres.push(CierreSaldosMensual {
+            fecha: hasta,
+            cuentas: Vec::new(),
+            valoracion: ValoracionCierre::default(),
+        });
     }
 
     let fin = hasta;
@@ -129,6 +140,13 @@ pub fn calcular_saldos_mensuales_filtrados(
 
             mes.cuentas.push(dato);
         }
+    }
+
+    let base = buscar_moneda_en(&resp.moneda_base, &resp.monedas)?;
+
+    // Valoramos cada cierre con las tasas de ese dia
+    for mes in &mut resp.cierres {
+        mes.valoracion = valorar_cierre(mes, &base, &resp.tasas)?;
     }
     // Separamos la fecha final de los cierres de meses completos
     if falta_cierre {
