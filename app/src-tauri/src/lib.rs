@@ -768,6 +768,18 @@ fn consultar_informe_gastos_por_categoria(
     )
 }
 
+/// Datos de gastos en el formato consumido por las gráficas de informes.
+#[tauri::command]
+fn consultar_informe_gastos(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<cuentas_claras_aplicacion::informes_graficas::InformeGastosGrafica, ErrorDominio> {
+    let informe = consultar_informe_gastos_por_categoria(state, desde, hasta, cuenta_id)?;
+    Ok(cuentas_claras_aplicacion::informes_graficas::preparar_grafica_gastos(informe))
+}
+
 #[tauri::command]
 fn sugerir_categoria(
     state: State<'_, AppState>,
@@ -1156,6 +1168,7 @@ pub fn run() {
             consultar_gasto_mensual_categoria,
             consultar_avance_presupuestos,
             consultar_informe_gastos_por_categoria,
+            consultar_informe_gastos,
             sugerir_categoria,
             registrar_movimiento,
             corregir_movimiento,
