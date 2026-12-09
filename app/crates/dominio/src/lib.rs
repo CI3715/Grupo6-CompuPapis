@@ -48,6 +48,8 @@ mod saldos_mensuales;
 pub use saldos_mensuales::*;
 mod evolucion_mensual;
 pub use evolucion_mensual::*;
+mod gastos_por_categoria;
+pub use gastos_por_categoria::*;
 mod valoraciones_gastos;
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};

@@ -3,7 +3,8 @@ use crate::domain::*;
 use crate::sqlite_repo::{EventoCambioRecibido, RepositorioSqlite};
 use cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica;
 use cuentas_claras_aplicacion::consultas_informes::{
-    consultar_datos_informes_locales, consultar_evolucion_mensual, consultar_saldos_mensuales,
+    consultar_datos_informes_locales, consultar_evolucion_mensual, consultar_gastos_por_categoria,
+    consultar_saldos_mensuales,
 };
 use cuentas_claras_aplicacion::tasas_monedas::{ejecutar_eliminar_tasa, ejecutar_registrar_tasa};
 use chrono::{DateTime, Local, NaiveDate, Utc};
@@ -563,4 +564,151 @@ fn evolucion_mensual_sin_tasas_y_fechas() {
     assert!(datos.totales_en_base.is_none());
     assert_eq!(consultar_evolucion_mensual(&repo, hasta, desde, hasta).unwrap_err().campo, "desde");
     assert_eq!(consultar_evolucion_mensual(&repo, desde, hasta, desde).unwrap_err().campo, "hasta");
+}
+
+#[test]
+fn gastos_por_categoria_limites_de_cada_mes() {
+    use cuentas_claras_aplicacion::presupuestos::{
+        definir_presupuesto, cambiar_presupuesto, quitar_presupuesto,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco categorias", "USD");
+
+    let padre = crear_categoria_jerarquica(
+        &mut repo, "Viajes", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    let hija = crear_categoria_jerarquica(
+        &mut repo, "Hotel", "gasto", Some(&padre), "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &padre, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+    definir_presupuesto(&mut repo, &hija, "40.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    let noviembre = RelojPrueba("2026-11-05T12:00:00Z");
+
+    cambiar_presupuesto(&mut repo, &padre, "150.00", "USD", Some(85), "prueba", &noviembre, &GeneradorUuid).unwrap();
+    quitar_presupuesto(&mut repo, &hija, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    movimiento(&mut repo, &banco, "gasto", "10.00", "2026-10-15", &padre, "Viaje anterior");
+    movimiento(&mut repo, &banco, "gasto", "20.00", "2026-11-10", &padre, "Pasaje");
+
+    let gasto = movimiento(&mut repo, &banco, "gasto", "35.00", "2026-11-12", &hija, "Hotel");
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "30.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+
+    let repo = dir.abrir();
+
+    let rango = RangoFechasInforme {
+        desde: dia_cierre("2026-10-01"),
+        hasta: dia_cierre("2026-12-31"),
+    };
+
+    let datos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+    let fila = datos.informe.categorias.iter().find(|c| c.categoria_id == padre).unwrap();
+
+    assert_eq!(fila.total_en_base.as_ref().unwrap().cantidad(), Decimal::from(60));
+    assert_eq!(fila.subcategorias[0].total_en_base.as_ref().unwrap().cantidad(), Decimal::from(30));
+    assert!(!datos.informe.presupuestos_aplicables);
+
+    // Revisamos como fueron cambiando los limites
+    let meses = &datos.limites_por_mes;
+
+    assert_eq!(meses.len(), 3);
+
+    for (i, monto) in [100, 150, 150].iter().enumerate() {
+        let p = meses[i].presupuestos.iter().find(|p| p.categoria_id == padre).unwrap();
+
+        assert_eq!(p.monto.cantidad(), Decimal::from(*monto));
+    }
+
+    assert_eq!(meses[0].presupuestos.len(), 2);
+    assert_eq!(meses[1].presupuestos.len(), 2);
+    assert_eq!(meses[2].presupuestos.len(), 1);
+
+    // Un mes completo debe mostrar tambien el avance de los presupuestos
+    let rango = RangoFechasInforme::mes_en_curso(dia_cierre("2026-11-15"));
+    let datos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+    let fila = &datos.informe.categorias[0];
+
+    assert_eq!(fila.presupuesto.as_ref().unwrap().limite.cantidad(), Decimal::from(150));
+    assert_eq!(fila.subcategorias[0].presupuesto.as_ref().unwrap().limite.cantidad(), Decimal::from(40));
+
+    // La consulta no debe cambiar los eventos
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    let memoria = RepoMemoria { eventos: Ok(antes), lecturas: Cell::new(0) };
+
+    assert_eq!(consultar_gastos_por_categoria(&memoria, rango, None).unwrap(), datos);
+    assert_eq!(memoria.lecturas.get(), 1);
+}
+
+#[test]
+fn gastos_por_categoria_con_moneda_de_presupuesto_anterior() {
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+    use cuentas_claras_aplicacion::tasas_monedas::ejecutar_cambiar_moneda_base;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let euros = cuenta(&mut repo, "Euros categorias", "EUR");
+    let bolivares = cuenta(&mut repo, "Bolivares categorias", "VES");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo, "Comida propia", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    let tasa = ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "20.00", "2026-10-15", &cat, "Comida");
+
+    ejecutar_eliminar_tasa(&mut repo, &tasa.id, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.50", "2026-10-10", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_cambiar_moneda_base(&mut repo, "EUR", "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    let rango = RangoFechasInforme::mes_en_curso(dia_cierre("2026-10-15"));
+    let datos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    assert_eq!(datos.informe.moneda_base, "EUR");
+
+    let fila = &datos.informe.categorias[0];
+
+    assert_eq!(fila.total_en_base.as_ref().unwrap().cantidad(), Decimal::from(20));
+
+    let p = fila.presupuesto.as_ref().unwrap();
+
+    // El presupuesto sigue estando en dolares
+    assert_eq!(p.limite.moneda(), "USD");
+
+    match &p.resultado {
+        ResultadoAvancePresupuesto::Calculado { gastado_en_base, .. } => {
+            assert_eq!(gastado_en_base.moneda(), "USD");
+            assert_eq!(gastado_en_base.cantidad(), Decimal::from(24));
+        }
+        otro => panic!("No se calculo el presupuesto: {:?}", otro),
+    }
+
+    // Si falta una tasa no devolvemos un total incompleto
+    movimiento(&mut repo, &bolivares, "gasto", "10.00", "2026-10-20", &cat, "Compra Bs");
+
+    let datos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    assert!(datos.informe.total_general_en_base.is_none());
+    assert_eq!(datos.informe.tasas_faltantes[0].origen, "VES");
+    assert_eq!(datos.informe.tasas_faltantes[0].destino, "EUR");
 }

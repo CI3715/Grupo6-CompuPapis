@@ -1,7 +1,7 @@
 use cuentas_claras_dominio::{
-    DatosEvolucionMensual, DatosInformes, DatosPatrimonioMensual, ErrorDominio,
-    RepositorioEventos, calcular_evolucion_mensual, calcular_saldos_mensuales,
-    reconstruir_datos_informes,
+    DatosEvolucionMensual, DatosGastosPorCategoria, DatosInformes, DatosPatrimonioMensual,
+    ErrorDominio, RangoFechasInforme, RepositorioEventos, calcular_evolucion_mensual,
+    calcular_gastos_por_categoria, calcular_saldos_mensuales, reconstruir_datos_informes,
 };
 use chrono::NaiveDate;
 pub fn consultar_datos_informes_locales<R: RepositorioEventos>(
@@ -41,4 +41,14 @@ pub fn consultar_evolucion_mensual<R: RepositorioEventos>(
     let datos = consultar_datos_informes_locales(repo)?;
 
     calcular_evolucion_mensual(&datos, desde, hasta, hoy)
+}
+
+pub fn consultar_gastos_por_categoria<R: RepositorioEventos>(
+    repo: &R,
+    rango: RangoFechasInforme,
+    cuenta_id: Option<&str>,
+) -> Result<DatosGastosPorCategoria, ErrorDominio> {
+    let datos = consultar_datos_informes_locales(repo)?;
+
+    calcular_gastos_por_categoria(&datos, rango, cuenta_id)
 }
