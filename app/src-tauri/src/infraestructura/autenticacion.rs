@@ -77,15 +77,28 @@ pub struct SesionAuth {
     vencimiento: String,
 }
 
+// Traduce errores de red o espera en autenticación a mensajes claros en español
+fn error_conexion_auth(err: &reqwest::Error) -> ErrorAuth {
+    if err.is_timeout() {
+        ErrorAuth::general(
+            "El servidor tardó demasiado en responder; puede estar iniciándose. Tus cuentas locales siguen disponibles sin conexión.",
+        )
+    } else {
+        ErrorAuth::general(
+            "No se pudo conectar con el servidor; puede estar iniciándose o no disponible. Tus cuentas locales siguen disponibles sin conexión.",
+        )
+    }
+}
+
 async fn respuesta<T: serde::de::DeserializeOwned>(
     request: reqwest::RequestBuilder,
     sesion_protegida: bool,
 ) -> Result<T, ErrorAuth> {
     let response = request
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
         .send()
         .await
-        .map_err(|_| ErrorAuth::general("No se pudo conectar con el servidor."))?;
+        .map_err(|err| error_conexion_auth(&err))?;
     if !response.status().is_success() {
         if sesion_protegida && response.status() == reqwest::StatusCode::UNAUTHORIZED {
             return Err(ErrorAuth {

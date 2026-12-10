@@ -40,7 +40,7 @@ impl ClienteSocial for ClienteSocialHttp<'_> {
             .bearer_auth(self.token)
             .header("Idempotency-Key", clave)
             .json(datos)
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
             .send()
             .await
             .map_err(|_| ())?;
@@ -55,7 +55,7 @@ impl ClienteSocial for ClienteSocialHttp<'_> {
             .get(format!("{}/cambios", self.base))
             .query(&[("desde", cursor)])
             .bearer_auth(self.token)
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
             .send()
             .await
             .map_err(|_| ())?;
@@ -79,6 +79,19 @@ fn datos_gasto_grupo(datos: &Value) -> Value {
 #[cfg(test)]
 #[path = "../pruebas/sincronizacion_grupal/social_tests.rs"]
 mod tests;
+
+// Traduce errores de red o espera en operaciones sociales a mensajes claros en español.
+fn error_conexion_social(err: &reqwest::Error) -> ErrorAuth {
+    if err.is_timeout() {
+        ErrorAuth::general(
+            "El servidor tardó demasiado en responder; puede estar iniciándose. Tus cuentas locales siguen disponibles sin conexión.",
+        )
+    } else {
+        ErrorAuth::general(
+            "No se pudo conectar con el servidor; puede estar iniciándose o no disponible. Tus cuentas locales siguen disponibles sin conexión.",
+        )
+    }
+}
 
 #[tauri::command]
 pub async fn operacion_social(
@@ -137,7 +150,7 @@ pub async fn operacion_social(
             .bearer_auth(token)
             .header("Idempotency-Key", &clave)
             .json(&payload)
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
             .send()
             .await;
 
@@ -193,14 +206,10 @@ pub async fn operacion_social(
     };
     let response = request
         .bearer_auth(token)
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
         .send()
         .await
-        .map_err(|_| {
-            ErrorAuth::general(
-                "No se pudo conectar con el servidor. Tus cuentas siguen disponibles.",
-            )
-        })?;
+        .map_err(|err| error_conexion_social(&err))?;
     if !response.status().is_success() {
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             return Err(ErrorAuth {
