@@ -1417,3 +1417,159 @@ fn informes_rangos_de_mas_de_un_anio_y_febrero() {
     assert_eq!(gastos.informe.hasta, "2024-02-29");
     assert_eq!(gastos.limites_por_mes.len(), 1);
 }
+
+#[test]
+fn graficas_con_tasas_faltantes() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros graficas", "EUR");
+
+    movimiento(&mut repo, &euros, "gasto", "10.00", "2026-10-15", "Alimentación", "Comida");
+    movimiento(&mut repo, &euros, "gasto", "5.00", "2026-10-20", "Alimentación", "Otra comida");
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-11-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "10.00", "2026-11-15", "Alimentación", "Noviembre");
+
+    let antes = repo.obtener_eventos().unwrap();
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-11-30");
+    let hoy = dia_cierre("2026-11-30");
+    let id = Some(euros.as_str());
+
+    // Octubre tiene datos aunque no podamos sacarle el total
+    let datos = consultar_grafica_patrimonio(&repo, desde, hasta, id, hoy).unwrap();
+
+    assert_eq!(datos["sinDatos"], false);
+    assert_eq!(datos["evolucion"][0]["mes"], "2026-10");
+    assert!(datos["evolucion"][0]["valor"].is_null());
+    assert_eq!(datos["evolucion"][0]["tasaFaltante"]["fecha"], "2026-10-31");
+
+    // En Noviembre ya tenemos una tasa para poder valorar los 75 euros
+    let valor = datos["saldoAlFinal"]["valor"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(valor).unwrap(), Decimal::from(90));
+    assert_eq!(datos["porCuenta"][0]["id"].as_str(), Some(euros.as_str()));
+    assert_eq!(datos["porMoneda"][0]["tasa"]["fecha"], "2026-11-01");
+
+    let datos = consultar_grafica_evolucion(&repo, desde, hasta, id, hoy).unwrap();
+
+    assert_eq!(datos["sinDatos"], false);
+    assert!(datos["totalGastos"].is_null());
+    assert!(datos["meses"][0]["gastos"].is_null());
+    assert_eq!(datos["meses"][0]["faltantes"].as_array().unwrap().len(), 2);
+
+    let valor = datos["meses"][1]["gastos"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(valor).unwrap(), Decimal::from(12));
+
+    // Tambien deben salir las 2 tasas en el informe de gastos
+    let datos = consultar_grafica_gastos(&repo, desde, hasta, id, hoy).unwrap();
+
+    assert_eq!(datos["sinDatos"], false);
+    assert!(datos["total"].is_null());
+    assert_eq!(datos["faltantes"].as_array().unwrap().len(), 2);
+    assert_eq!(datos["faltantesPorMes"][0]["mes"], "2026-10");
+
+    // Revisar las graficas no cambia lo que ya tenemos guardado
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn graficas_sin_datos_y_con_montos_en_cero() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let repo = RepoMemoria { eventos: Ok(Vec::new()), lecturas: Cell::new(0) };
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-10-31");
+    let hoy = dia_cierre("2026-10-31");
+
+    // Las 3 consultas leen el libro una vez c/u
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, None, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(&repo, desde, hasta, None, hoy).unwrap();
+
+    assert_eq!(repo.lecturas.get(), 3);
+    assert_eq!(patrimonio["sinDatos"], true);
+    assert_eq!(gastos["sinDatos"], true);
+    assert_eq!(evolucion["sinDatos"], true);
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco en cero", "USD");
+
+    movimiento(&mut repo, &banco, "gasto", "100.00", "2026-10-15", "Alimentación", "Compra");
+
+    // Tenemos una cuenta con saldo 0, no una cuenta sin datos
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, Some(&banco), hoy).unwrap();
+
+    assert_eq!(patrimonio["sinDatos"], false);
+
+    let valor = patrimonio["evolucion"][0]["valor"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(valor).unwrap(), Decimal::ZERO);
+    assert!(patrimonio["evolucion"][0]["tasaFaltante"].is_null());
+}
+
+#[test]
+fn graficas_presupuestos_y_sus_monedas() {
+    use cuentas_claras_aplicacion::datos_graficas::consultar_grafica_gastos;
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+    use cuentas_claras_aplicacion::tasas_monedas::ejecutar_cambiar_moneda_base;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros grafica presupuesto", "EUR");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo, "Viaje grafica", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    let sub = crear_categoria_jerarquica(
+        &mut repo, "Hotel grafica", "gasto", Some(&cat), "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.00", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "85.00", "2026-10-15", &sub, "Hotel");
+
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-10-31");
+    let hoy = dia_cierre("2026-10-31");
+
+    let datos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    // El estado del presupuesto ya viene del dominio
+    assert_eq!(fila["estadoPresupuesto"], "riesgo");
+
+    let limite = fila["presupuesto"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(limite).unwrap(), Decimal::from(100));
+    assert_eq!(fila["subcategorias"][0]["id"].as_str(), Some(sub.as_str()));
+
+    ejecutar_cambiar_moneda_base(&mut repo, "EUR", "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    let datos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    // Ahora el limite queda en dolares y no lo dibujamos como euros
+    assert!(fila["presupuesto"].is_null());
+    assert_eq!(fila["detallePresupuesto"]["moneda"], "USD");
+    assert_eq!(fila["estadoPresupuesto"], "riesgo");
+    assert_eq!(datos["monedaBase"], "EUR");
+}

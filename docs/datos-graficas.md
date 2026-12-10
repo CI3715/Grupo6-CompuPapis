@@ -1,0 +1,35 @@
+# Datos para las graficas
+
+Las consultas estan en `app/crates/aplicacion/src/datos_graficas.rs`, al final es que el frontend reciba los montos que ya sacamos en Rust y no deba volver a calcularlos.
+
+| Comando que espera el front | Funcion se que puede llamar desde Tauri |
+| --- | --- |
+| `consultar_informe_patrimonio` | `consultar_grafica_patrimonio` |
+| `consultar_informe_gastos` | `consultar_grafica_gastos` |
+| `consultar_informe_evolucion` | `consultar_grafica_evolucion` |
+
+Las 3 reciben el repositorio, `desde`, `hasta`, `cuenta_id` y `hoy`. En el front se sigue pasando `desde`, `hasta` y `cuentaId`. Si las fechas no se indican entonces se usa el rango por defecto de cada informe. `hoy` lo pasa el backend, no es un filtro del front.
+
+Los montos van como texto decimal con punto, sin simbolos ni separadores de miles y si un monto es 0 sigue siendo un dato, si llega a faltar una tasa el valor va como `null` y no debe dibujarse como 0. Para saber si no hay datos usamos `sinDatos`, no revisamos si todos los montos son 0 o nulos.
+
+## Patrimonio
+
+- `monedaBase`, `evolucion`: un punto por cierre con `mes`, `fecha`, `valor`, `tasaFaltante` y `faltantes`.
+- `saldoAlFinal`: el saldo hasta la fecha final, que puede ser un dia que no cierra el mes.
+- `porCuenta`, `porMoneda`: los saldos de esa fecha, en la moneda original (`saldo`) y en moneda base (`valor`). En `porMoneda` tambien va la tasa que se uso y si fue inversa.
+- `monedas`: catalogo para mostrar los simbolos y decimales.
+
+## Gastos
+
+- `monedaBase`, `desde`, `hasta`, `total`, `categorias`: cada categoria tiene `id`, `nombre`, `total`, `subcategorias`, `presupuesto` y `estadoPresupuesto`.
+- `detallePresupuesto`: el limite y lo gastado en la moneda del presupuesto, con su estado y las tasas que falten, solo ponemos el limite en `presupuesto` si esta en la misma moneda base, pero ya si es de otra moneda lo mostramos aparte, no en la misma escala de la grafica.
+- `limitesPorMes`: los limites originales de cada mes. No sumamos presupuestos de meses distintos. Si `presupuestosAplicables` es falso no comparamos el gasto del rango con un limite mensual.
+- `faltantes`, `faltantesPorMes`, `faltantesPresupuestos`: si falta una tasa para el presupuesto eso no quiere decir que no se pueda calcular el gasto.
+- `subtotalesPorMoneda`: los subtotales originales aunque no tengamos todas las tasas.
+
+## Evolucion
+
+- `monedaBase`, `decimalesBase`, `totalIngresos`, `totalGastos`, `totalNeto`.
+- `meses`: cada uno trae `mes`, `desde`, `hasta`, `ingresos`, `gastos`, `neto`, `cantidadMovimientos`, `porMoneda`, `tasaFaltante` y `faltantes`.
+
+En patrimonio y evolucion dejamos `tasaFaltante` para el primer aviso que ya espera el front, pero tambien mandamos todos los avisos en `faltantes` para que no se pierda ninguno, pero si el monto es `null` por falta de una tasa mostramos el aviso en vez de esconder el mes.
