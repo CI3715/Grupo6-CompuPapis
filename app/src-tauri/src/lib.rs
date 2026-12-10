@@ -773,16 +773,24 @@ fn consultar_informe_gastos_por_categoria(
     )
 }
 
-/// Datos de gastos en el formato consumido por las gráficas de informes.
 #[tauri::command]
 fn consultar_informe_gastos(
     state: State<'_, AppState>,
     desde: Option<String>,
     hasta: Option<String>,
     cuenta_id: Option<String>,
-) -> Result<cuentas_claras_aplicacion::informes_graficas::InformeGastosGrafica, ErrorDominio> {
-    let informe = consultar_informe_gastos_por_categoria(state, desde, hasta, cuenta_id)?;
-    Ok(cuentas_claras_aplicacion::informes_graficas::preparar_grafica_gastos(informe))
+) -> Result<serde_json::Value, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::datos_graficas::consultar_grafica_gastos(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        chrono::Local::now().date_naive(),
+    )
 }
 
 #[tauri::command]
@@ -791,20 +799,18 @@ fn consultar_informe_patrimonio(
     desde: Option<String>,
     hasta: Option<String>,
     cuenta_id: Option<String>,
-) -> Result<cuentas_claras_aplicacion::informes_graficas::InformePatrimonioGrafica, ErrorDominio> {
+) -> Result<serde_json::Value, ErrorDominio> {
     let repo = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let datos =
-        cuentas_claras_aplicacion::consultas_informes::consultar_saldos_mensuales_filtrados(
-            &*repo,
-            desde.as_deref(),
-            hasta.as_deref(),
-            cuenta_id.as_deref(),
-            chrono::Local::now().date_naive(),
-        )?;
-    Ok(cuentas_claras_aplicacion::informes_graficas::preparar_grafica_patrimonio(datos))
+    cuentas_claras_aplicacion::datos_graficas::consultar_grafica_patrimonio(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        chrono::Local::now().date_naive(),
+    )
 }
 
 #[tauri::command]
@@ -813,20 +819,18 @@ fn consultar_informe_evolucion(
     desde: Option<String>,
     hasta: Option<String>,
     cuenta_id: Option<String>,
-) -> Result<cuentas_claras_aplicacion::informes_graficas::InformeEvolucionGrafica, ErrorDominio> {
+) -> Result<serde_json::Value, ErrorDominio> {
     let repo = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let datos =
-        cuentas_claras_aplicacion::consultas_informes::consultar_evolucion_mensual_filtrada(
-            &*repo,
-            desde.as_deref(),
-            hasta.as_deref(),
-            cuenta_id.as_deref(),
-            chrono::Local::now().date_naive(),
-        )?;
-    Ok(cuentas_claras_aplicacion::informes_graficas::preparar_grafica_evolucion(datos))
+    cuentas_claras_aplicacion::datos_graficas::consultar_grafica_evolucion(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        chrono::Local::now().date_naive(),
+    )
 }
 
 #[tauri::command]
@@ -1140,9 +1144,14 @@ pub fn run() {
             http_client: reqwest::Client::new(),
         })
         .setup(|app| {
-            let app_dir = match std::env::var("CUENTAS_CLARAS_DATA_DIR") {
-                Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
-                _ => app
+            let ruta_configurada = match std::env::var("CUENTAS_CLARAS_DATA_DIR") {
+                Ok(dir) if !dir.trim().is_empty() => Some(dir),
+                _ => None,
+            };
+
+            let app_dir = match &ruta_configurada {
+                Some(dir) => PathBuf::from(dir.as_str()),
+                None => app
                     .path()
                     .app_data_dir()
                     .expect("No se pudo obtener app_data_dir"),
@@ -1153,7 +1162,7 @@ pub fn run() {
                 .unwrap_or_else(|_| "http://127.0.0.1:8000".to_string());
             println!("===> RUTA DE SQLITE: {:?}", db_path);
 
-            if std::env::var("CUENTAS_CLARAS_DATA_DIR").is_err()
+            if ruta_configurada.is_none()
                 && let Ok(directorio_datos) = app.path().data_dir()
             {
                 let anterior = directorio_datos

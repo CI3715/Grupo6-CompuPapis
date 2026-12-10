@@ -89,7 +89,7 @@ pub fn estado_resoluciones_gastos(
 pub struct MovimientoVista {
     pub id: String,
     pub fecha: String,
-    pub tipo: String, // "ingreso" | "gasto" | "ajuste"
+    pub tipo: String, // "ingreso" | "gasto" | "ajuste" | "transferencia"
     pub categoria: String,
     pub categoria_id: Option<String>,
     pub nota: Option<String>,
@@ -108,6 +108,7 @@ pub struct ComposicionSaldo {
     pub ingresos: String,
     pub gastos: String,
     pub ajustes: String,
+    pub transferencias: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,6 +129,7 @@ pub(crate) struct EstadoCuentaInterno {
     pub(crate) ingresos: Decimal,
     pub(crate) gastos: Decimal,
     pub(crate) ajustes: Decimal,
+    pub(crate) transferencias: Decimal,
     pub(crate) movimientos: Vec<MovimientoVista>,
     // Mapa movimiento_original_id -> (TipoMovimiento, monto_vigente_positivo, categoria, fecha)
     pub(crate) originales: HashMap<String, (TipoMovimiento, Decimal, String, String)>,
@@ -135,12 +137,14 @@ pub(crate) struct EstadoCuentaInterno {
 }
 
 impl EstadoCuentaInterno {
-    // INV-05: Saldo actual = saldo inicial + ingresos - gastos ± ajustes
+    // Al saldo tambien se le suma lo que entra o sale por transferencias
     pub(crate) fn saldo_actual(&self) -> Result<Decimal, ErrorDominio> {
-        sumar_exacto(
+        let saldo = sumar_exacto(
             sumar_exacto(sumar_exacto(self.inicial, self.ingresos)?, -self.gastos)?,
             self.ajustes,
-        )
+        )?;
+
+        sumar_exacto(saldo, self.transferencias)
     }
 
     // Calcula el saldo sumando movimientos y ajustes hasta la fecha indicada
@@ -268,6 +272,7 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "CategoriaCreada" => serde_json::from_str::<DatosCategoriaCreada>(datos).is_ok(),
         "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
         "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
+        "TransferenciaRegistrada" => serde_json::from_str::<DatosTransferenciaRegistrada>(datos).is_ok(),
         "GastoDeGrupoAplicado" => serde_json::from_str::<DatosGastoDeGrupoAplicado>(datos).is_ok(),
         "GastoDeGrupoCuentaResuelta" => {
             serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(datos)
@@ -283,7 +288,9 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
 }
 
 pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDominio> {
-    let arbol_categorias = proyectar_categorias(eventos)?;
+    // Ordenamos el libro una vez para las cuentas y categorias
+    let ordenados = ordenar_eventos_determinista(eventos);
+    let arbol_categorias = crate::categorias::proyectar_categorias_ordenadas(&ordenados)?;
     let mut catalogo = HashMap::new();
 
     for cat in &arbol_categorias {
@@ -305,10 +312,12 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
     let mut resoluciones: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
 
-    let ordenados = ordenar_eventos_determinista(eventos);
+    // Solo hay que buscar por posicion si hay correcciones
+    let hay_ajustes = eventos.iter().any(|ev| ev.tipo == "MovimientoCorregido");
+    let mut posiciones = HashMap::new();
 
     for (orden, ev) in ordenados.into_iter().enumerate() {
-        if let Some(anterior) = eventos_aplicados.insert(ev.id.clone(), ev) {
+        if let Some(anterior) = eventos_aplicados.insert(ev.id.as_str(), ev) {
             if !eventos_equivalentes(anterior, ev) {
                 return Err(error_libro());
             }
@@ -441,6 +450,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                         ingresos: Decimal::ZERO,
                         gastos: Decimal::ZERO,
                         ajustes: Decimal::ZERO,
+                        transferencias: Decimal::ZERO,
                         movimientos: Vec::new(),
                         originales: HashMap::new(),
                         gastos_de_grupo: HashSet::new(),
@@ -516,6 +526,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     (d.tipo, cant, d.categoria.clone(), d.fecha.clone()),
                 );
                 let dec = moneda.decimales as usize;
+                if hay_ajustes {
+                    posiciones.insert(d.movimiento_id.clone(), cta.movimientos.len());
+                }
                 cta.movimientos.push(MovimientoVista {
                     id: d.movimiento_id,
                     fecha: d.fecha,
@@ -531,6 +544,11 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     es_gasto_de_grupo: false,
                 });
                 cta.saldo_actual()?;
+            }
+            "TransferenciaRegistrada" => {
+                crate::transferencias::aplicar_transferencia(
+                    ev, &mut cuentas, &monedas, &mut ids_movimientos,
+                )?;
             }
             "MovimientoCorregido" => {
                 let almacenada: CorreccionAlmacenada =
@@ -602,11 +620,13 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 *vigente = nuevo;
                 cta.ajustes = sumar_exacto(cta.ajustes, d.diferencia)?;
 
-                let mov = cta
-                    .movimientos
-                    .iter_mut()
-                    .find(|m| m.id == d.movimiento_original_id)
-                    .ok_or_else(error_libro)?;
+                // Buscamos el original sin recorrer todos los movimientos
+                let pos = posiciones.get(&d.movimiento_original_id).ok_or_else(error_libro)?;
+                let mov = cta.movimientos.get_mut(*pos).ok_or_else(error_libro)?;
+
+                if mov.id != d.movimiento_original_id {
+                    return Err(error_libro());
+                }
 
                 mov.corregido = true;
                 mov.monto_vigente = format!("{:.*}", dec, nuevo);
@@ -691,6 +711,10 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 } else {
                     d.concepto.clone()
                 };
+                // Las partes de grupo tambien pueden estar entre los originales
+                if hay_ajustes {
+                    posiciones.insert(d.movimiento_id.clone(), cta.movimientos.len());
+                }
                 cta.movimientos.push(MovimientoVista {
                     id: d.movimiento_id,
                     fecha: d.fecha,

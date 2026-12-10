@@ -2,7 +2,6 @@ use crate::{
     CierreSaldosMensual, ErrorDominio, Moneda, TasaCambio,
     convertir_monto_a_base, error_libro, sumar_exacto,
 };
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
@@ -14,13 +13,7 @@ pub struct SubtotalCierre {
     pub inversa: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TasaFaltanteCierre {
-    pub origen: String,
-    pub destino: String,
-    pub fecha: NaiveDate,
-    pub mensaje: String,
-}
+pub type TasaFaltanteCierre = crate::TasaFaltanteInforme;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ValoracionCierre {

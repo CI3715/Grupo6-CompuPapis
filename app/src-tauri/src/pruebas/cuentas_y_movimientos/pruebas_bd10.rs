@@ -8,6 +8,7 @@ use cuentas_claras_aplicacion::consultas_informes::{
     consultar_evolucion_mensual_filtrada, consultar_gastos_por_categoria_filtrados,
 };
 use cuentas_claras_aplicacion::tasas_monedas::{ejecutar_eliminar_tasa, ejecutar_registrar_tasa};
+use cuentas_claras_aplicacion::transferencias::registrar_transferencia_local;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -189,7 +190,7 @@ fn consulta_informes_desde_sqlite() {
     assert_eq!(original.monto_vigente, Decimal::new(1250, 2));
     assert_eq!(original.categoria_id.as_deref(), Some(hija.as_str()));
     let ajuste = banco.movimientos.iter().find(|m| m.es_ajuste).unwrap();
-    assert_eq!(ajuste.tipo_original, TipoMovimiento::Gasto);
+    assert_eq!(ajuste.tipo_original, Some(TipoMovimiento::Gasto));
     assert_eq!(ajuste.referencia_id.as_deref(), Some(gasto.as_str()));
     assert_eq!(ajuste.fecha_original.to_string(), "2026-11-15");
     assert_eq!(ajuste.monto, Decimal::from(8));
@@ -198,7 +199,7 @@ fn consulta_informes_desde_sqlite() {
     assert_eq!(pago.monto_vigente, Decimal::from(45));
     // Vemos tambien la correccion del ingreso
     let ajuste_ingreso = euros.movimientos.iter().find(|m| m.es_ajuste).unwrap();
-    assert_eq!(ajuste_ingreso.tipo_original, TipoMovimiento::Ingreso);
+    assert_eq!(ajuste_ingreso.tipo_original, Some(TipoMovimiento::Ingreso));
     assert_eq!(ajuste_ingreso.referencia_id.as_deref(), Some(ingreso.as_str()));
     assert_eq!(ajuste_ingreso.monto, Decimal::from(-5));
     assert_eq!(datos.datos_gastos.gastos.len(), 2);
@@ -803,17 +804,18 @@ fn filtros_informes_datos_invalidos_y_rango_vacio() {
 
     assert_eq!(repo.lecturas.get(), 3);
 
-    // Sin datos usamos el rango del mes hasta hoy
+    // Aunque no haya movimientos tenemos los 12 meses
     let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, None, hoy).unwrap();
 
-    assert_eq!(datos.meses.len(), 1);
-    assert_eq!(datos.meses[0].desde, dia_cierre("2026-11-01"));
-    assert_eq!(datos.meses[0].hasta, hoy);
-    assert_eq!(datos.meses[0].cantidad_movimientos, 0);
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[0].desde, dia_cierre("2025-12-01"));
+    assert_eq!(datos.meses[11].hasta, hoy);
+    assert!(datos.meses.iter().all(|m| m.cantidad_movimientos == 0));
 
     let datos = consultar_saldos_mensuales_filtrados(&repo, None, None, None, hoy).unwrap();
 
-    assert!(datos.cierres.is_empty());
+    assert_eq!(datos.cierres.len(), 11);
+    assert!(datos.cierres.iter().all(|m| m.cuentas.is_empty()));
     assert!(datos.saldo_al_final.cuentas.is_empty());
 
     let datos = consultar_gastos_por_categoria_filtrados(&repo, None, None, None, hoy).unwrap();
@@ -975,4 +977,1476 @@ fn rendimiento_informe_anual_con_50000_movimientos() {
     assert_eq!(resultado.meses.iter().map(|m| m.cantidad_movimientos).sum::<usize>(), 50_000);
     println!("Informe de evolución con SQLite y 50.000 movimientos: {duracion:?}");
     assert!(duracion < std::time::Duration::from_secs(1), "El informe tardó {duracion:?}; límite: 1 s");
+}
+
+
+#[test]
+fn tasas_faltantes_de_los_informes_por_mes() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco tasas", "USD");
+    let euros = cuenta(&mut repo, "Euros tasas", "EUR");
+
+    movimiento(&mut repo, &euros, "gasto", "5.00", "2026-10-15", "Alimentación", "Comida 1");
+    movimiento(&mut repo, &euros, "gasto", "6.00", "2026-10-15", "Alimentación", "Comida 2");
+    movimiento(&mut repo, &euros, "ingreso", "10.00", "2026-10-15", "Salario", "Pago");
+    movimiento(&mut repo, &euros, "gasto", "4.00", "2026-10-20", "Alimentación", "Comida 3");
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-11-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "20.00", "2026-11-15", "Alimentación", "Comida 4");
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-11-30");
+    let rango = RangoFechasInforme { desde, hasta };
+    let antes = repo.obtener_eventos().unwrap();
+
+    // Octubre queda pendiente pero Noviembre se puede calcular
+    let saldos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+    let avisos = saldos.tasas_faltantes_por_mes();
+
+    assert_eq!(avisos.len(), 1);
+    assert_eq!(avisos[0].mes, "2026-10");
+    assert_eq!(avisos[0].tasas_faltantes.len(), 1);
+    assert_eq!(avisos[0].tasas_faltantes[0].fecha, dia_cierre("2026-10-31"));
+    assert!(saldos.cierres[0].valoracion.total_en_base.is_none());
+    assert!(saldos.cierres[1].valoracion.total_en_base.is_some());
+
+    let evolucion = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let avisos = evolucion.tasas_faltantes_por_mes();
+
+    assert_eq!(avisos.len(), 1);
+    assert_eq!(avisos[0].mes, "2026-10");
+    assert_eq!(avisos[0].tasas_faltantes.len(), 2);
+    assert!(evolucion.meses[0].totales_en_base.is_none());
+    assert_eq!(evolucion.meses[1].totales_en_base.as_ref().unwrap().gastos, Decimal::from(24));
+
+    // No repetimos la tasa del 15 pero si mostramos la del 20
+    let gastos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    assert_eq!(gastos.tasas_faltantes_por_mes, avisos);
+    assert_eq!(avisos[0].tasas_faltantes[0].origen, "EUR");
+    assert_eq!(avisos[0].tasas_faltantes[0].destino, "USD");
+    assert_eq!(avisos[0].tasas_faltantes[0].fecha, dia_cierre("2026-10-15"));
+    assert_eq!(avisos[0].tasas_faltantes[1].fecha, dia_cierre("2026-10-20"));
+    assert!(gastos.informe.total_general_en_base.is_none());
+
+    assert!(consultar_gastos_por_categoria(&repo, rango, Some(&banco)).unwrap().tasas_faltantes_por_mes.is_empty());
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    // Pusimos la tasa que nos faltaba
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.10", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let saldos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+    let evolucion = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let gastos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    assert!(saldos.tasas_faltantes_por_mes().is_empty());
+    assert!(evolucion.tasas_faltantes_por_mes().is_empty());
+    assert!(gastos.tasas_faltantes_por_mes.is_empty());
+    assert_eq!(gastos.informe.total_general_en_base.unwrap().cantidad(), Decimal::new(4050, 2));
+}
+
+#[test]
+fn tasas_faltantes_del_presupuesto_van_aparte() {
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+    use cuentas_claras_aplicacion::tasas_monedas::ejecutar_cambiar_moneda_base;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros limites", "EUR");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo, "Viaje tasas", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    let sub = crear_categoria_jerarquica(
+        &mut repo, "Hotel tasas", "gasto", Some(&cat), "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+    definir_presupuesto(&mut repo, &sub, "40.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    ejecutar_cambiar_moneda_base(&mut repo, "EUR", "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "20.00", "2026-10-15", &sub, "Hotel");
+
+    let rango = RangoFechasInforme::mes_en_curso(dia_cierre("2026-10-15"));
+    let datos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    // Tenemos el gasto en euros aunque no podamos compararlo con los limites en dolares
+    assert_eq!(datos.informe.total_general_en_base.as_ref().unwrap().cantidad(), Decimal::from(20));
+    assert!(datos.tasas_faltantes_por_mes.is_empty());
+    assert_eq!(datos.tasas_faltantes_presupuestos.len(), 2);
+
+    for id in [&cat, &sub] {
+        let p = datos.tasas_faltantes_presupuestos.iter().find(|p| &p.categoria_id == id).unwrap();
+
+        assert_eq!(p.meses.len(), 1);
+        assert_eq!(p.meses[0].mes, "2026-10");
+        assert_eq!(p.meses[0].tasas_faltantes.len(), 1);
+
+        let tasa = &p.meses[0].tasas_faltantes[0];
+
+        assert_eq!(tasa.origen, "EUR");
+        assert_eq!(tasa.destino, "USD");
+        assert_eq!(tasa.fecha, dia_cierre("2026-10-15"));
+    }
+}
+
+#[test]
+fn informes_transferencias_ajustes_y_grupos() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let banco = cuenta(&mut repo, "Banco transferencias", "USD");
+    let ahorro = cuenta(&mut repo, "Ahorro transferencias", "USD");
+
+    let cat = id_categoria_historica("Alimentación", &TipoMovimiento::Gasto);
+
+    cuentas_claras_aplicacion::presupuestos::definir_presupuesto(
+        &mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap();
+
+    let ingreso = movimiento(&mut repo, &banco, "ingreso", "70.00", "2026-10-15", "Salario", "Pago");
+    let gasto = movimiento(&mut repo, &banco, "gasto", "40.00", "2026-10-20", "Alimentación", "Comida");
+
+    let d = DatosTransferenciaRegistrada {
+        cuenta_origen: banco.clone(),
+        cuenta_destino: ahorro.clone(),
+        monto_origen: Monto::desde_str("25.00", "USD").unwrap(),
+        monto_destino: Monto::desde_str("25.00", "USD").unwrap(),
+        tasa: TasaTransferencia { numerador: Decimal::ONE, denominador: Decimal::ONE },
+        fecha: "2026-10-25".into(),
+        nota: None,
+    };
+
+    registrar_transferencia_local(&mut repo, d, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &ingreso, "90.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "30.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    // Bajamos nada mas nuestra parte del gasto de grupo
+    repo.guardar_moneda_grupo("grupo-transfer", "USD").unwrap();
+    repo.elegir_cuenta_grupo_verificada("grupo-transfer", &banco).unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-transfer".into(), cursor: 1, tipo: "gasto_grupo".into(),
+        grupo_id: "grupo-transfer".into(), grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-transfer".into(), concepto: "Cena".into(),
+        fecha: "2026-11-20".into(), moneda: "USD".into(),
+        monto_parte: "7.25".into(), incluye_centimos_redondeo: false,
+    };
+
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte]).unwrap(), 0);
+
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+
+    let repo = dir.abrir();
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-12-31");
+
+    let datos = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let total = datos.totales_en_base.unwrap();
+
+    // No contamos la transferencia ni repetimos los ajustes
+    assert_eq!(datos.meses[0].cantidad_movimientos, 2);
+    assert_eq!(datos.meses[1].cantidad_movimientos, 1);
+    assert_eq!(datos.meses[2].cantidad_movimientos, 0);
+
+    assert_eq!(total.ingresos, Decimal::from(90));
+    assert_eq!(total.gastos, Decimal::new(3725, 2));
+    assert_eq!(total.neto, Decimal::new(5275, 2));
+
+    let gastos = consultar_gastos_por_categoria(
+        &repo, RangoFechasInforme { desde, hasta }, None,
+    ).unwrap();
+
+    assert_eq!(gastos.informe.cantidad_gastos, 2);
+    assert_eq!(gastos.informe.total_general_en_base.unwrap().cantidad(), Decimal::new(3725, 2));
+
+    let octubre = RangoFechasInforme::mes_en_curso(desde);
+    let gastos = consultar_gastos_por_categoria(&repo, octubre, None).unwrap();
+    let fila = gastos.informe.categorias.iter().find(|c| c.categoria_id == cat).unwrap();
+
+    match &fila.presupuesto.as_ref().unwrap().resultado {
+        ResultadoAvancePresupuesto::Calculado { gastado_en_base, .. } => {
+            assert_eq!(gastado_en_base.cantidad(), Decimal::from(30));
+        }
+        otro => panic!("No se pudo calcular el presupuesto: {:?}", otro),
+    }
+
+    // Para los saldos si importa lo que se movio entre cuentas
+    let saldos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+
+    assert_eq!(saldo_cierre(&saldos.cierres[0], &banco), Some(Decimal::from(105)));
+    assert_eq!(saldo_cierre(&saldos.cierres[0], &ahorro), Some(Decimal::from(125)));
+    assert_eq!(saldos.cierres[0].valoracion.total_en_base, Some(Decimal::from(230)));
+
+    assert_eq!(saldo_cierre(&saldos.cierres[2], &banco), Some(Decimal::new(12775, 2)));
+    assert_eq!(saldos.cierres[2].valoracion.total_en_base, Some(Decimal::new(25275, 2)));
+
+    let detalle = ejecutar_obtener_detalle_cuenta(&repo, &banco).unwrap();
+
+    assert_eq!(detalle.composicion.transferencias, "-25.00");
+    assert_eq!(detalle.saldo_actual, "127.75");
+
+    // La cuenta de ahorro solo recibio una transferencia
+    let filtrado = consultar_evolucion_mensual_filtrada(
+        &repo, Some("2026-10-01"), Some("2026-12-31"), Some(&ahorro), hasta,
+    ).unwrap();
+
+    assert!(filtrado.meses.iter().all(|m| m.cantidad_movimientos == 0));
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn transferencia_monedas_distintas_y_eventos_invalidos() {
+    use cuentas_claras_aplicacion::respaldo::{
+        parsear_eventos_ndjson, serializar_eventos_ndjson,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let banco = cuenta(&mut repo, "Banco cambio", "USD");
+    let euros = cuenta(&mut repo, "Euros cambio", "EUR");
+
+    let d = DatosTransferenciaRegistrada {
+        cuenta_origen: banco.clone(),
+        cuenta_destino: euros.clone(),
+        monto_origen: Monto::desde_str("3.00", "USD").unwrap(),
+        monto_destino: Monto::desde_str("1.00", "EUR").unwrap(),
+        tasa: TasaTransferencia { numerador: Decimal::ONE, denominador: Decimal::from(3) },
+        fecha: "2026-10-15".into(),
+        nota: None,
+    };
+
+    let id = registrar_transferencia_local(
+        &mut repo, d.clone(), "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let antes = repo.obtener_eventos().unwrap();
+    let ev = antes.iter().find(|e| e.id == id).unwrap();
+
+    // Si vuelve a llegar el mismo evento no se vuelve a aplicar
+    repo.guardar_evento(ev).unwrap();
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    let mut mal = d.clone();
+    mal.cuenta_destino = banco.clone();
+
+    assert!(registrar_transferencia_local(
+        &mut repo, mal, "prueba", &RELOJ, &GeneradorUuid,
+    ).is_err());
+
+    let mut mal = d.clone();
+    mal.tasa.denominador = Decimal::ZERO;
+
+    assert!(registrar_transferencia_local(
+        &mut repo, mal, "prueba", &RELOJ, &GeneradorUuid,
+    ).is_err());
+    // No podemos registrar una transferencia que tenga una fecha futura
+    let mut mal = d.clone();
+    mal.fecha = "2027-01-01".into();
+
+    assert!(registrar_transferencia_local(
+        &mut repo, mal, "prueba", &RELOJ, &GeneradorUuid,
+    ).is_err());
+
+    let mut mal = d;
+    mal.monto_destino = Monto::desde_str("2.00", "EUR").unwrap();
+
+    let ev = evento("TransferenciaRegistrada", serde_json::to_value(&mal).unwrap());
+
+    assert!(repo.guardar_evento_local(&ev).is_err());
+    assert!(repo.guardar_evento(&ev).is_err());
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-10-31");
+
+    let saldos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+
+    assert_eq!(saldo_cierre(&saldos.cierres[0], &banco), Some(Decimal::from(97)));
+    assert_eq!(saldo_cierre(&saldos.cierres[0], &euros), Some(Decimal::from(101)));
+
+    assert!(saldos.cierres[0].valoracion.total_en_base.is_none());
+
+    // La tasa de la transferencia no es una tasa de patrimonio
+    let datos = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+
+    assert!(datos.meses[0].tasas_faltantes.is_empty());
+    assert_eq!(datos.meses[0].cantidad_movimientos, 0);
+    assert_eq!(datos.totales_en_base.unwrap().neto, Decimal::ZERO);
+
+    let gastos = consultar_gastos_por_categoria(
+        &repo, RangoFechasInforme { desde, hasta }, None,
+    ).unwrap();
+
+    assert_eq!(gastos.informe.cantidad_gastos, 0);
+
+    // Vemos si se pueden leer los datos al exportar el libro
+    let texto = serializar_eventos_ndjson(&antes, RELOJ.ahora()).unwrap();
+    let (_, leidos) = parsear_eventos_ndjson(&texto).unwrap();
+
+    let memoria = RepoMemoria {
+        eventos: Ok(leidos),
+        lecturas: Cell::new(0),
+    };
+
+    assert_eq!(consultar_saldos_mensuales(&memoria, desde, hasta, hasta).unwrap(), saldos);
+}
+
+#[test]
+fn informes_con_doce_meses_de_movimientos() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let inicio = RelojPrueba("2025-09-01T12:00:00Z");
+
+    let banco = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Banco anual", "banco", "USD", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    let otra = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Otra cuenta", "banco", "USD", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    // Este ingreso solo afecta el saldo al iniciar el rango
+    movimiento(&mut repo, &banco, "ingreso", "10.00", "2025-10-31", "Salario", "Antes");
+
+    let mut anio = 2025;
+    let mut mes = 11;
+
+    // Metemos un ingreso y un gasto en c/u de los 12 meses
+    for _ in 0..12 {
+        let fecha = format!("{anio:04}-{mes:02}-15");
+        let nota = format!("Pago {fecha}");
+        movimiento(&mut repo, &banco, "ingreso", "20.00", &fecha, "Salario", &nota);
+        let nota = format!("Comida {fecha}");
+        movimiento(&mut repo, &banco, "gasto", "5.00", &fecha, "Alimentación", &nota);
+
+        mes += 1;
+        if mes == 13 {
+            mes = 1;
+            anio += 1;
+        }
+    }
+
+    movimiento(&mut repo, &banco, "ingreso", "100.00", "2026-11-01", "Salario", "Despues");
+    movimiento(&mut repo, &otra, "gasto", "7.00", "2026-03-15", "Alimentación", "Otra comida");
+
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+    let repo = dir.abrir();
+    let hoy = dia_cierre("2026-10-31");
+
+    // Sin pasar fechas nos deben salir los 12 meses
+    let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, Some(&banco), hoy).unwrap();
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[0].mes, "2025-11");
+    assert_eq!(datos.meses[11].mes, "2026-10");
+
+    for mes in &datos.meses {
+        assert_eq!(mes.cantidad_movimientos, 2);
+        let total = mes.totales_en_base.as_ref().unwrap();
+        assert_eq!(total.ingresos, Decimal::from(20));
+        assert_eq!(total.gastos, Decimal::from(5));
+        assert_eq!(total.neto, Decimal::from(15));
+    }
+
+    let total = datos.totales_en_base.unwrap();
+    assert_eq!(total.ingresos, Decimal::from(240));
+    assert_eq!(total.gastos, Decimal::from(60));
+    assert_eq!(total.neto, Decimal::from(180));
+
+    // Para el patrimonio si contamos el ingreso anterior al rango
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, None, None, Some(&banco), hoy).unwrap();
+    assert_eq!(saldos.cierres.len(), 12);
+
+    for (i, cierre) in saldos.cierres.iter().enumerate() {
+        let esperado = Decimal::from(125 + 15 * i as i32);
+        assert_eq!(saldo_cierre(cierre, &banco), Some(esperado));
+        assert_eq!(cierre.valoracion.total_en_base, Some(esperado));
+    }
+
+    assert_eq!(saldos.saldo_al_final.fecha, hoy);
+    assert_eq!(saldos.saldo_al_final.valoracion.total_en_base, Some(Decimal::from(290)));
+
+    // En gastos podemos elegir ese mismo rango aunque no sea el que sale por defecto
+    let gastos = consultar_gastos_por_categoria_filtrados(
+        &repo, Some("2025-11-01"), Some("2026-10-31"), Some(&banco), hoy,
+    ).unwrap();
+
+    assert_eq!(gastos.informe.cantidad_gastos, 12);
+    assert_eq!(gastos.informe.total_general_en_base.unwrap().cantidad(), Decimal::from(60));
+    assert_eq!(gastos.limites_por_mes.len(), 12);
+
+    // Los meses sin movimientos no se saltan al filtrar por otra cuenta
+    let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, Some(&otra), hoy).unwrap();
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[4].mes, "2026-03");
+    assert_eq!(datos.meses[4].cantidad_movimientos, 1);
+    assert_eq!(datos.meses[0].cantidad_movimientos, 0);
+    assert_eq!(datos.totales_en_base.unwrap().gastos, Decimal::from(7));
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn informes_rangos_de_mas_de_un_anio_y_febrero() {
+    let repo = RepoMemoria { eventos: Ok(Vec::new()), lecturas: Cell::new(0) };
+    let hoy = dia_cierre("2024-02-29");
+
+    // Febrero puede terminar el dia 29
+    let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, None, hoy).unwrap();
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[0].desde, dia_cierre("2023-03-01"));
+    assert_eq!(datos.meses[11].hasta, hoy);
+
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, None, None, None, hoy).unwrap();
+    assert_eq!(saldos.cierres.len(), 12);
+    assert_eq!(saldos.cierres[11].fecha, hoy);
+
+    // Si el mes no ha terminado dejamos su saldo aparte
+    let dia = dia_cierre("2024-02-15");
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, None, None, None, dia).unwrap();
+    assert_eq!(saldos.cierres.len(), 11);
+    assert_eq!(saldos.cierres[10].fecha, dia_cierre("2024-01-31"));
+    assert_eq!(saldos.saldo_al_final.fecha, dia);
+
+    // Si elegimos mas de 12 meses no recortamos el rango
+    let desde = Some("2023-01-01");
+    let hasta = Some("2024-02-29");
+    let datos = consultar_evolucion_mensual_filtrada(&repo, desde, hasta, None, hoy).unwrap();
+    assert_eq!(datos.meses.len(), 14);
+    assert_eq!(datos.meses[0].mes, "2023-01");
+    assert_eq!(datos.meses[13].mes, "2024-02");
+
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, desde, hasta, None, hoy).unwrap();
+    assert_eq!(saldos.cierres.len(), 14);
+
+    // El informe de gastos sigue saliendo por defecto para el mes actual
+    let gastos = consultar_gastos_por_categoria_filtrados(&repo, None, None, None, hoy).unwrap();
+    assert_eq!(gastos.informe.desde, "2024-02-01");
+    assert_eq!(gastos.informe.hasta, "2024-02-29");
+    assert_eq!(gastos.limites_por_mes.len(), 1);
+}
+
+#[test]
+fn graficas_con_tasas_faltantes() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros graficas", "EUR");
+
+    movimiento(&mut repo, &euros, "gasto", "10.00", "2026-10-15", "Alimentación", "Comida");
+    movimiento(&mut repo, &euros, "gasto", "5.00", "2026-10-20", "Alimentación", "Otra comida");
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-11-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "10.00", "2026-11-15", "Alimentación", "Noviembre");
+
+    let antes = repo.obtener_eventos().unwrap();
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-11-30");
+    let hoy = dia_cierre("2026-11-30");
+    let id = Some(euros.as_str());
+
+    // Octubre tiene datos aunque no podamos sacarle el total
+    let datos = consultar_grafica_patrimonio(&repo, desde, hasta, id, hoy).unwrap();
+
+    assert_eq!(datos["sinDatos"], false);
+    assert_eq!(datos["evolucion"][0]["mes"], "2026-10");
+    assert!(datos["evolucion"][0]["valor"].is_null());
+    assert_eq!(datos["evolucion"][0]["tasaFaltante"]["fecha"], "2026-10-31");
+
+    // En Noviembre ya tenemos una tasa para poder valorar los 75 euros
+    let valor = datos["saldoAlFinal"]["valor"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(valor).unwrap(), Decimal::from(90));
+    assert_eq!(datos["porCuenta"][0]["id"].as_str(), Some(euros.as_str()));
+    assert_eq!(datos["porMoneda"][0]["tasa"]["fecha"], "2026-11-01");
+
+    let datos = consultar_grafica_evolucion(&repo, desde, hasta, id, hoy).unwrap();
+
+    assert_eq!(datos["sinDatos"], false);
+    assert!(datos["totalGastos"].is_null());
+    assert!(datos["meses"][0]["gastos"].is_null());
+    assert_eq!(datos["meses"][0]["faltantes"].as_array().unwrap().len(), 2);
+
+    let valor = datos["meses"][1]["gastos"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(valor).unwrap(), Decimal::from(12));
+
+    // Tambien deben salir las 2 tasas en el informe de gastos
+    let datos = consultar_grafica_gastos(&repo, desde, hasta, id, hoy).unwrap();
+
+    assert_eq!(datos["sinDatos"], false);
+    assert!(datos["total"].is_null());
+    assert_eq!(datos["faltantes"].as_array().unwrap().len(), 2);
+    assert_eq!(datos["faltantesPorMes"][0]["mes"], "2026-10");
+
+    // Revisar las graficas no cambia lo que ya tenemos guardado
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn graficas_sin_datos_y_con_montos_en_cero() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let repo = RepoMemoria { eventos: Ok(Vec::new()), lecturas: Cell::new(0) };
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-10-31");
+    let hoy = dia_cierre("2026-10-31");
+
+    // Las 3 consultas leen el libro una vez c/u
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, None, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(&repo, desde, hasta, None, hoy).unwrap();
+
+    assert_eq!(repo.lecturas.get(), 3);
+    assert_eq!(patrimonio["sinDatos"], true);
+    assert_eq!(gastos["sinDatos"], true);
+    assert_eq!(evolucion["sinDatos"], true);
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco en cero", "USD");
+
+    movimiento(&mut repo, &banco, "gasto", "100.00", "2026-10-15", "Alimentación", "Compra");
+
+    // Tenemos una cuenta con saldo 0, no una cuenta sin datos
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, Some(&banco), hoy).unwrap();
+
+    assert_eq!(patrimonio["sinDatos"], false);
+
+    let valor = patrimonio["evolucion"][0]["valor"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(valor).unwrap(), Decimal::ZERO);
+    assert!(patrimonio["evolucion"][0]["tasaFaltante"].is_null());
+}
+
+#[test]
+fn graficas_presupuestos_y_sus_monedas() {
+    use cuentas_claras_aplicacion::datos_graficas::consultar_grafica_gastos;
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+    use cuentas_claras_aplicacion::tasas_monedas::ejecutar_cambiar_moneda_base;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros grafica presupuesto", "EUR");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo, "Viaje grafica", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    let sub = crear_categoria_jerarquica(
+        &mut repo, "Hotel grafica", "gasto", Some(&cat), "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.00", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "85.00", "2026-10-15", &sub, "Hotel");
+
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-10-31");
+    let hoy = dia_cierre("2026-10-31");
+
+    let datos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    // El estado del presupuesto ya viene del dominio
+    assert_eq!(fila["estadoPresupuesto"], "riesgo");
+
+    let limite = fila["presupuesto"].as_str().unwrap();
+
+    assert_eq!(Decimal::from_str_exact(limite).unwrap(), Decimal::from(100));
+    assert_eq!(fila["subcategorias"][0]["id"].as_str(), Some(sub.as_str()));
+
+    ejecutar_cambiar_moneda_base(&mut repo, "EUR", "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    let datos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    // Ahora el limite queda en dolares y no lo dibujamos como euros
+    assert!(fila["presupuesto"].is_null());
+    assert_eq!(fila["detallePresupuesto"]["moneda"], "USD");
+    assert_eq!(fila["estadoPresupuesto"], "riesgo");
+    assert_eq!(datos["monedaBase"], "EUR");
+}
+
+
+#[test]
+fn consultas_optimizadas_conservan_los_gastos_y_ajustes() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let banco = cuenta(&mut repo, "Banco prueba consultas", "USD");
+    let euros = cuenta(&mut repo, "Euros prueba consultas", "EUR");
+
+    let gasto = movimiento(&mut repo, &banco, "gasto", "20.00", "2026-10-15", "Alimentación", "Comida");
+    let ingreso = movimiento(&mut repo, &euros, "ingreso", "30.00", "2026-10-16", "Salario", "Pago");
+
+    movimiento(&mut repo, &banco, "gasto", "5.00", "2026-10-20", "Alimentación", "Otra comida");
+
+    // Corregimos el mismo gasto 2 veces y tambien un ingreso
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "15.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "10.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &euros, &ingreso, "40.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let antes = repo.obtener_eventos().unwrap();
+    let normal = reconstruir_datos_gastos(&antes).unwrap();
+    let datos = consultar_datos_informes_locales(&repo).unwrap();
+
+    // Comparamos los datos con la consulta que ya teniamos
+    assert_eq!(
+        serde_json::to_value(&normal).unwrap(),
+        serde_json::to_value(&datos.datos_gastos).unwrap()
+    );
+
+    assert_eq!(datos.datos_gastos.gastos.len(), 2);
+    assert_eq!(datos.datos_gastos.ajustes.len(), 2);
+
+    // Probamos que el orden en que nos llega el libro no cambie el resultado
+    let mut eventos = antes.clone();
+    eventos.reverse();
+
+    let otros = reconstruir_datos_informes(&eventos).unwrap();
+
+    assert_eq!(datos.cuentas, otros.cuentas);
+    assert_eq!(
+        serde_json::to_value(&datos.datos_gastos).unwrap(),
+        serde_json::to_value(&otros.datos_gastos).unwrap()
+    );
+
+    // Consultar los informes no modifica el libro
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+#[ignore]
+fn rendimiento_informes_50000_movimientos() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+    use rusqlite::{Connection, params};
+    use std::time::{Duration, Instant};
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let inicio = RelojPrueba("2025-10-01T12:00:00Z");
+    let registro = RelojPrueba("2027-01-02T12:00:00Z");
+
+    let banco = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Banco rendimiento", "banco", "USD", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    let euros = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Euros rendimiento", "banco", "EUR", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    for mes in 1..=12 {
+        let fecha = format!("2026-{mes:02}-01");
+
+        ejecutar_registrar_tasa(
+            &mut repo, "EUR", "USD", "1.20", &fecha, "manual", "prueba", &registro, &GeneradorUuid,
+        ).unwrap();
+    }
+
+    // Llenamos una bd de prueba sin medir el tiempo de armar los datos
+    let mut conn = Connection::open(dir.0.join("libro.sqlite")).unwrap();
+    let tx = conn.transaction().unwrap();
+
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
+             VALUES (?1, ?2, ?3, 'prueba', ?4)",
+        ).unwrap();
+
+        // Repartimos los movimientos entre las 2 cuentas y los 12 meses
+        for i in 0..50_000 {
+            let mes = (i / 4) % 12 + 1;
+
+            let (cta, moneda) = if i % 4 < 2 {
+                (&banco, "USD")
+            } else {
+                (&euros, "EUR")
+            };
+
+            let (tipo, monto, cat) = if i % 2 == 0 {
+                (TipoMovimiento::Ingreso, 10, "Salario")
+            } else {
+                (TipoMovimiento::Gasto, 2, "Alimentación")
+            };
+
+            let d = DatosMovimientoRegistrado {
+                movimiento_id: format!("mov-{i}"),
+                cuenta_id: cta.clone(),
+                categoria_id: Some(id_categoria_historica(cat, &tipo)),
+                tipo,
+                monto: Monto::nuevo(Decimal::from(monto), moneda).unwrap(),
+                fecha: format!("2026-{mes:02}-15"),
+                categoria: cat.into(),
+                nota: None,
+            };
+
+            let momento = registro.ahora() + chrono::Duration::seconds(i as i64 + 1);
+
+            stmt.execute(params![
+                format!("ev-{i}"),
+                "MovimientoRegistrado",
+                momento.to_rfc3339(),
+                serde_json::to_string(&d).unwrap()
+            ]).unwrap();
+        }
+
+        // Corregimos 500 gastos de 2 dolares a 1 dolar
+        for i in 0..500 {
+            let d = DatosMovimientoCorregido {
+                ajuste_id: format!("ajuste-{i}"),
+                movimiento_original_id: format!("mov-{}", i * 4 + 1),
+                cuenta_id: banco.clone(),
+                monto_correcto: Monto::nuevo(Decimal::ONE, "USD").unwrap(),
+                diferencia: Decimal::ONE,
+                fecha: "2026-12-31".into(),
+                nota: "Correccion de prueba".into(),
+            };
+
+            let momento = registro.ahora() + chrono::Duration::seconds(50_001 + i as i64);
+
+            stmt.execute(params![
+                format!("ev-ajuste-{i}"),
+                "MovimientoCorregido",
+                momento.to_rfc3339(),
+                serde_json::to_string(&d).unwrap()
+            ]).unwrap();
+        }
+    }
+
+    tx.commit().unwrap();
+    drop(conn);
+    drop(repo);
+
+    let repo = dir.abrir();
+
+    let desde = Some("2026-01-01");
+    let hasta = Some("2026-12-31");
+    let hoy = dia_cierre("2026-12-31");
+
+    // Medimos desde que se lee SQLite hasta que salen los datos de la grafica
+    let inicio = Instant::now();
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, None, hoy).unwrap();
+    let tiempo_p = inicio.elapsed();
+
+    let inicio = Instant::now();
+    let gastos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let tiempo_g = inicio.elapsed();
+
+    let inicio = Instant::now();
+    let evolucion = consultar_grafica_evolucion(&repo, desde, hasta, None, hoy).unwrap();
+    let tiempo_e = inicio.elapsed();
+
+    // Chequeamos los montos para no ganar tiempo a costa de sacar mal los datos
+    assert_eq!(patrimonio["evolucion"].as_array().unwrap().len(), 12);
+    assert_eq!(evolucion["meses"].as_array().unwrap().len(), 12);
+
+    assert_eq!(
+        Decimal::from_str_exact(patrimonio["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(),
+        Decimal::from(220720)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(gastos["total"].as_str().unwrap()).unwrap(),
+        Decimal::from(54500)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(evolucion["totalIngresos"].as_str().unwrap()).unwrap(),
+        Decimal::from(275000)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(evolucion["totalGastos"].as_str().unwrap()).unwrap(),
+        Decimal::from(54500)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(evolucion["totalNeto"].as_str().unwrap()).unwrap(),
+        Decimal::from(220500)
+    );
+
+    for (nombre, tiempo) in [("Patrimonio", tiempo_p), ("Gastos", tiempo_g), ("Evolucion", tiempo_e)] {
+        println!("{nombre}: {tiempo:?}");
+
+        assert!(tiempo < Duration::from_secs(1), "{nombre} tardo {tiempo:?}");
+    }
+}
+
+#[test]
+fn informes_sin_servidor_con_datos_guardados() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco sin conexion", "USD");
+    movimiento(&mut repo, &banco, "ingreso", "30.00", "2026-10-15", "Salario", "Pago");
+    movimiento(&mut repo, &banco, "gasto", "10.00", "2026-10-20", "Alimentación", "Comida");
+
+    // Simulamos una parte de grupo que ya nos habia llegado
+    let usuario = uuid::Uuid::new_v4().to_string();
+    let mut grupos = repo.para_usuario(&usuario).unwrap();
+    grupos.guardar_moneda_grupo("viaje", "USD").unwrap();
+    grupos.elegir_cuenta_grupo_verificada("viaje", &banco).unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-recibida".into(), cursor: 1, tipo: "gasto_grupo".into(),
+        grupo_id: "viaje".into(), grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-recibido".into(), concepto: "Cena".into(),
+        fecha: "2026-10-25".into(), moneda: "USD".into(),
+        monto_parte: "7.25".into(), incluye_centimos_redondeo: false,
+    };
+    assert_eq!(grupos.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+
+    // Esta otra parte aun no tiene cuenta y queda pendiente
+    let mut pendiente = parte;
+    pendiente.id = "parte-pendiente".into();
+    pendiente.cursor = 2;
+    pendiente.grupo_id = "otro-grupo".into();
+    pendiente.gasto_id = "otro-gasto".into();
+    pendiente.monto_parte = "20.00".into();
+    assert_eq!(grupos.aplicar_lote_cambios(2, vec![pendiente]).unwrap(), 0);
+
+    // Tambien dejamos un gasto que aun no se ha enviado
+    grupos.encolar_gasto("gasto-en-cola", "viaje", "Taxi", "40.00", "{}").unwrap();
+    let cola = serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap();
+    let pendientes = serde_json::to_value(grupos.listar_pendientes_aplicar().unwrap()).unwrap();
+    let cursor = grupos.obtener_cursor_sincronizacion().unwrap();
+    assert_eq!(cola.as_array().unwrap().len(), 1);
+    assert_eq!(pendientes.as_array().unwrap().len(), 1);
+    assert_eq!(cursor, 2);
+
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-10-31");
+    let hoy = dia_cierre("2026-10-31");
+    let id = Some(banco.as_str());
+    let eventos = repo.obtener_eventos().unwrap();
+
+    let patrimonio = consultar_grafica_patrimonio(&grupos, desde, hasta, id, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(&grupos, desde, hasta, id, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(&grupos, desde, hasta, id, hoy).unwrap();
+
+    // Volvemos a abrir el libro sin los datos de la sesion
+    drop(grupos);
+    drop(repo);
+    let mut repo = dir.abrir();
+    assert_eq!(consultar_grafica_patrimonio(&repo, desde, hasta, id, hoy).unwrap(), patrimonio);
+    assert_eq!(consultar_grafica_gastos(&repo, desde, hasta, id, hoy).unwrap(), gastos);
+    assert_eq!(consultar_grafica_evolucion(&repo, desde, hasta, id, hoy).unwrap(), evolucion);
+    assert_eq!(repo.obtener_eventos().unwrap(), eventos);
+
+    // Solo contamos lo que ya esta aplicado al libro
+    let saldo = patrimonio["saldoAlFinal"]["valor"].as_str().unwrap();
+    let total = gastos["total"].as_str().unwrap();
+    let neto = evolucion["totalNeto"].as_str().unwrap();
+    assert_eq!(Decimal::from_str_exact(saldo).unwrap(), Decimal::new(11275, 2));
+    assert_eq!(Decimal::from_str_exact(total).unwrap(), Decimal::new(1725, 2));
+    assert_eq!(Decimal::from_str_exact(neto).unwrap(), Decimal::new(1275, 2));
+
+    // Podemos guardar otro gasto y ver el cambio sin sincronizar
+    movimiento(&mut repo, &banco, "gasto", "2.75", "2026-10-30", "Alimentación", "Compra local");
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, id, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(&repo, desde, hasta, id, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(&repo, desde, hasta, id, hoy).unwrap();
+
+    let saldo = patrimonio["saldoAlFinal"]["valor"].as_str().unwrap();
+    let total = gastos["total"].as_str().unwrap();
+    let neto = evolucion["totalNeto"].as_str().unwrap();
+    assert_eq!(Decimal::from_str_exact(saldo).unwrap(), Decimal::from(110));
+    assert_eq!(Decimal::from_str_exact(total).unwrap(), Decimal::from(20));
+    assert_eq!(Decimal::from_str_exact(neto).unwrap(), Decimal::from(10));
+
+    // Los informes no deben mandar ni quitar nada de la cola
+    let grupos = repo.para_usuario(&usuario).unwrap();
+    assert_eq!(serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap(), cola);
+    assert_eq!(serde_json::to_value(grupos.listar_pendientes_aplicar().unwrap()).unwrap(), pendientes);
+    assert_eq!(grupos.obtener_cursor_sincronizacion().unwrap(), cursor);
+}
+
+#[test]
+fn informes_sin_servidor_error_de_lectura_local() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+    use rusqlite::Connection;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    cuenta(&mut repo, "Banco prueba lectura", "USD");
+
+    // Provocamos un error de lectura solo en esta bd temporal
+    let conn = Connection::open(dir.0.join("libro.sqlite")).unwrap();
+    conn.execute("DROP TABLE eventos_libro", []).unwrap();
+    drop(conn);
+
+    let hoy = dia_cierre("2026-10-31");
+    let patrimonio = consultar_grafica_patrimonio(&repo, None, None, None, hoy);
+    let gastos = consultar_grafica_gastos(&repo, None, None, None, hoy);
+    let evolucion = consultar_grafica_evolucion(&repo, None, None, None, hoy);
+
+    // No mostramos el libro como vacio si no pudimos leerlo
+    for resp in [patrimonio, gastos, evolucion] {
+        assert_eq!(resp.unwrap_err().campo, "almacenamiento");
+    }
+}
+
+fn graficas_respaldo(
+    repo: &impl RepositorioEventos,
+    desde: &str,
+    hasta: &str,
+    cuenta_id: Option<&str>,
+) -> [Value; 3] {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let hoy = dia_cierre(hasta);
+    let patrimonio = consultar_grafica_patrimonio(repo, Some(desde), Some(hasta), cuenta_id, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(repo, Some(desde), Some(hasta), cuenta_id, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(repo, Some(desde), Some(hasta), cuenta_id, hoy).unwrap();
+
+    [patrimonio, gastos, evolucion]
+}
+
+#[test]
+#[ignore = "Necesita Node para generar los respaldos"]
+fn importar_respaldo_anual_y_consultar_informes() {
+    use crate::respaldo::{importar_desde_archivo, parsear_eventos_ndjson};
+    use std::process::Command;
+
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let script = base.ancestors()
+        .map(|p| p.join("tools/generar_respaldo_informes.mjs"))
+        .find(|p| p.is_file()).unwrap();
+
+    let desde = "2025-12-01";
+    let hasta = "2026-11-30";
+
+    for sin_tasa in [false, true] {
+        let dir = LibroPrueba::nuevo();
+        let ruta = dir.0.join("respaldo.ndjson");
+
+        // Armamos los archivos del punto anterior en una carpeta de prueba
+        let mut cmd = Command::new("node");
+        cmd.arg(&script).arg(&ruta);
+
+        if sin_tasa {
+            cmd.arg("sin-tasa");
+        }
+
+        let salida = cmd.output().expect("No se pudo ejecutar Node");
+        assert!(salida.status.success(), "{}", String::from_utf8_lossy(&salida.stderr));
+
+        let texto = std::fs::read_to_string(&ruta).unwrap();
+        let (enc, eventos) = parsear_eventos_ndjson(&texto).unwrap();
+        let cantidad = if sin_tasa { 81 } else { 82 };
+
+        assert_eq!(enc.cantidad_eventos, cantidad);
+        assert_eq!(eventos.len(), cantidad);
+
+        // Vemos los datos del archivo antes de meterlos en SQLite
+        let memoria = RepoMemoria { eventos: Ok(eventos.clone()), lecturas: Cell::new(0) };
+        let antes = graficas_respaldo(&memoria, desde, hasta, None);
+        let fijaciones = fijaciones_faltantes(&eventos).unwrap();
+
+        let mut repo = dir.abrir();
+        let resp = importar_desde_archivo(&mut repo, &ruta, None).unwrap();
+
+        assert_eq!(resp.nuevos, cantidad);
+        assert_eq!(resp.ya_existian, 0);
+        assert!(resp.rechazados.is_empty());
+
+        let guardados = repo.obtener_eventos().unwrap();
+        assert_eq!(guardados.len(), cantidad + fijaciones.len());
+
+        for ev in eventos.iter().chain(fijaciones.iter()) {
+            assert!(guardados.iter().any(|e| eventos_equivalentes(e, ev)));
+        }
+
+        assert!(fijaciones_faltantes(&guardados).unwrap().is_empty());
+
+        // Comparamos los 3 informes con los datos que teniamos de antes
+        drop(repo);
+        let mut repo = dir.abrir();
+        let despues = graficas_respaldo(&repo, desde, hasta, None);
+
+        assert_eq!(despues, antes);
+
+        let patrimonio = &despues[0];
+        let gastos = &despues[1];
+        let evolucion = &despues[2];
+
+        assert_eq!(patrimonio["evolucion"].as_array().unwrap().len(), 12);
+        assert_eq!(evolucion["meses"].as_array().unwrap().len(), 12);
+        assert_eq!(gastos["limitesPorMes"].as_array().unwrap().len(), 12);
+        assert_eq!(patrimonio["porCuenta"].as_array().unwrap().len(), 3);
+        assert_eq!(Decimal::from_str_exact(patrimonio["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::new(350225, 2));
+
+        // Con el segundo archivo debe seguir faltando la tasa de Diciembre
+        if sin_tasa {
+            assert!(patrimonio["evolucion"][0]["valor"].is_null());
+            assert_eq!(patrimonio["evolucion"][0]["tasaFaltante"]["origen"], "EUR");
+            assert_eq!(patrimonio["evolucion"][0]["tasaFaltante"]["destino"], "USD");
+            assert_eq!(patrimonio["evolucion"][0]["tasaFaltante"]["fecha"], "2025-12-31");
+            assert!(evolucion["meses"][0]["neto"].is_null());
+            assert!(evolucion["totalNeto"].is_null());
+            assert!(gastos["total"].is_null());
+            assert_eq!(gastos["faltantesPorMes"][0]["mes"], "2025-12");
+            assert_eq!(gastos["faltantes"][0]["origen"], "EUR");
+            assert!(!patrimonio["evolucion"][1]["valor"].is_null());
+        } else {
+            assert!(gastos["faltantes"].as_array().unwrap().is_empty());
+            assert_eq!(Decimal::from_str_exact(gastos["total"].as_str().unwrap()).unwrap(), Decimal::new(161225, 2));
+            assert_eq!(Decimal::from_str_exact(evolucion["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(4725));
+            assert_eq!(Decimal::from_str_exact(evolucion["totalGastos"].as_str().unwrap()).unwrap(), Decimal::new(161225, 2));
+            assert_eq!(Decimal::from_str_exact(evolucion["totalNeto"].as_str().unwrap()).unwrap(), Decimal::new(311275, 2));
+        }
+
+        // Revisamos tambien los filtros y presupuestos de un mes
+        for cta in patrimonio["porCuenta"].as_array().unwrap() {
+            let id = cta["id"].as_str().unwrap();
+
+            assert_eq!(graficas_respaldo(&repo, desde, hasta, Some(id)), graficas_respaldo(&memoria, desde, hasta, Some(id)));
+        }
+
+        assert_eq!(graficas_respaldo(&repo, "2026-02-01", "2026-02-28", None),
+            graficas_respaldo(&memoria, "2026-02-01", "2026-02-28", None));
+
+        // Importar otra vez el mismo archivo no debe cambiar nada
+        let resp = importar_desde_archivo(&mut repo, &ruta, None).unwrap();
+
+        assert_eq!(resp.nuevos, 0);
+        assert_eq!(resp.ya_existian, cantidad);
+        assert!(resp.rechazados.is_empty());
+        assert_eq!(repo.obtener_eventos().unwrap(), guardados);
+        assert_eq!(graficas_respaldo(&repo, desde, hasta, None), despues);
+    }
+}
+
+#[test]
+fn importar_respaldo_cifrado_con_valoraciones_y_datos_locales() {
+    use crate::respaldo::{
+        CifradorArgon2AesGcm, ParametrosKdf, exportar_bytes_con_cifrador_y_reloj,
+        importar_bytes_con_cifrador,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut origen = dir.abrir();
+    let euros = cuenta(&mut origen, "Euros respaldo", "EUR");
+
+    let tasa = ejecutar_registrar_tasa(
+        &mut origen, "EUR", "USD", "1.20", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut origen, &euros, "ingreso", "100.00", "2026-10-15", "Salario", "Pago");
+    let gasto = movimiento(&mut origen, &euros, "gasto", "20.00", "2026-10-20", "Alimentación", "Comida");
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut origen, &euros, &gasto, "15.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    // Cambiamos la tasa despues de guardar los movimientos
+    ejecutar_registrar_tasa(
+        &mut origen, "EUR", "USD", "1.30", "2026-10-10", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_eliminar_tasa(&mut origen, &tasa.id, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    let desde = "2026-10-01";
+    let hasta = "2026-10-31";
+    let antes = graficas_respaldo(&origen, desde, hasta, Some(&euros));
+    let eventos = origen.obtener_eventos().unwrap();
+
+    // Exportamos con el cifrador que ya usa la app
+    let frase = "respaldo de prueba 14";
+    let cifrador = CifradorArgon2AesGcm::con_parametros(ParametrosKdf::para_pruebas());
+
+    let (bytes, cantidad, _) = exportar_bytes_con_cifrador_y_reloj(
+        &origen, true, Some(frase), Some(frase), &cifrador, &RELOJ,
+    ).unwrap();
+
+    assert_eq!(cantidad, eventos.len());
+    assert_eq!(origen.obtener_eventos().unwrap(), eventos);
+
+    let dir_destino = LibroPrueba::nuevo();
+    let mut destino = dir_destino.abrir();
+    let local = cuenta(&mut destino, "Cuenta local respaldo", "USD");
+
+    movimiento(&mut destino, &local, "ingreso", "10.00", "2026-10-15", "Salario", "Pago local");
+
+    let locales = destino.obtener_eventos().unwrap();
+    let local_antes = graficas_respaldo(&destino, desde, hasta, Some(&local));
+
+    // Si la clave esta mal o el archivo esta dañado no cambia el libro
+    assert!(importar_bytes_con_cifrador(&mut destino, &bytes, Some("clave incorrecta 123"), &cifrador).is_err());
+    assert!(importar_bytes_con_cifrador(&mut destino, &bytes[..bytes.len() - 1], Some(frase), &cifrador).is_err());
+    assert_eq!(destino.obtener_eventos().unwrap(), locales);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, Some(&local)), local_antes);
+
+    let resp = importar_bytes_con_cifrador(&mut destino, &bytes, Some(frase), &cifrador).unwrap();
+
+    assert_eq!(resp.nuevos, cantidad);
+    assert!(resp.rechazados.is_empty());
+
+    // Al unir los libros pueden salir valoraciones para los movimientos locales
+    let mut juntos = locales.clone();
+    juntos.extend(eventos.iter().cloned());
+    let nuevas = fijaciones_faltantes(&juntos).unwrap();
+    juntos.extend(nuevas);
+
+    let guardados = destino.obtener_eventos().unwrap();
+
+    assert_eq!(guardados.len(), juntos.len());
+
+    for ev in &juntos {
+        assert!(guardados.iter().any(|e| eventos_equivalentes(e, ev)));
+    }
+
+    drop(destino);
+    let mut destino = dir_destino.abrir();
+
+    // Deben quedar iguales tanto los datos importados como los locales
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, Some(&euros)), antes);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, Some(&local)), local_antes);
+
+    let todo = graficas_respaldo(&destino, desde, hasta, None);
+
+    // Los movimientos usan la tasa vieja y el patrimonio usa la del cierre
+    assert_eq!(Decimal::from_str_exact(todo[2]["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(130));
+    assert_eq!(Decimal::from_str_exact(todo[1]["total"].as_str().unwrap()).unwrap(), Decimal::from(18));
+    assert_eq!(Decimal::from_str_exact(todo[2]["totalNeto"].as_str().unwrap()).unwrap(), Decimal::from(112));
+    assert_eq!(Decimal::from_str_exact(todo[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::from(344));
+
+    let resp = importar_bytes_con_cifrador(&mut destino, &bytes, Some(frase), &cifrador).unwrap();
+
+    assert_eq!(resp.nuevos, 0);
+    assert_eq!(resp.ya_existian, cantidad);
+    assert!(resp.rechazados.is_empty());
+    assert_eq!(destino.obtener_eventos().unwrap(), guardados);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, None), todo);
+}
+
+#[test]
+fn actualizar_libro_anterior_con_valoraciones() {
+    use rusqlite::{Connection, params};
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros version anterior", "EUR");
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "ingreso", "100.00", "2026-10-15", "Salario", "Pago");
+    let gasto = movimiento(&mut repo, &euros, "gasto", "20.00", "2026-10-20", "Alimentación", "Comida");
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &euros, &gasto, "15.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.30", "2026-10-10", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let desde = "2026-10-01";
+    let hasta = "2026-10-31";
+    let antes = graficas_respaldo(&repo, desde, hasta, None);
+    let completos = repo.obtener_eventos().unwrap();
+    let dispositivo = repo.dispositivo_id().unwrap();
+
+    // Dejamos los eventos que podia guardar la version anterior
+    let mut viejos = Vec::new();
+
+    for ev in &completos {
+        if ev.tipo != "ValoracionIngresoFijada" {
+            viejos.push(ev.clone());
+        }
+    }
+
+    let nuevas = fijaciones_faltantes(&viejos).unwrap();
+
+    assert_eq!(nuevas.len(), 1);
+    assert_eq!(nuevas[0].tipo, "ValoracionIngresoFijada");
+    assert!(completos.contains(&nuevas[0]));
+
+    // Armamos una bd anterior sin las tablas que no necesitamos para esta prueba
+    let dir_viejo = LibroPrueba::nuevo();
+    let ruta = dir_viejo.0.join("libro.sqlite");
+    let conn = Connection::open(&ruta).unwrap();
+
+    conn.execute_batch(
+        "CREATE TABLE eventos_libro (
+            id TEXT PRIMARY KEY, tipo TEXT NOT NULL, momento_registro TEXT NOT NULL,
+            dispositivo_origen TEXT NOT NULL, datos_json TEXT NOT NULL
+         );
+         CREATE TABLE config_local (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);",
+    ).unwrap();
+
+    conn.execute("INSERT INTO config_local VALUES ('dispositivo_id', ?1)", [&dispositivo]).unwrap();
+
+    for ev in &viejos {
+        conn.execute(
+            "INSERT INTO eventos_libro VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![ev.id, ev.tipo, ev.momento_registro.to_rfc3339(), ev.dispositivo_origen, ev.datos_json],
+        ).unwrap();
+    }
+
+    drop(conn);
+
+    let repo = dir_viejo.abrir();
+    let guardados = repo.obtener_eventos().unwrap();
+
+    assert_eq!(guardados.len(), viejos.len() + nuevas.len());
+    assert_eq!(&guardados[..viejos.len()], viejos.as_slice());
+    assert_eq!(&guardados[viejos.len()..], nuevas.as_slice());
+    assert_eq!(repo.dispositivo_id().unwrap(), dispositivo);
+    assert_eq!(graficas_respaldo(&repo, desde, hasta, None), antes);
+
+    assert_eq!(Decimal::from_str_exact(antes[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::from(234));
+    assert_eq!(Decimal::from_str_exact(antes[1]["total"].as_str().unwrap()).unwrap(), Decimal::from(18));
+    assert_eq!(Decimal::from_str_exact(antes[2]["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(120));
+    assert_eq!(Decimal::from_str_exact(antes[2]["totalNeto"].as_str().unwrap()).unwrap(), Decimal::from(102));
+
+    // Si abrimos de nuevo no deben salir mas valoraciones
+    drop(repo);
+    let repo = dir_viejo.abrir();
+
+    assert_eq!(repo.obtener_eventos().unwrap(), guardados);
+    assert_eq!(graficas_respaldo(&repo, desde, hasta, None), antes);
+    assert!(fijaciones_faltantes(&guardados).unwrap().is_empty());
+}
+
+#[test]
+fn actualizar_sin_perder_datos_de_sincronizacion() {
+    use crate::sqlite_repo::migrar_libro_anterior;
+    use rusqlite::Connection;
+
+    let dir = LibroPrueba::nuevo();
+    let anterior = dir.0.join("com.tauri.dev/cuentas_claras.sqlite");
+    let nueva = dir.0.join("com.compupapis.cuentasclaras/cuentas_claras.sqlite");
+    let mut repo = RepositorioSqlite::inicializar(anterior.clone()).unwrap();
+    let wal = Connection::open(&anterior).unwrap();
+
+    wal.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+
+    let banco = cuenta(&mut repo, "Banco actualizacion", "USD");
+    movimiento(&mut repo, &banco, "ingreso", "20.00", "2026-10-15", "Salario", "Pago");
+
+    let dispositivo = repo.dispositivo_id().unwrap();
+    let usuario = uuid::Uuid::new_v4().to_string();
+    let mut grupos = repo.para_usuario(&usuario).unwrap();
+
+    // Guardamos datos de grupo que aun no se han sincronizado
+    grupos.guardar_moneda_grupo("viaje", "USD").unwrap();
+    grupos.elegir_cuenta_grupo_verificada("viaje", &banco).unwrap();
+    grupos.encolar_gasto("gasto-actualizacion", "viaje", "Taxi", "15.00", "{}").unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-actualizacion".into(),
+        cursor: 1,
+        tipo: "gasto_grupo".into(),
+        grupo_id: "otro-grupo".into(),
+        grupo_nombre: "Otro grupo".into(),
+        gasto_id: "otro-gasto".into(),
+        concepto: "Cena".into(),
+        fecha: "2026-10-25".into(),
+        moneda: "USD".into(),
+        monto_parte: "7.25".into(),
+        incluye_centimos_redondeo: false,
+    };
+
+    assert_eq!(grupos.aplicar_lote_cambios(1, vec![parte]).unwrap(), 0);
+
+    let cola = serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap();
+    let pendientes = serde_json::to_value(grupos.listar_pendientes_aplicar().unwrap()).unwrap();
+    let cursor = grupos.obtener_cursor_sincronizacion().unwrap();
+
+    assert_eq!(cursor, 1);
+
+    // Dejamos tambien las marcas de la sincronizacion personal
+    let eventos = repo.obtener_eventos().unwrap();
+    let ids = vec![eventos[0].id.clone()];
+    let lotes = vec!["lote-prueba".to_string()];
+
+    repo.confirmar_publicacion_sync("destino-prueba", &lotes, &ids, "2026-12-01T12:00:00Z").unwrap();
+
+    let enviados = repo.eventos_enviados_destino("destino-prueba").unwrap();
+    let leidos = repo.lotes_leidos_destino("destino-prueba").unwrap();
+
+    let desde = "2026-10-01";
+    let hasta = "2026-10-31";
+    let antes = graficas_respaldo(&repo, desde, hasta, None);
+
+    // Pasamos el libro a la nueva carpeta y vemos que siga todo ahi
+    migrar_libro_anterior(&anterior, &nueva).unwrap();
+
+    let mut destino = RepositorioSqlite::inicializar(nueva.clone()).unwrap();
+
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos);
+    assert_eq!(destino.dispositivo_id().unwrap(), dispositivo);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, None), antes);
+    assert_eq!(destino.eventos_enviados_destino("destino-prueba").unwrap(), enviados);
+    assert_eq!(destino.lotes_leidos_destino("destino-prueba").unwrap(), leidos);
+
+    let grupos_nuevos = destino.para_usuario(&usuario).unwrap();
+
+    assert_eq!(grupos_nuevos.obtener_cuenta_grupo("viaje").unwrap().as_deref(), Some(banco.as_str()));
+    assert_eq!(grupos_nuevos.obtener_moneda_grupo("viaje").unwrap().as_deref(), Some("USD"));
+    assert_eq!(serde_json::to_value(grupos_nuevos.listar_cola_gastos().unwrap()).unwrap(), cola);
+    assert_eq!(serde_json::to_value(grupos_nuevos.listar_pendientes_aplicar().unwrap()).unwrap(), pendientes);
+    assert_eq!(grupos_nuevos.obtener_cursor_sincronizacion().unwrap(), cursor);
+
+    // Una segunda migracion no debe tapar lo que guardamos en la nueva bd
+    movimiento(&mut destino, &banco, "gasto", "5.00", "2026-10-28", "Alimentación", "Compra nueva");
+
+    let guardados = destino.obtener_eventos().unwrap();
+
+    migrar_libro_anterior(&anterior, &nueva).unwrap();
+
+    assert_eq!(destino.obtener_eventos().unwrap(), guardados);
+    assert_eq!(repo.obtener_eventos().unwrap(), eventos);
+
+    let despues = graficas_respaldo(&destino, desde, hasta, None);
+
+    assert_eq!(Decimal::from_str_exact(despues[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::from(115));
+}
+
+#[test]
+fn actualizar_bd_no_deja_cambios_a_medias() {
+    use rusqlite::Connection;
+
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("libro.sqlite");
+    let conn = Connection::open(&ruta).unwrap();
+
+    // Simulamos una bd vieja que tiene una fecha que no podemos leer
+    conn.execute_batch(
+        "CREATE TABLE eventos_libro (
+            id TEXT PRIMARY KEY, tipo TEXT NOT NULL, momento_registro TEXT NOT NULL,
+            dispositivo_origen TEXT NOT NULL, datos_json TEXT NOT NULL
+         );
+         INSERT INTO eventos_libro VALUES ('evento-prueba', 'CuentaCreada', 'fecha mala', 'prueba', '{}');",
+    ).unwrap();
+
+    drop(conn);
+
+    assert!(RepositorioSqlite::inicializar(ruta.clone()).is_err());
+
+    let conn = Connection::open(&ruta).unwrap();
+
+    // Si falla la lectura no deben quedar tablas nuevas ni cambiar el evento
+    let cant: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+        [], |fila| fila.get(0),
+    ).unwrap();
+
+    assert_eq!(cant, 1);
+
+    let fecha: String = conn.query_row(
+        "SELECT momento_registro FROM eventos_libro WHERE id = 'evento-prueba'",
+        [], |fila| fila.get(0),
+    ).unwrap();
+
+    assert_eq!(fecha, "fecha mala");
+}
+
+#[test]
+fn presupuesto_del_mes_hasta_hoy() {
+    use cuentas_claras_aplicacion::datos_graficas::consultar_grafica_gastos;
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco presupuesto actual", "USD");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo, "Compras prueba", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    // Dejamos un gasto antes y despues de la fecha que vamos a revisar
+    movimiento(&mut repo, &banco, "gasto", "85.00", "2026-10-10", &cat, "Compra 1");
+    movimiento(&mut repo, &banco, "gasto", "30.00", "2026-10-20", &cat, "Compra 2");
+
+    let hoy = dia_cierre("2026-10-15");
+    let datos = consultar_grafica_gastos(&repo, None, None, None, hoy).unwrap();
+
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    // A mitad de mes ya podemos ver el limite y el avance
+    assert_eq!(datos["hasta"], "2026-10-15");
+    assert_eq!(datos["presupuestosAplicables"], true);
+    assert_eq!(Decimal::from_str_exact(fila["total"].as_str().unwrap()).unwrap(), Decimal::from(85));
+    assert_eq!(Decimal::from_str_exact(fila["presupuesto"].as_str().unwrap()).unwrap(), Decimal::from(100));
+    assert_eq!(fila["estadoPresupuesto"], "riesgo");
+
+    // El mismo rango con una sola cuenta no usa el presupuesto mensual
+    let datos = consultar_grafica_gastos(&repo, None, None, Some(&banco), hoy).unwrap();
+
+    assert_eq!(datos["presupuestosAplicables"], false);
+
+    // Al revisar un pedazo de un mes anterior tampoco lo comparamos
+    let datos = consultar_grafica_gastos(&repo, Some("2026-10-01"), Some("2026-10-15"), None, dia_cierre("2026-11-01")).unwrap();
+
+    assert_eq!(datos["presupuestosAplicables"], false);
+
+    // Ya al cerrar Octubre se cuentan las 2 compras
+    let datos = consultar_grafica_gastos(&repo, None, None, None, dia_cierre("2026-10-31")).unwrap();
+
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    assert_eq!(fila["estadoPresupuesto"], "excedido");
+    assert_eq!(Decimal::from_str_exact(fila["total"].as_str().unwrap()).unwrap(), Decimal::from(115));
 }

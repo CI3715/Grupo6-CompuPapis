@@ -1,8 +1,9 @@
 
 use crate::{
     DatosInformes, ErrorDominio, FiltroInforme, MovimientoInforme, RangoFechasInforme,
-    TipoMovimiento, buscar_moneda_en, convertir_monto_a_base, sumar_exacto,
+    TipoMovimiento, buscar_moneda_en, sumar_exacto,
 };
+use crate::patrimonio::convertir_con_tasa_aplicada;
 use chrono::{Datelike, Duration, NaiveDate};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
@@ -30,13 +31,7 @@ impl TotalesEvolucion {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TasaFaltanteEvolucion {
-    pub origen: String,
-    pub destino: String,
-    pub fecha: NaiveDate,
-    pub mensaje: String,
-}
+pub type TasaFaltanteEvolucion = crate::TasaFaltanteInforme;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MesEvolucion {
@@ -102,14 +97,7 @@ fn valorar_movimiento(
 
     let historial = &datos.datos_gastos.historial_valoraciones;
     let aplicada = historial.buscar_movimiento(&mov.id, moneda, mov.fecha, base)?;
-    let tasas = match &aplicada.tasa {
-        Some(tasa) => std::slice::from_ref(tasa),
-        None => &[],
-    };
-    let (valor, _, _) = convertir_monto_a_base(
-        mov.monto_vigente, moneda, base, mov.fecha, tasas,
-    )?;
-    Ok(valor)
+    convertir_con_tasa_aplicada(mov.monto_vigente, &aplicada)
 }
 
 pub fn calcular_evolucion_mensual(
@@ -148,17 +136,22 @@ pub fn calcular_evolucion_mensual_filtrada(
             if mov.es_ajuste || !filtro.incluye_fecha(mov.fecha) {
                 continue;
             }
+            // No contamos lo que se mueve entre cuentas propias
+            let tipo = match &mov.tipo_original {
+                Some(t) => t,
+                None => continue,
+            };
             let pos = (numero_mes(mov.fecha) - primero) as usize;
             let mes = &mut meses[pos];
             mes.cantidad_movimientos += 1;
 
             let subtotal = mes.por_moneda.entry(cta.moneda.clone()).or_default();
-            subtotal.agregar(&mov.tipo_original, mov.monto_vigente)?;
+            subtotal.agregar(tipo, mov.monto_vigente)?;
 
             match valorar_movimiento(datos, mov, &cta.moneda) {
                 Ok(valor) => {
                     if let Some(total) = &mut mes.totales_en_base {
-                        total.agregar(&mov.tipo_original, valor)?;
+                        total.agregar(tipo, valor)?;
                     }
                 }
                 Err(e) if e.campo == "tasa" => {

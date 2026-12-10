@@ -1,10 +1,11 @@
 use crate::informe_gastos::construir_informe_gastos_historico;
+use crate::tasas_informes::{agrupar_avisos_gastos, avisos_presupuestos};
 use crate::{
-    CambioPresupuesto, DatosInformes, ErrorDominio, ErrorInformeGastos,
-    InformeGastosPorCategoria, PresupuestoMensual, RangoFechasInforme,
-    normalizar_nombre_categoria,
+    CambioPresupuesto, DatosInformes, ErrorDominio, ErrorInformeGastos, FiltroInforme,
+    InformeGastosPorCategoria, MesPresupuesto, PresupuestoMensual, RangoFechasInforme,
+    TasasFaltantesMes, TasasFaltantesPresupuesto, normalizar_nombre_categoria,
 };
-use chrono::{Datelike, Duration};
+use chrono::{Datelike, Duration, NaiveDate};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub struct LimitesMesInforme {
 pub struct DatosGastosPorCategoria {
     pub informe: InformeGastosPorCategoria,
     pub limites_por_mes: Vec<LimitesMesInforme>,
+    pub tasas_faltantes_por_mes: Vec<TasasFaltantesMes>,
+    pub tasas_faltantes_presupuestos: Vec<TasasFaltantesPresupuesto>,
 }
 
 fn limites_del_periodo(
@@ -77,6 +80,24 @@ pub fn calcular_gastos_por_categoria(
     rango: RangoFechasInforme,
     cuenta_id: Option<&str>,
 ) -> Result<DatosGastosPorCategoria, ErrorDominio> {
+    calcular_gastos_con_presupuesto(datos, rango, cuenta_id, None)
+}
+
+pub fn calcular_gastos_por_categoria_filtrada(
+    datos: &DatosInformes,
+    filtro: &FiltroInforme,
+    hoy: NaiveDate,
+) -> Result<DatosGastosPorCategoria, ErrorDominio> {
+    calcular_gastos_con_presupuesto(datos, filtro.rango(), filtro.cuenta_id(), Some(hoy))
+}
+
+fn calcular_gastos_con_presupuesto(
+    datos: &DatosInformes,
+    rango: RangoFechasInforme,
+    cuenta_id: Option<&str>,
+    hoy: Option<NaiveDate>,
+) -> Result<DatosGastosPorCategoria, ErrorDominio> {
+
     if rango.desde > rango.hasta {
         return Err(ErrorInformeGastos::RangoInvertido.into());
     }
@@ -97,21 +118,36 @@ pub fn calcular_gastos_por_categoria(
         None => None,
     };
 
+    let mut mes = rango.mes_calendario_completo();
+
+    // Si estamos viendo el mes actual contamos desde el primer dia hasta hoy
+    if let Some(dia) = hoy
+        && rango.desde == RangoFechasInforme::mes_en_curso(dia).desde
+        && rango.hasta == dia
+    {
+        mes = Some(MesPresupuesto::desde_fecha(dia));
+    }
+
     let limites = limites_del_periodo(&datos.historial_presupuestos, rango);
 
-    // Los presupuestos son del mes completo y no de una sola cuenta
-    let presupuestos = if id.is_none() && rango.mes_calendario_completo().is_some() {
+    // No comparamos el limite mensual con los gastos de una sola cuenta
+    let presupuestos = if id.is_none() && mes.is_some() {
         limites.first().map(|m| m.presupuestos.as_slice()).unwrap_or(&[])
     } else {
         &[]
     };
 
     let informe = construir_informe_gastos_historico(
-        rango, id, nombre, &datos.datos_gastos, presupuestos,
+        rango, id, nombre, &datos.datos_gastos, presupuestos, mes,
     )?;
 
+    let faltantes = agrupar_avisos_gastos(&informe.tasas_faltantes)?;
+
+    let pendientes = avisos_presupuestos(&informe)?;
     Ok(DatosGastosPorCategoria {
         informe,
         limites_por_mes: limites,
+        tasas_faltantes_por_mes: faltantes,
+        tasas_faltantes_presupuestos: pendientes,
     })
 }
