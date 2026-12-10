@@ -2,11 +2,16 @@
 
 import { useEffect, useState } from "react";
 
+import AvisoTasasFaltantes from "@/app/AvisoTasasFaltantes";
 import { GraficaLinea, TablaValores } from "@/app/graficas";
-import { consultarInformePatrimonio, sinDatos, validarRango } from "@/lib/informes";
+import {
+  avisosPorMes,
+  consultarInformePatrimonio,
+  validarRango,
+} from "@/lib/informes";
 import { etiquetaMes } from "@/lib/graficas";
 import type { FiltrosInforme, InformePatrimonio } from "@/lib/tipos";
-import { formatearFecha, normalizarError } from "@/lib/utilidades";
+import { normalizarError } from "@/lib/utilidades";
 
 export default function EvolucionPatrimonio({
   filtros,
@@ -49,25 +54,29 @@ export default function EvolucionPatrimonio({
 
   const actual = estado?.clave === clave ? estado : null;
   const informe = actual?.informe ?? null;
-  const faltantes = informe?.evolucion.filter((p) => p.tasaFaltante) ?? [];
+  const avisos = informe ? avisosPorMes(informe.evolucion) : [];
 
   return (
     <section className="form-card" aria-label="Evolución del patrimonio">
       <h2 className="section-title">
-        Evolución al cierre de cada mes{informe ? ` en ${informe.monedaBase}` : ""}
+        Evolución al cierre de cada mes
+        {informe ? ` en ${informe.monedaBase}` : ""}
       </h2>
 
       {!rangoValido ? (
-        <p className="social-muted">Corrige el rango de fechas para ver la evolución.</p>
+        <p className="social-muted">
+          Corrige el rango de fechas para ver la evolución.
+        </p>
       ) : !actual ? (
         <p className="social-muted" role="status">
           Consultando evolución…
         </p>
       ) : actual.error ? (
         <div className="error-alert" role="alert">
-            {actual.error}
+          {actual.error}
         </div>
-      ) : informe && sinDatos(informe.evolucion.map((p) => p.valor)) ? (
+      ) : informe && informe.sinDatos ? (
+        // Lo decide Rust: un saldo en cero o un mes sin tasa no cuentan como «sin datos».
         <div className="empty-state">
           <p className="empty-title">Sin datos en el rango</p>
           <p className="empty-description">
@@ -95,19 +104,10 @@ export default function EvolucionPatrimonio({
                 ],
               }))}
             />
-            {faltantes.length > 0 && (
-              <div className="warning-alert" role="status">
-                <strong>Algunos meses no se dibujan porque falta una tasa:</strong>
-                {faltantes.map((p) =>
-                  p.tasaFaltante ? (
-                    <p key={p.mes}>
-                      {etiquetaMes(p.mes)}: falta la tasa de {p.tasaFaltante.origen} a{" "}
-                      {p.tasaFaltante.destino} al {formatearFecha(p.tasaFaltante.fecha)}.
-                    </p>
-                  ) : null,
-                )}
-              </div>
-            )}
+            <AvisoTasasFaltantes
+              titulo="Algunos meses no se dibujan porque falta una tasa:"
+              avisos={avisos}
+            />
           </>
         )
       )}

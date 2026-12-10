@@ -10,7 +10,13 @@ import {
   segmentosBarras,
   trazoLinea,
 } from "../lib/graficas.ts";
-import { rangoPorDefecto, sinDatos, validarRango } from "../lib/informes.ts";
+import {
+  agruparPorMes,
+  aplicarFiltroCuenta,
+  avisosPorMes,
+  rangoPorDefecto,
+  validarRango,
+} from "../lib/informes.ts";
 
 const ANCHO = 600;
 const ALTO = 200;
@@ -33,14 +39,124 @@ test("valida que el rango esté completo y en orden", () => {
   assert.match(validarRango("2026-01-01", ""), /Indica/);
 });
 
-// ---------- Estado «sin datos» ----------
+// ---------- Tasas faltantes y valores en cero ----------
+// «Sin datos» ya no se deduce en la interfaz: lo decide Rust (campo sinDatos).
+// Aquí se prueba que un cero válido y un mes sin tasa se distinguen.
 
-test("sin datos cuando no hay valores, todo es cero o todo falta", () => {
-  assert.equal(sinDatos([]), true);
-  assert.equal(sinDatos(["0", "0.00", null]), true);
-  assert.equal(sinDatos([null, null]), true);
-  assert.equal(sinDatos(["0", "12.50"]), false);
-  assert.equal(sinDatos(["-3.00"]), false);
+const T1 = { origen: "EUR", destino: "USD", fecha: "2025-12-31" };
+const T2 = { origen: "VES", destino: "USD", fecha: "2025-12-31" };
+
+test("un mes con valor 0 y sin avisos no genera aviso; uno con valor null sí", () => {
+  const avisos = avisosPorMes([
+    { mes: "2026-01", tasaFaltante: null, faltantes: [] }, // valor "0": dato válido
+    { mes: "2026-02", tasaFaltante: T1, faltantes: [T1] }, // valor null: falta tasa
+  ]);
+  assert.deepEqual(avisos, [{ mes: "2026-02", faltantes: [T1] }]);
+});
+
+test("se conservan todos los avisos de un mes, no solo el primero", () => {
+  const avisos = avisosPorMes([{ mes: "2025-12", tasaFaltante: T1, faltantes: [T1, T2] }]);
+  assert.equal(avisos[0].faltantes.length, 2);
+});
+
+test("si la lista completa no llegó se usa el primer aviso", () => {
+  assert.deepEqual(avisosPorMes([{ mes: "2025-12", tasaFaltante: T1 }]), [
+    { mes: "2025-12", faltantes: [T1] },
+  ]);
+  assert.deepEqual(avisosPorMes([]), []);
+});
+
+test("las tasas faltantes planas se agrupan por mes y sin repetir", () => {
+  const dic = { origen: "EUR", destino: "USD", fecha: "2025-12-15" };
+  const ene = { origen: "EUR", destino: "USD", fecha: "2026-01-10" };
+  assert.deepEqual(agruparPorMes([dic, ene, dic]), [
+    { mes: "2025-12", faltantes: [dic] },
+    { mes: "2026-01", faltantes: [ene] },
+  ]);
+  assert.deepEqual(agruparPorMes([]), []);
+});
+
+test("un saldo de cero se dibuja; solo la tasa faltante deja el punto sin dibujar", () => {
+  const [cero, falta, otro] = puntosLinea(["0", null, "10"], ANCHO, ALTO, MARGEN);
+  assert.ok(cero !== null);
+  assert.equal(falta, null);
+  assert.ok(otro !== null);
+  const [barraCero, barraFalta] = segmentosBarras(["0", null]);
+  assert.equal(barraCero.ancho, 0); // existe (no es null) aunque mida cero
+  cerca(barraCero.inicio, 0);
+  assert.equal(barraFalta, null);
+  const geo = geometriaAgrupada(
+    [{ ingresos: "0", gastos: "0", neto: "0" }],
+    ANCHO,
+    ALTO,
+    MARGEN,
+  );
+  assert.ok(geo.meses[0].ingresos !== null && geo.meses[0].neto !== null);
+});
+
+// ---------- Filtro de cuenta en el patrimonio ----------
+
+const fila = (cuentaId, moneda, saldo, enBase) => ({
+  cuentaId,
+  nombre: `Cuenta ${cuentaId}`,
+  moneda,
+  saldo,
+  tasa: enBase === null || moneda === "USD" ? null : { origen: moneda, destino: "USD", valor: "1.1", fecha: "2026-11-30", fuente: "manual" },
+  inversa: false,
+  enBase,
+});
+const patrimonio = {
+  monedaBase: "USD",
+  fecha: "2026-11-30",
+  filas: [fila("a", "USD", "100.00", "100.00"), fila("b", "EUR", "50.00", "55.00"), fila("c", "VES", "900.00", null)],
+  subtotales: [],
+  total: null, // falta la tasa de VES
+  faltantes: [{ origen: "VES", destino: "USD" }],
+};
+const simbolo = (m) => m;
+
+test("sin filtro de cuenta la vista es la del backend, sin recalcular nada", () => {
+  const v = aplicarFiltroCuenta(patrimonio, null, "USD", simbolo);
+  assert.equal(v.filas.length, 3);
+  assert.equal(v.total, null);
+  assert.equal(v.consolidado, false); // falta la tasa de VES
+  assert.equal(v.filtrada, false);
+});
+
+test("al elegir una cuenta, total, subtotales, lista y composición reflejan solo esa cuenta", () => {
+  const v = aplicarFiltroCuenta(patrimonio, "b", "USD", simbolo);
+  assert.deepEqual(v.filas.map((f) => f.cuentaId), ["b"]);
+  assert.equal(v.total, "55.00"); // su valor en base, ya calculado por Rust
+  assert.equal(v.consolidado, true);
+  assert.deepEqual(v.subtotales.map((s) => [s.codigo, s.subtotal, s.enBase]), [["EUR", "50.00", "55.00"]]);
+  assert.deepEqual(v.faltantes, []); // la tasa de VES no afecta a una cuenta en EUR
+});
+
+test("una cuenta en moneda base usa su saldo y no necesita tasa", () => {
+  const v = aplicarFiltroCuenta(patrimonio, "a", "USD", simbolo);
+  assert.equal(v.total, "100.00");
+  assert.equal(v.consolidado, true);
+});
+
+test("una cuenta cuya tasa falta no consolida y avisa solo de su moneda", () => {
+  const v = aplicarFiltroCuenta(patrimonio, "c", "USD", simbolo);
+  assert.equal(v.total, null);
+  assert.equal(v.consolidado, false);
+  assert.deepEqual(v.faltantes, [{ origen: "VES", destino: "USD" }]);
+});
+
+test("un saldo de cero en la cuenta elegida es un total válido, no «sin total»", () => {
+  const p = { ...patrimonio, filas: [fila("z", "USD", "0.00", "0.00")], faltantes: [] };
+  const v = aplicarFiltroCuenta(p, "z", "USD", simbolo);
+  assert.equal(v.total, "0.00");
+  assert.equal(v.consolidado, true);
+});
+
+test("una cuenta inexistente o sin consulta deja la vista vacía", () => {
+  const v = aplicarFiltroCuenta(patrimonio, "no-existe", "USD", simbolo);
+  assert.equal(v.filas.length, 0);
+  assert.equal(v.consolidado, false);
+  assert.equal(aplicarFiltroCuenta(null, null, "USD", simbolo).filas.length, 0);
 });
 
 // ---------- Barras horizontales ----------

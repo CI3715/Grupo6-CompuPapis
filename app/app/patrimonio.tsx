@@ -5,13 +5,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { formatearMontoLocal } from "@/lib/money";
 import { GraficaBarras } from "@/app/graficas";
+import { aplicarFiltroCuenta } from "@/lib/informes";
 import type {
   ErrorDominio,
-  FilaPatrimonio,
   Moneda,
   Patrimonio,
   PropsPantalla,
-  SubtotalPatrimonio,
   TasaUsada,
 } from "@/lib/tipos";
 import {
@@ -26,11 +25,13 @@ export default function PantallaPatrimonio({
   fechaConsulta,
   cuentaId = null,
   extra,
+  onBaseCambiada,
 }: PropsPantalla & {
   embebido?: boolean;
   fechaConsulta?: string; // en Informes: la fecha «Hasta»
   cuentaId?: string | null; // en Informes: la cuenta del filtro
   extra?: React.ReactNode; // en Informes: la evolución mensual
+  onBaseCambiada?: () => void; // en Informes: avisa para recargar la evolución
 }) {
   const [monedas, setMonedas] = useState<Moneda[]>([]);
   const [fecha, setFecha] = useState("");
@@ -108,6 +109,7 @@ export default function PantallaPatrimonio({
       setMonedaBase(nueva);
       setError(null);
       setVersion((v) => v + 1);
+      onBaseCambiada?.();
     } catch (err: unknown) {
       setError(normalizarError(err));
     } finally {
@@ -154,13 +156,15 @@ export default function PantallaPatrimonio({
     return d === undefined ? undefined : Number(d);
   };
 
-  const filas: FilaPatrimonio[] = patrimonio?.filas ?? [];
-  const subtotales: SubtotalPatrimonio[] = patrimonio?.subtotales ?? [];
-
-  const consolidado =
-    patrimonio !== null &&
-    patrimonio.total !== null &&
-    patrimonio.faltantes.length === 0;
+  // En Informes, el filtro de cuenta aplica a toda la pantalla (total, subtotales,
+  // lista y composición), no solo a la gráfica.
+  const { filas, subtotales, faltantes, total, consolidado, filtrada } =
+    aplicarFiltroCuenta(
+      patrimonio,
+      embebido ? cuentaId : null,
+      base,
+      obtenerSimbolo,
+    );
 
   const textoTasa = (
     moneda: string,
@@ -192,7 +196,7 @@ export default function PantallaPatrimonio({
   // Dentro de Informes no es una página propia: sin <main> ni relleno doble.
   const Contenedor = embebido ? "div" : "main";
   return (
-      <Contenedor className={embebido ? undefined : "page-view"}>
+    <Contenedor className={embebido ? undefined : "page-view"}>
       {/* Tarjeta Hero Total Consolidado estilo Cashea */}
       <section className="hero-card" aria-label="Total consolidado">
         <div className="hero-top">
@@ -202,7 +206,9 @@ export default function PantallaPatrimonio({
             <div className="hero-meta-row">
               <span className="hero-badge">{base}</span>
               <span className="hero-meta-text">
-                {fechaEfectiva ? `Al ${formatearFecha(fechaEfectiva)}` : "Fecha actual"}
+                {fechaEfectiva
+                  ? `Al ${formatearFecha(fechaEfectiva)}`
+                  : "Fecha actual"}
               </span>
             </div>
           </div>
@@ -210,10 +216,7 @@ export default function PantallaPatrimonio({
             <span className="hero-eyebrow">Patrimonio en {base}</span>
             <p className="hero-amount">
               {consolidado
-                ? formatearMontoLocal(
-                    patrimonio?.total ?? "0",
-                    obtenerSimbolo(base),
-                  )
+                ? formatearMontoLocal(total ?? "0", obtenerSimbolo(base))
                 : "—"}
             </p>
           </div>
@@ -260,18 +263,18 @@ export default function PantallaPatrimonio({
             </select>
           </div>
           {!embebido && (
-          <div>
-            <label className="form-label" htmlFor="patrimonio-fecha">
-              Fecha de consulta
-            </label>
-            <input
-              id="patrimonio-fecha"
-              type="date"
-              value={fecha}
-              onChange={(e) => setFecha(e.target.value)}
-              className="form-control"
-            />
-          </div>
+            <div>
+              <label className="form-label" htmlFor="patrimonio-fecha">
+                Fecha de consulta
+              </label>
+              <input
+                id="patrimonio-fecha"
+                type="date"
+                value={fecha}
+                onChange={(e) => setFecha(e.target.value)}
+                className="form-control"
+              />
+            </div>
           )}
         </div>
 
@@ -368,10 +371,10 @@ export default function PantallaPatrimonio({
         )}
       </section>
 
-      {patrimonio && !consolidado && (
+      {patrimonio && !consolidado && (!filtrada || filas.length > 0) && (
         <div className="warning-alert" role="alert">
           <strong>No se puede mostrar el total consolidado.</strong>
-          {patrimonio.faltantes.map((f) => (
+          {faltantes.map((f) => (
             <p key={`${f.origen}-${f.destino}`}>
               Falta una tasa de {f.origen} a {f.destino} con fecha igual o
               anterior al {formatearFecha(patrimonio.fecha)}.
@@ -391,14 +394,22 @@ export default function PantallaPatrimonio({
       {embebido && patrimonio && (
         <section className="form-card" aria-label="Composición del patrimonio">
           <h2 className="section-title">Composición por cuenta en {base}</h2>
-          <GraficaBarras
-            titulo={`Composición del patrimonio en ${base}`}
-            formatear={(v) =>
-              formatearMontoLocal(v, obtenerSimbolo(base), false, decimalesDe(base))
-            }
-            items={filas
-              .filter((f) => cuentaId === null || f.cuentaId === cuentaId)
-              .map((f) => ({
+          {filas.length === 0 ? (
+            <div className="empty-state">
+              <p className="empty-title">Sin cuentas para mostrar</p>
+            </div>
+          ) : (
+            <GraficaBarras
+              titulo={`Composición del patrimonio en ${base}`}
+              formatear={(v) =>
+                formatearMontoLocal(
+                  v,
+                  obtenerSimbolo(base),
+                  false,
+                  decimalesDe(base),
+                )
+              }
+              items={filas.map((f) => ({
                 id: f.cuentaId,
                 etiqueta: f.nombre,
                 valor: f.moneda === base ? f.saldo : (f.enBase ?? null),
@@ -407,7 +418,8 @@ export default function PantallaPatrimonio({
                     ? undefined
                     : `${formatearMontoLocal(f.saldo, obtenerSimbolo(f.moneda))} en ${f.moneda}`,
               }))}
-          />
+            />
+          )}
         </section>
       )}
 

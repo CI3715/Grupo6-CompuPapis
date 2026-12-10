@@ -2,9 +2,14 @@
 
 import { useEffect, useState } from "react";
 
+import AvisoTasasFaltantes from "@/app/AvisoTasasFaltantes";
 import { GraficaAgrupada, TablaValores } from "@/app/graficas";
 import { etiquetaMes } from "@/lib/graficas";
-import { consultarInformeEvolucion, sinDatos, validarRango } from "@/lib/informes";
+import {
+  avisosPorMes,
+  consultarInformeEvolucion,
+  validarRango,
+} from "@/lib/informes";
 import type { FiltrosInforme, InformeEvolucion } from "@/lib/tipos";
 import { formatearFecha, normalizarError } from "@/lib/utilidades";
 
@@ -50,7 +55,11 @@ export default function InformeEvolucionPantalla({
   const informe = actual?.informe ?? null;
   const base = informe?.monedaBase ?? "";
   const formatear = (v: string) => formatearEnBase(base, v);
-  const faltantes = informe?.meses.filter((m) => m.tasaFaltante) ?? [];
+  const avisos = informe ? avisosPorMes(informe.meses) : [];
+  // Meses que no se pudieron convertir: se muestran sus montos originales, sin sumarlos.
+  const sinConvertir =
+    informe?.meses.filter((m) => m.neto === null && m.porMoneda.length > 0) ??
+    [];
 
   return (
     <>
@@ -62,14 +71,19 @@ export default function InformeEvolucionPantalla({
             <div className="hero-meta-row">
               {base && <span className="hero-badge">{base}</span>}
               <span className="hero-meta-text">
-                Del {formatearFecha(filtros.desde)} al {formatearFecha(filtros.hasta)}
+                Del {formatearFecha(filtros.desde)} al{" "}
+                {formatearFecha(filtros.hasta)}
               </span>
             </div>
           </div>
           <div className="hero-balance-block">
-            <span className="hero-eyebrow">Neto del período{base ? ` en ${base}` : ""}</span>
+            <span className="hero-eyebrow">
+              Neto del período{base ? ` en ${base}` : ""}
+            </span>
             <p className="hero-amount">
-              {informe?.totalNeto ? formatear(informe.totalNeto) : "—"}
+              {informe && informe.totalNeto !== null
+                ? formatear(informe.totalNeto)
+                : "—"}
             </p>
           </div>
         </div>
@@ -78,13 +92,17 @@ export default function InformeEvolucionPantalla({
             <div className="hero-chip">
               <span className="hero-chip-label">Ingresos</span>
               <span className="hero-chip-value">
-                {informe.totalIngresos ? formatear(informe.totalIngresos) : "—"}
+                {informe.totalIngresos !== null
+                  ? formatear(informe.totalIngresos)
+                  : "—"}
               </span>
             </div>
             <div className="hero-chip">
               <span className="hero-chip-label">Gastos</span>
               <span className="hero-chip-value">
-                {informe.totalGastos ? formatear(informe.totalGastos) : "—"}
+                {informe.totalGastos !== null
+                  ? formatear(informe.totalGastos)
+                  : "—"}
               </span>
             </div>
           </div>
@@ -92,10 +110,14 @@ export default function InformeEvolucionPantalla({
       </section>
 
       <section className="form-card" aria-label="Ingresos y gastos por mes">
-        <h2 className="section-title">Ingresos y gastos por mes{base ? ` en ${base}` : ""}</h2>
+        <h2 className="section-title">
+          Ingresos y gastos por mes{base ? ` en ${base}` : ""}
+        </h2>
 
         {!rangoValido ? (
-          <p className="social-muted">Corrige el rango de fechas para ver el informe.</p>
+          <p className="social-muted">
+            Corrige el rango de fechas para ver el informe.
+          </p>
         ) : !actual ? (
           <p className="social-muted" role="status">
             Consultando evolución…
@@ -104,8 +126,7 @@ export default function InformeEvolucionPantalla({
           <div className="error-alert" role="alert">
             {actual.error}
           </div>
-        ) : informe &&
-          sinDatos(informe.meses.flatMap((m) => [m.ingresos, m.gastos])) ? (
+        ) : informe && informe.sinDatos ? (
           <div className="empty-state">
             <p className="empty-title">Sin movimientos en el rango</p>
             <p className="empty-description">
@@ -138,18 +159,36 @@ export default function InformeEvolucionPantalla({
         )}
       </section>
 
-      {faltantes.length > 0 && (
-        <div className="warning-alert" role="status">
-          <strong>Algunos meses no se dibujan porque falta una tasa:</strong>
-          {faltantes.map((m) =>
-            m.tasaFaltante ? (
-              <p key={m.mes}>
-                {etiquetaMes(m.mes)}: falta la tasa de {m.tasaFaltante.origen} a{" "}
-                {m.tasaFaltante.destino} al {formatearFecha(m.tasaFaltante.fecha)}.
-              </p>
-            ) : null,
-          )}
-        </div>
+      <AvisoTasasFaltantes
+        titulo="Algunos meses no se dibujan porque falta una tasa:"
+        avisos={avisos}
+      />
+
+      {sinConvertir.length > 0 && (
+        <section
+          className="form-card"
+          aria-label="Montos originales sin convertir"
+        >
+          <h2 className="section-title">
+            Montos originales de los meses sin convertir
+          </h2>
+          <TablaValores
+            titulo="Montos originales por moneda"
+            columnas={["Mes", "Moneda", "Ingresos", "Gastos", "Neto"]}
+            filas={sinConvertir.flatMap((m) =>
+              m.porMoneda.map((p) => ({
+                id: `${m.mes}-${p.moneda}`,
+                celdas: [
+                  etiquetaMes(m.mes),
+                  p.moneda,
+                  formatearEnBase(p.moneda, p.ingresos),
+                  formatearEnBase(p.moneda, p.gastos),
+                  formatearEnBase(p.moneda, p.neto),
+                ],
+              })),
+            )}
+          />
+        </section>
       )}
     </>
   );

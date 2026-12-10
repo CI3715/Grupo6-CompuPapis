@@ -386,6 +386,9 @@ export interface ResultadoRegistroMovimiento extends DetalleCuenta {
 }
 
 // --- Entrega 10: informes ---
+// Forma exacta del JSON que arma app/crates/aplicacion/src/datos_graficas.rs.
+// Los montos llegan como texto decimal con punto; "0" es un dato válido y
+// null significa que falta una tasa (no se dibuja y no se trata como 0).
 
 // Filtros comunes a los tres informes.
 export interface FiltrosInforme {
@@ -399,59 +402,146 @@ export interface TasaFaltante {
   origen: string;
   destino: string;
   fecha: string; // YYYY-MM-DD
+  mensaje?: string;
+}
+
+// Todos los avisos de un mes (el backend manda la lista completa en `faltantes`).
+export interface AvisoMesTasas {
+  mes: string; // YYYY-MM
+  faltantes: TasaFaltante[];
 }
 
 // Valor de un mes. Si falta una tasa, valor = null y el punto no se dibuja.
 export interface PuntoMensual {
   mes: string; // YYYY-MM
+  fecha: string; // YYYY-MM-DD (fecha del cierre)
   valor: string | null;
-  tasaFaltante: TasaFaltante | null;
+  tasaFaltante: TasaFaltante | null; // primer aviso, por compatibilidad
+  faltantes: TasaFaltante[]; // todos los avisos
 }
 
-// RF-INF-01: composición actual (la de la Entrega 4) + evolución al cierre de cada mes.
+export interface PatrimonioPorCuenta {
+  id: string;
+  nombre: string;
+  moneda: string;
+  saldo: string; // en la moneda de la cuenta
+  valor: string | null; // en moneda base
+}
+
+export interface PatrimonioPorMoneda {
+  moneda: string;
+  saldo: string; // en la moneda original
+  valor: string | null; // en moneda base
+  tasa: TasaUsada | null;
+  inversa: boolean;
+}
+
+// RF-INF-01: evolución al cierre de cada mes + composición al final del rango.
+// porCuenta y porMoneda ya vienen filtrados por cuenta desde Rust.
 export interface InformePatrimonio {
   monedaBase: string;
+  sinDatos: boolean;
   evolucion: PuntoMensual[];
+  saldoAlFinal: PuntoMensual; // saldo hasta `hasta`, aunque el mes no haya cerrado
+  porCuenta: PatrimonioPorCuenta[];
+  porMoneda: PatrimonioPorMoneda[];
+  monedas: Moneda[];
+}
+
+// Estado que calcula Rust para las gráficas (distinto del de la Entrega 9).
+export type EstadoPresupuestoGrafica = "normal" | "riesgo" | "excedido";
+
+// Presupuesto de una categoría. Solo se compara en la misma escala que la
+// gráfica cuando está en moneda base (valorEnBase); si no, se muestra aparte.
+export interface DetallePresupuesto {
+  valorEnBase: string | null;
+  limite: string; // en la moneda del presupuesto
+  moneda: string;
+  gastado: string | null;
+  estado: EstadoPresupuestoGrafica | null;
+  umbralAviso: number;
+  faltantes: TasaFaltante[];
 }
 
 export interface GastoSubcategoria {
   id: string;
   nombre: string;
   total: string | null;
+  presupuesto: string | null;
+  estadoPresupuesto: EstadoPresupuestoGrafica | null;
+  detallePresupuesto: DetallePresupuesto | null;
+  faltantes: TasaFaltante[];
 }
-
-// TEMPORAL: la Entrega 9 ya exporta EstadoPresupuesto ("en_orden" | "cerca_del_limite" | "excedido").
-// Se reconcilia al conectar los comandos reales (ver docs/datos-graficas.md).
-export type EstadoPresupuestoGrafica = "normal" | "riesgo" | "excedido";
 
 // RF-INF-02: barras por categoría, con presupuesto si existe.
 export interface GastoCategoria {
   id: string;
   nombre: string;
   total: string | null;
-  presupuesto: string | null;
+  presupuesto: string | null; // límite en moneda base, o null
   estadoPresupuesto: EstadoPresupuestoGrafica | null; // lo calcula Rust
+  detallePresupuesto: DetallePresupuesto | null;
   subcategorias: GastoSubcategoria[];
+  faltantes: TasaFaltante[];
+}
+
+export interface LimiteMensual {
+  categoriaId: string;
+  limite: string;
+  moneda: string;
+  umbralAviso: number;
+}
+
+export interface LimitesDelMes {
+  mes: string; // YYYY-MM
+  presupuestos: LimiteMensual[];
+}
+
+export interface FaltantesPresupuesto {
+  categoriaId: string;
+  meses: AvisoMesTasas[];
 }
 
 export interface InformeGastos {
   monedaBase: string;
+  desde: string;
+  hasta: string;
+  sinDatos: boolean; // no hubo gastos en el rango (lo decide Rust)
   total: string | null; // null si falta alguna tasa
   categorias: GastoCategoria[];
   faltantes: TasaFaltante[];
+  faltantesPorMes: AvisoMesTasas[];
+  faltantesPresupuestos: FaltantesPresupuesto[];
+  limitesPorMes: LimitesDelMes[]; // límites originales, nunca sumados
+  presupuestosAplicables: boolean; // false: el rango abarca varios meses
+  subtotalesPorMoneda: SubtotalMoneda[]; // originales, sin convertir
+}
+
+export interface MontoPorMoneda {
+  moneda: string;
+  ingresos: string;
+  gastos: string;
+  neto: string;
 }
 
 // RF-INF-03: ingresos, gastos y neto por mes.
 export interface MesEvolucion {
   mes: string; // YYYY-MM
+  desde: string;
+  hasta: string;
+  cantidadMovimientos: number;
   ingresos: string | null;
   gastos: string | null;
   neto: string | null;
-  tasaFaltante: TasaFaltante | null;
+  tasaFaltante: TasaFaltante | null; // primer aviso, por compatibilidad
+  faltantes: TasaFaltante[]; // todos los avisos
+  porMoneda: MontoPorMoneda[]; // montos originales, sirven si falta una tasa
 }
 
 export interface InformeEvolucion {
   monedaBase: string;
+  decimalesBase: number;
+  sinDatos: boolean; // ningún mes tuvo movimientos (lo decide Rust)
   totalIngresos: string | null; // null si falta alguna tasa
   totalGastos: string | null;
   totalNeto: string | null;

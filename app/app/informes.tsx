@@ -102,6 +102,8 @@ export default function PantallaInformes({ onIrTasas }: PropsInformes) {
   const [filtros, setFiltros] = useState<FiltrosInforme | null>(null);
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [monedas, setMonedas] = useState<Moneda[]>([]);
+  // Cambia al elegir otra moneda base: obliga a recargar la evolución del patrimonio.
+  const [versionBase, setVersionBase] = useState(0);
 
   // Formato de un monto exacto en una moneda, con sus decimales.
   const formatearEnBase = (codigo: string, valor: string) => {
@@ -185,18 +187,29 @@ export default function PantallaInformes({ onIrTasas }: PropsInformes) {
                 : undefined
             }
             cuentaId={filtros?.cuentaId ?? null}
+            onBaseCambiada={() => setVersionBase((v) => v + 1)}
             extra={
               filtros && (
-                <EvolucionPatrimonio filtros={filtros} formatearEnBase={formatearEnBase} />
+                <EvolucionPatrimonio
+                  key={versionBase}
+                  filtros={filtros}
+                  formatearEnBase={formatearEnBase}
+                />
               )
             }
           />
         )}
         {informe === "gastos" && filtros && (
-          <InformeGastosPantalla filtros={filtros} formatearEnBase={formatearEnBase} />
+          <InformeGastosPantalla
+            filtros={filtros}
+            formatearEnBase={formatearEnBase}
+          />
         )}
         {informe === "evolucion" && filtros && (
-          <InformeEvolucionPantalla filtros={filtros} formatearEnBase={formatearEnBase} />
+          <InformeEvolucionPantalla
+            filtros={filtros}
+            formatearEnBase={formatearEnBase}
+          />
         )}
       </div>
     </main>
