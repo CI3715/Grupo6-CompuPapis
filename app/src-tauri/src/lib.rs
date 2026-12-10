@@ -1,6 +1,7 @@
 #[path = "infraestructura/autenticacion.rs"]
 mod autenticacion;
 mod diagnostico_libro;
+mod exportar_informes_csv;
 pub mod respaldo;
 pub mod sincronizacion;
 pub mod sincronizacion_personal;
@@ -1182,6 +1183,7 @@ pub fn run() {
             sincronizacion::reiniciar_cursor,
             ruta_respaldo_sugerida,
             exportar_copia_seguridad,
+            exportar_informes_csv::exportar_informe_csv,
             verificar_archivo_cifrado,
             importar_copia_seguridad,
             resolver_conflicto_gasto_grupo,

@@ -7,6 +7,7 @@ pub mod consultas_informes;
 pub mod consultas_movimientos;
 pub mod consultas_presupuestos;
 pub mod datos_graficas;
+pub mod exportar_informes_csv;
 pub mod fusion_eventos;
 pub mod gasto_mensual;
 pub mod informe_gastos;
