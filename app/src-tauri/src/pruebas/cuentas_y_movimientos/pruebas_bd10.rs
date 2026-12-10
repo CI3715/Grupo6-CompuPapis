@@ -1789,3 +1789,122 @@ fn rendimiento_informes_50000_movimientos() {
         assert!(tiempo < Duration::from_secs(1), "{nombre} tardo {tiempo:?}");
     }
 }
+
+#[test]
+fn informes_sin_servidor_con_datos_guardados() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco sin conexion", "USD");
+    movimiento(&mut repo, &banco, "ingreso", "30.00", "2026-10-15", "Salario", "Pago");
+    movimiento(&mut repo, &banco, "gasto", "10.00", "2026-10-20", "Alimentación", "Comida");
+
+    // Simulamos una parte de grupo que ya nos habia llegado
+    let usuario = uuid::Uuid::new_v4().to_string();
+    let mut grupos = repo.para_usuario(&usuario).unwrap();
+    grupos.guardar_moneda_grupo("viaje", "USD").unwrap();
+    grupos.elegir_cuenta_grupo_verificada("viaje", &banco).unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-recibida".into(), cursor: 1, tipo: "gasto_grupo".into(),
+        grupo_id: "viaje".into(), grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-recibido".into(), concepto: "Cena".into(),
+        fecha: "2026-10-25".into(), moneda: "USD".into(),
+        monto_parte: "7.25".into(), incluye_centimos_redondeo: false,
+    };
+    assert_eq!(grupos.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+
+    // Esta otra parte aun no tiene cuenta y queda pendiente
+    let mut pendiente = parte;
+    pendiente.id = "parte-pendiente".into();
+    pendiente.cursor = 2;
+    pendiente.grupo_id = "otro-grupo".into();
+    pendiente.gasto_id = "otro-gasto".into();
+    pendiente.monto_parte = "20.00".into();
+    assert_eq!(grupos.aplicar_lote_cambios(2, vec![pendiente]).unwrap(), 0);
+
+    // Tambien dejamos un gasto que aun no se ha enviado
+    grupos.encolar_gasto("gasto-en-cola", "viaje", "Taxi", "40.00", "{}").unwrap();
+    let cola = serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap();
+    let pendientes = serde_json::to_value(grupos.listar_pendientes_aplicar().unwrap()).unwrap();
+    let cursor = grupos.obtener_cursor_sincronizacion().unwrap();
+    assert_eq!(cola.as_array().unwrap().len(), 1);
+    assert_eq!(pendientes.as_array().unwrap().len(), 1);
+    assert_eq!(cursor, 2);
+
+    let desde = Some("2026-10-01");
+    let hasta = Some("2026-10-31");
+    let hoy = dia_cierre("2026-10-31");
+    let id = Some(banco.as_str());
+    let eventos = repo.obtener_eventos().unwrap();
+
+    let patrimonio = consultar_grafica_patrimonio(&grupos, desde, hasta, id, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(&grupos, desde, hasta, id, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(&grupos, desde, hasta, id, hoy).unwrap();
+
+    // Volvemos a abrir el libro sin los datos de la sesion
+    drop(grupos);
+    drop(repo);
+    let mut repo = dir.abrir();
+    assert_eq!(consultar_grafica_patrimonio(&repo, desde, hasta, id, hoy).unwrap(), patrimonio);
+    assert_eq!(consultar_grafica_gastos(&repo, desde, hasta, id, hoy).unwrap(), gastos);
+    assert_eq!(consultar_grafica_evolucion(&repo, desde, hasta, id, hoy).unwrap(), evolucion);
+    assert_eq!(repo.obtener_eventos().unwrap(), eventos);
+
+    // Solo contamos lo que ya esta aplicado al libro
+    let saldo = patrimonio["saldoAlFinal"]["valor"].as_str().unwrap();
+    let total = gastos["total"].as_str().unwrap();
+    let neto = evolucion["totalNeto"].as_str().unwrap();
+    assert_eq!(Decimal::from_str_exact(saldo).unwrap(), Decimal::new(11275, 2));
+    assert_eq!(Decimal::from_str_exact(total).unwrap(), Decimal::new(1725, 2));
+    assert_eq!(Decimal::from_str_exact(neto).unwrap(), Decimal::new(1275, 2));
+
+    // Podemos guardar otro gasto y ver el cambio sin sincronizar
+    movimiento(&mut repo, &banco, "gasto", "2.75", "2026-10-30", "Alimentación", "Compra local");
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, id, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(&repo, desde, hasta, id, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(&repo, desde, hasta, id, hoy).unwrap();
+
+    let saldo = patrimonio["saldoAlFinal"]["valor"].as_str().unwrap();
+    let total = gastos["total"].as_str().unwrap();
+    let neto = evolucion["totalNeto"].as_str().unwrap();
+    assert_eq!(Decimal::from_str_exact(saldo).unwrap(), Decimal::from(110));
+    assert_eq!(Decimal::from_str_exact(total).unwrap(), Decimal::from(20));
+    assert_eq!(Decimal::from_str_exact(neto).unwrap(), Decimal::from(10));
+
+    // Los informes no deben mandar ni quitar nada de la cola
+    let grupos = repo.para_usuario(&usuario).unwrap();
+    assert_eq!(serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap(), cola);
+    assert_eq!(serde_json::to_value(grupos.listar_pendientes_aplicar().unwrap()).unwrap(), pendientes);
+    assert_eq!(grupos.obtener_cursor_sincronizacion().unwrap(), cursor);
+}
+
+#[test]
+fn informes_sin_servidor_error_de_lectura_local() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+    use rusqlite::Connection;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    cuenta(&mut repo, "Banco prueba lectura", "USD");
+
+    // Provocamos un error de lectura solo en esta bd temporal
+    let conn = Connection::open(dir.0.join("libro.sqlite")).unwrap();
+    conn.execute("DROP TABLE eventos_libro", []).unwrap();
+    drop(conn);
+
+    let hoy = dia_cierre("2026-10-31");
+    let patrimonio = consultar_grafica_patrimonio(&repo, None, None, None, hoy);
+    let gastos = consultar_grafica_gastos(&repo, None, None, None, hoy);
+    let evolucion = consultar_grafica_evolucion(&repo, None, None, None, hoy);
+
+    // No mostramos el libro como vacio si no pudimos leerlo
+    for resp in [patrimonio, gastos, evolucion] {
+        assert_eq!(resp.unwrap_err().campo, "almacenamiento");
+    }
+}

@@ -33,3 +33,9 @@ Los montos van como texto decimal con punto, sin simbolos ni separadores de mile
 - `meses`: cada uno trae `mes`, `desde`, `hasta`, `ingresos`, `gastos`, `neto`, `cantidadMovimientos`, `porMoneda`, `tasaFaltante` y `faltantes`.
 
 En patrimonio y evolucion dejamos `tasaFaltante` para el primer aviso que ya espera el front, pero tambien mandamos todos los avisos en `faltantes` para que no se pierda ninguno, pero si el monto es `null` por falta de una tasa mostramos el aviso en vez de esconder el mes.
+
+## Informes sin conexion
+
+Los informes leen los eventos que tenemos guardados en SQLite. No hace falta iniciar sesion ni consultar al servidor para verlos. Las tasas y las partes de gastos de grupo que ya se aplicaron tambien salen de ese mismo libro y lo que queda en cola o pendiente de aplicar no lo contamos como gasto hasta que llegue a quedar guardado en el libro personal.
+
+Para probarlo en la app, primero guardamos algunos movimientos y recibimos una parte de un gasto de grupo, luego cerramos la app, quitamos la conexion y la volvemos a abrir. Revisamos las 3 graficas con el mismo rango y la misma cuenta, guardamos otro movimiento personal y vemos si cambian los montos, al final la idea es que podamos chequear todo lo que tenemos guardado sin sincronizar y que lo que esta pendiente no se pierda ni repita cuando regrese la conexion.
