@@ -18,7 +18,10 @@ use std::sync::{Arc, Mutex};
 const SERVICIO_KEYRING: &str = "cuentas-claras-sync-personal";
 
 /// Adaptador real respaldado por el almacén de secretos del sistema operativo (keyring).
+/// En Android no hay `keyring` (ver deuda técnica): allí el adaptador informa que no
+/// puede guardar secretos, en lugar de impedir que la aplicación compile.
 pub struct AlmacenSecretosSo {
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     servicio: String,
 }
 
@@ -33,6 +36,7 @@ impl AlmacenSecretosSo {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl AlmacenSecretos for AlmacenSecretosSo {
     fn guardar(&self, clave: &str, valor: &str) -> Result<(), ErrorDominio> {
         let entry = keyring::Entry::new(&self.servicio, clave).map_err(|_| {
@@ -80,6 +84,27 @@ impl AlmacenSecretos for AlmacenSecretosSo {
                 "No se pudo eliminar el secreto del almacén del sistema operativo.",
             )),
         }
+    }
+}
+
+/// Android: la dependencia `keyring` no se declara para esta plataforma, así que no hay
+/// almacén de secretos del sistema. Guardar falla con un mensaje claro; leer informa que no
+/// hay nada guardado y eliminar no tiene nada que borrar.
+#[cfg(target_os = "android")]
+impl AlmacenSecretos for AlmacenSecretosSo {
+    fn guardar(&self, _clave: &str, _valor: &str) -> Result<(), ErrorDominio> {
+        Err(ErrorDominio::nuevo(
+            "secretos",
+            "En Android esta versión no puede guardar la frase de paso ni las credenciales de Git en el dispositivo.",
+        ))
+    }
+
+    fn leer(&self, _clave: &str) -> Result<Option<String>, ErrorDominio> {
+        Ok(None)
+    }
+
+    fn eliminar(&self, _clave: &str) -> Result<(), ErrorDominio> {
+        Ok(())
     }
 }
 

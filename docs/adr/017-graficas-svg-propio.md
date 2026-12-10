@@ -4,7 +4,9 @@
 
 **Fecha**: 2026-12-06
 
-**Relacionados**: ADR 001, 005, 007 y 009; Especificación de Entrega 10 (informes de patrimonio, gasto por categoría y evolución mensual; filtros por fecha y cuenta; valores exactos consultables; uso a 360 px y sin conexión; los números los calcula el núcleo y la interfaz solo los dibuja).
+**Actualizada**: 2026-12-10 (ver «Actualización»; la decisión no cambia)
+
+**Relacionados**: ADR 001, 005, 007 y 009; `docs/datos-graficas.md`; Especificación de Entrega 10 (informes de patrimonio, gasto por categoría y evolución mensual; filtros por fecha y cuenta; valores exactos consultables; uso a 360 px y sin conexión; los números los calcula el núcleo y la interfaz solo los dibuja).
 
 ## Contexto
 
@@ -39,11 +41,17 @@ Las gráficas se dibujan con **SVG propio**, sin dependencias nuevas.
 
 ### 4. Tasa faltante y estados
 
-Un valor `null` (tasa faltante) no se dibuja: la barra no aparece y la línea se corta. Cada informe muestra además qué tasa falta. Los estados de carga, error y «sin datos» usan las alertas existentes.
+Un valor `null` (tasa faltante) no se dibuja: la barra no aparece y la línea se corta. Un monto en cero es un dato válido y sí se dibuja. Rust entrega en `faltantes` todos los avisos de cada mes (`tasaFaltante` es solo el primero, por compatibilidad) y la interfaz los lista todos con `AvisoTasasFaltantes`. Mientras falta una tasa se muestran además los montos originales por moneda, sin convertirlos ni sumarlos.
+
+El estado «sin datos» lo decide Rust con el campo `sinDatos` de cada informe. La interfaz no lo deduce mirando si los montos son cero o nulos, porque eso ocultaba meses con tasa faltante y saldos válidos de cero. Los estados de carga y de error usan las alertas existentes.
 
 ### 5. Contrato con el núcleo
 
-La interfaz llama a `consultar_informe_patrimonio`, `consultar_informe_gastos` y `consultar_informe_evolucion` (`app/lib/informes.ts`) con `desde`, `hasta` y `cuentaId`. Los montos, totales y el estado del presupuesto los calcula Rust; la composición del patrimonio reutiliza `consultar_patrimonio` (ADR 009).
+La interfaz llama a `consultar_informe_patrimonio`, `consultar_informe_gastos` y `consultar_informe_evolucion` (`app/lib/informes.ts`) con `desde`, `hasta` y `cuentaId`; la fecha `hoy` la decide el backend. Los comandos de Tauri delegan en `app/crates/aplicacion/src/datos_graficas.rs` y el formato de cada respuesta está en `docs/datos-graficas.md`. Los montos, totales, estados del presupuesto y límites los calcula Rust.
+
+Presupuestos: el límite se dibuja en la barra solo cuando está en moneda base; uno en otra moneda se muestra aparte, fuera de la escala de la gráfica. Si el rango abarca varios meses (`presupuestosAplicables` falso) el gasto no se compara con un límite mensual y los límites de cada mes se listan sin sumarse. Una tasa faltante en un presupuesto se avisa por separado y no impide mostrar el gasto.
+
+La composición del patrimonio sigue usando `consultar_patrimonio` (ADR 009). El filtro de cuenta se aplica a toda la pantalla (total, subtotales, lista y composición) con la función pura `aplicarFiltroCuenta`, que no suma nada: usa los valores que Rust ya calculó para esa cuenta.
 
 ## Alternativas consideradas
 
@@ -63,9 +71,18 @@ La interfaz llama a `consultar_informe_patrimonio`, `consultar_informe_gastos` y
 
 ### Pendiente o no cubierto
 
-- Los tres comandos de informes están definidos como contrato del lado de la interfaz; su implementación en el núcleo está pendiente. Mientras no existan, cada pestaña muestra el error devuelto.
-- Los componentes de React no tienen pruebas automatizadas (el proyecto no incluye `jsdom` ni Testing Library); se verifican manualmente, incluido el ancho de 360 px.
+- Las pruebas de rendimiento con 50.000 movimientos y la de importación del respaldo anual están en el crate `pruebas-bd` (`pruebas_bd10`) y se ejecutan aparte de las normales (ver `docs/datos-graficas.md`). Los tiempos medidos hay que registrarlos al correrlas.
+- Los componentes de React no tienen pruebas automatizadas (el proyecto no incluye `jsdom` ni Testing Library); se verifican manualmente, incluido el ancho de 360 px. Por eso las reglas con lógica (filtro de cuenta, avisos de tasas por mes) viven en funciones puras de `app/lib/informes.ts`, que sí tienen pruebas.
 - Los valores al pasar el cursor usan el `<title>` de SVG, cuyo aspecto depende del motor web; la tabla de valores exactos cubre el caso táctil.
+
+## Actualización (2026-12-10)
+
+Al conectar las pantallas con los comandos reales, la implementación cambió en cuatro puntos, sin tocar la decisión de usar SVG propio:
+
+1. Se eliminó la función de la interfaz que deducía «sin datos» a partir de montos en cero o nulos; ahora se usa el `sinDatos` de Rust.
+2. Se muestran todos los avisos de tasa faltante de cada mes, y los montos originales cuando no se puede convertir.
+3. Se muestran los límites de presupuesto disponibles, con las reglas de moneda y de varios meses de la sección 5.
+4. El filtro de cuenta aplica a toda la pantalla de patrimonio, y la evolución se recarga al cambiar la moneda base.
 
 ## Dónde está en el código
 
@@ -75,6 +92,7 @@ La interfaz llama a `consultar_informe_patrimonio`, `consultar_informe_gastos` y
 | Contrato y llamadas a los informes, filtros por defecto y validación | `app/lib/informes.ts`, `app/lib/tipos.ts` |
 | Componentes de gráficas y tabla de valores | `app/app/graficas.tsx` |
 | Pantalla de informes y filtros | `app/app/informes.tsx` |
-| Informes | `app/app/patrimonio.tsx` (modo embebido), `app/app/informePatrimonio.tsx`, `app/app/informeGastos.tsx`, `app/app/informeEvolucion.tsx` |
+| Informes | `app/app/patrimonio.tsx` (modo embebido), `app/app/informePatrimonio.tsx`, `app/app/informeGastos.tsx`, `app/app/informeEvolucion.tsx`, `app/app/AvisoTasasFaltantes.tsx` |
+| Datos de las gráficas en el núcleo | `app/crates/aplicacion/src/datos_graficas.rs`, `docs/datos-graficas.md` |
 | Estilos | `app/app/globals.css` (bloque «Gráficas de informes») |
 | Pruebas | `app/tests/informes.test.mjs` |
