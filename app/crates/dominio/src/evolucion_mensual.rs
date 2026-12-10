@@ -1,8 +1,9 @@
 
 use crate::{
     DatosInformes, ErrorDominio, FiltroInforme, MovimientoInforme, RangoFechasInforme,
-    TipoMovimiento, buscar_moneda_en, convertir_monto_a_base, sumar_exacto,
+    TipoMovimiento, buscar_moneda_en, sumar_exacto,
 };
+use crate::patrimonio::convertir_con_tasa_aplicada;
 use chrono::{Datelike, Duration, NaiveDate};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
@@ -96,14 +97,7 @@ fn valorar_movimiento(
 
     let historial = &datos.datos_gastos.historial_valoraciones;
     let aplicada = historial.buscar_movimiento(&mov.id, moneda, mov.fecha, base)?;
-    let tasas = match &aplicada.tasa {
-        Some(tasa) => std::slice::from_ref(tasa),
-        None => &[],
-    };
-    let (valor, _, _) = convertir_monto_a_base(
-        mov.monto_vigente, moneda, base, mov.fecha, tasas,
-    )?;
-    Ok(valor)
+    convertir_con_tasa_aplicada(mov.monto_vigente, &aplicada)
 }
 
 pub fn calcular_evolucion_mensual(

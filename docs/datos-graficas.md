@@ -53,7 +53,7 @@ node tools/generar_respaldo_informes.mjs "..\respaldo-informes-sin-tasa.ndjson" 
 
 Son datos inventados y los archivos salen sin cifrar, en la carpeta que contiene el repo. No se sobrescribe un archivo que ya exista. Cada vez que armamos uno nuevo se crean ids nuevos, asi que para probar una importacion repetida usamos el mismo archivo, no volvemos a generarlo.
 
-Importamos cada respaldo en un libro de prueba distinto y ponemos el rango del 01/12/2025 al 30/11/2026. En el primero tenemos las tasas de los 12 meses y en el otro falta la de Diciembre de 2025. En este ultimo debemos ver el aviso de EUR a USD, no un monto inventado. Para revisar el presupuesto elegimos un mes completo y todas las cuentas. Si necesitamos un respaldo cifrado usamos la opcion de exportar de la app despues de importar los datos de prueba.
+Importamos cada respaldo en un libro de prueba distinto y ponemos el rango del 01/12/2025 al 30/11/2026. En el primero tenemos las tasas de los 12 meses y en el otro falta la de Diciembre de 2025. En este ultimo debemos ver el aviso de EUR a USD, no un monto inventado. Para revisar el presupuesto elegimos un mes completo o desde el primer dia del mes actual hasta hoy, con todas las cuentas. Si necesitamos un respaldo cifrado usamos la opcion de exportar de la app despues de importar los datos de prueba.
 
 ## Revisar los datos despues de importar
 
@@ -64,3 +64,13 @@ La prueba `importar_respaldo_anual_y_consultar_informes` genera los 2 archivos c
 Al instalar una version nueva usamos el mismo archivo `cuentas_claras.sqlite`. Si venimos de una version con el identificador `com.tauri.dev`, se copia el libro a la carpeta del identificador actual sin borrar el anterior ni pisar una BD que ya exista.
 
 Para probar la actualizacion instalamos una version anterior, guardamos algunos movimientos, tasas y presupuestos y sacamos un respaldo, luego cerramos la app e instalamos la nueva version encima, sin desinstalar ni borrar los datos, despues volvemos a abrir y revisamos las cuentas y las 3 graficas con las mismas fechas. Tambien revisamos que los gastos pendientes sigan ahi y que podamos guardar otro movimiento, pero ojo, esto lo hacemos es en una instalacion de prueba, no en el libro personal.
+
+## Pruebas de los informes
+
+Para correr las pruebas de la bd usamos el crate `pruebas-bd`, que no necesita cargar Tauri. Desde la raiz del repo corremos:
+
+```cmd
+cargo test --release --manifest-path app/crates/pruebas-bd/Cargo.toml --target-dir app/src-tauri/target --offline pruebas_bd10 -- --include-ignored --test-threads=1 --nocapture
+```
+
+Con `--include-ignored` tambien corremos la prueba que genera los respaldos con Node y la de los 50000 movimientos y justamente esta mide cada informe por separado y falla si tarda 1 segundo o mas. No contamos el tiempo de armar el libro de prueba. Los resultados hay que sacarlos al correr las pruebas.

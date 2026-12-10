@@ -2369,3 +2369,55 @@ fn actualizar_bd_no_deja_cambios_a_medias() {
 
     assert_eq!(fecha, "fecha mala");
 }
+
+#[test]
+fn presupuesto_del_mes_hasta_hoy() {
+    use cuentas_claras_aplicacion::datos_graficas::consultar_grafica_gastos;
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco presupuesto actual", "USD");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo, "Compras prueba", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    // Dejamos un gasto antes y despues de la fecha que vamos a revisar
+    movimiento(&mut repo, &banco, "gasto", "85.00", "2026-10-10", &cat, "Compra 1");
+    movimiento(&mut repo, &banco, "gasto", "30.00", "2026-10-20", &cat, "Compra 2");
+
+    let hoy = dia_cierre("2026-10-15");
+    let datos = consultar_grafica_gastos(&repo, None, None, None, hoy).unwrap();
+
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    // A mitad de mes ya podemos ver el limite y el avance
+    assert_eq!(datos["hasta"], "2026-10-15");
+    assert_eq!(datos["presupuestosAplicables"], true);
+    assert_eq!(Decimal::from_str_exact(fila["total"].as_str().unwrap()).unwrap(), Decimal::from(85));
+    assert_eq!(Decimal::from_str_exact(fila["presupuesto"].as_str().unwrap()).unwrap(), Decimal::from(100));
+    assert_eq!(fila["estadoPresupuesto"], "riesgo");
+
+    // El mismo rango con una sola cuenta no usa el presupuesto mensual
+    let datos = consultar_grafica_gastos(&repo, None, None, Some(&banco), hoy).unwrap();
+
+    assert_eq!(datos["presupuestosAplicables"], false);
+
+    // Al revisar un pedazo de un mes anterior tampoco lo comparamos
+    let datos = consultar_grafica_gastos(&repo, Some("2026-10-01"), Some("2026-10-15"), None, dia_cierre("2026-11-01")).unwrap();
+
+    assert_eq!(datos["presupuestosAplicables"], false);
+
+    // Ya al cerrar Octubre se cuentan las 2 compras
+    let datos = consultar_grafica_gastos(&repo, None, None, None, dia_cierre("2026-10-31")).unwrap();
+
+    let fila = datos["categorias"].as_array().unwrap().iter()
+        .find(|c| c["id"].as_str() == Some(cat.as_str())).unwrap();
+
+    assert_eq!(fila["estadoPresupuesto"], "excedido");
+    assert_eq!(Decimal::from_str_exact(fila["total"].as_str().unwrap()).unwrap(), Decimal::from(115));
+}
