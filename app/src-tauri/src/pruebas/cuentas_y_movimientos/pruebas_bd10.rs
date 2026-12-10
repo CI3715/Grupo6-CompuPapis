@@ -1573,3 +1573,219 @@ fn graficas_presupuestos_y_sus_monedas() {
     assert_eq!(fila["estadoPresupuesto"], "riesgo");
     assert_eq!(datos["monedaBase"], "EUR");
 }
+
+
+#[test]
+fn consultas_optimizadas_conservan_los_gastos_y_ajustes() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let banco = cuenta(&mut repo, "Banco prueba consultas", "USD");
+    let euros = cuenta(&mut repo, "Euros prueba consultas", "EUR");
+
+    let gasto = movimiento(&mut repo, &banco, "gasto", "20.00", "2026-10-15", "Alimentación", "Comida");
+    let ingreso = movimiento(&mut repo, &euros, "ingreso", "30.00", "2026-10-16", "Salario", "Pago");
+
+    movimiento(&mut repo, &banco, "gasto", "5.00", "2026-10-20", "Alimentación", "Otra comida");
+
+    // Corregimos el mismo gasto 2 veces y tambien un ingreso
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "15.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &banco, &gasto, "10.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &euros, &ingreso, "40.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let antes = repo.obtener_eventos().unwrap();
+    let normal = reconstruir_datos_gastos(&antes).unwrap();
+    let datos = consultar_datos_informes_locales(&repo).unwrap();
+
+    // Comparamos los datos con la consulta que ya teniamos
+    assert_eq!(
+        serde_json::to_value(&normal).unwrap(),
+        serde_json::to_value(&datos.datos_gastos).unwrap()
+    );
+
+    assert_eq!(datos.datos_gastos.gastos.len(), 2);
+    assert_eq!(datos.datos_gastos.ajustes.len(), 2);
+
+    // Probamos que el orden en que nos llega el libro no cambie el resultado
+    let mut eventos = antes.clone();
+    eventos.reverse();
+
+    let otros = reconstruir_datos_informes(&eventos).unwrap();
+
+    assert_eq!(datos.cuentas, otros.cuentas);
+    assert_eq!(
+        serde_json::to_value(&datos.datos_gastos).unwrap(),
+        serde_json::to_value(&otros.datos_gastos).unwrap()
+    );
+
+    // Consultar los informes no modifica el libro
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+#[ignore]
+fn rendimiento_informes_50000_movimientos() {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+    use rusqlite::{Connection, params};
+    use std::time::{Duration, Instant};
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    let inicio = RelojPrueba("2025-10-01T12:00:00Z");
+    let registro = RelojPrueba("2027-01-02T12:00:00Z");
+
+    let banco = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Banco rendimiento", "banco", "USD", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    let euros = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Euros rendimiento", "banco", "EUR", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    for mes in 1..=12 {
+        let fecha = format!("2026-{mes:02}-01");
+
+        ejecutar_registrar_tasa(
+            &mut repo, "EUR", "USD", "1.20", &fecha, "manual", "prueba", &registro, &GeneradorUuid,
+        ).unwrap();
+    }
+
+    // Llenamos una bd de prueba sin medir el tiempo de armar los datos
+    let mut conn = Connection::open(dir.0.join("libro.sqlite")).unwrap();
+    let tx = conn.transaction().unwrap();
+
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
+             VALUES (?1, ?2, ?3, 'prueba', ?4)",
+        ).unwrap();
+
+        // Repartimos los movimientos entre las 2 cuentas y los 12 meses
+        for i in 0..50_000 {
+            let mes = (i / 4) % 12 + 1;
+
+            let (cta, moneda) = if i % 4 < 2 {
+                (&banco, "USD")
+            } else {
+                (&euros, "EUR")
+            };
+
+            let (tipo, monto, cat) = if i % 2 == 0 {
+                (TipoMovimiento::Ingreso, 10, "Salario")
+            } else {
+                (TipoMovimiento::Gasto, 2, "Alimentación")
+            };
+
+            let d = DatosMovimientoRegistrado {
+                movimiento_id: format!("mov-{i}"),
+                cuenta_id: cta.clone(),
+                categoria_id: Some(id_categoria_historica(cat, &tipo)),
+                tipo,
+                monto: Monto::nuevo(Decimal::from(monto), moneda).unwrap(),
+                fecha: format!("2026-{mes:02}-15"),
+                categoria: cat.into(),
+                nota: None,
+            };
+
+            let momento = registro.ahora() + chrono::Duration::seconds(i as i64 + 1);
+
+            stmt.execute(params![
+                format!("ev-{i}"),
+                "MovimientoRegistrado",
+                momento.to_rfc3339(),
+                serde_json::to_string(&d).unwrap()
+            ]).unwrap();
+        }
+
+        // Corregimos 500 gastos de 2 dolares a 1 dolar
+        for i in 0..500 {
+            let d = DatosMovimientoCorregido {
+                ajuste_id: format!("ajuste-{i}"),
+                movimiento_original_id: format!("mov-{}", i * 4 + 1),
+                cuenta_id: banco.clone(),
+                monto_correcto: Monto::nuevo(Decimal::ONE, "USD").unwrap(),
+                diferencia: Decimal::ONE,
+                fecha: "2026-12-31".into(),
+                nota: "Correccion de prueba".into(),
+            };
+
+            let momento = registro.ahora() + chrono::Duration::seconds(50_001 + i as i64);
+
+            stmt.execute(params![
+                format!("ev-ajuste-{i}"),
+                "MovimientoCorregido",
+                momento.to_rfc3339(),
+                serde_json::to_string(&d).unwrap()
+            ]).unwrap();
+        }
+    }
+
+    tx.commit().unwrap();
+    drop(conn);
+    drop(repo);
+
+    let repo = dir.abrir();
+
+    let desde = Some("2026-01-01");
+    let hasta = Some("2026-12-31");
+    let hoy = dia_cierre("2026-12-31");
+
+    // Medimos desde que se lee SQLite hasta que salen los datos de la grafica
+    let inicio = Instant::now();
+    let patrimonio = consultar_grafica_patrimonio(&repo, desde, hasta, None, hoy).unwrap();
+    let tiempo_p = inicio.elapsed();
+
+    let inicio = Instant::now();
+    let gastos = consultar_grafica_gastos(&repo, desde, hasta, None, hoy).unwrap();
+    let tiempo_g = inicio.elapsed();
+
+    let inicio = Instant::now();
+    let evolucion = consultar_grafica_evolucion(&repo, desde, hasta, None, hoy).unwrap();
+    let tiempo_e = inicio.elapsed();
+
+    // Chequeamos los montos para no ganar tiempo a costa de sacar mal los datos
+    assert_eq!(patrimonio["evolucion"].as_array().unwrap().len(), 12);
+    assert_eq!(evolucion["meses"].as_array().unwrap().len(), 12);
+
+    assert_eq!(
+        Decimal::from_str_exact(patrimonio["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(),
+        Decimal::from(220720)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(gastos["total"].as_str().unwrap()).unwrap(),
+        Decimal::from(54500)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(evolucion["totalIngresos"].as_str().unwrap()).unwrap(),
+        Decimal::from(275000)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(evolucion["totalGastos"].as_str().unwrap()).unwrap(),
+        Decimal::from(54500)
+    );
+
+    assert_eq!(
+        Decimal::from_str_exact(evolucion["totalNeto"].as_str().unwrap()).unwrap(),
+        Decimal::from(220500)
+    );
+
+    for (nombre, tiempo) in [("Patrimonio", tiempo_p), ("Gastos", tiempo_g), ("Evolucion", tiempo_e)] {
+        println!("{nombre}: {tiempo:?}");
+
+        assert!(tiempo < Duration::from_secs(1), "{nombre} tardo {tiempo:?}");
+    }
+}

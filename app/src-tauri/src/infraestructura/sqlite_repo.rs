@@ -1710,34 +1710,24 @@ fn leer_eventos_sql(
 ) -> Result<Vec<EventoLibro>, String> {
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
 
-    let filas = stmt
-        .query_map(valores, |row| {
-            let id: String = row.get(0)?;
-            let tipo: String = row.get(1)?;
-            let momento_str: String = row.get(2)?;
-            let dispositivo_origen: String = row.get(3)?;
-            let datos_json: String = row.get(4)?;
-
-            Ok((id, tipo, momento_str, dispositivo_origen, datos_json))
-        })
-        .map_err(|e| e.to_string())?;
-
+    let mut filas = stmt.query(valores).map_err(|e| e.to_string())?;
     let mut eventos = Vec::new();
 
-    for fila in filas {
-        let (id, tipo, momento_str, dispositivo_origen, datos_json) =
-            fila.map_err(|e| e.to_string())?;
+    // Leemos cada fila y armamos el evento sin guardar una tupla aparte
+    while let Some(fila) = filas.next().map_err(|e| e.to_string())? {
+        let momento = fila.get_ref(2).map_err(|e| e.to_string())?;
+        let momento_str = momento.as_str().map_err(|e| e.to_string())?;
 
-        let momento_registro = DateTime::parse_from_rfc3339(&momento_str)
+        let momento_registro = DateTime::parse_from_rfc3339(momento_str)
             .map(|dt| dt.with_timezone(&Utc))
             .map_err(|_| "El libro contiene una fecha de registro inválida.".to_string())?;
 
         eventos.push(EventoLibro {
-            id,
-            tipo,
+            id: fila.get(0).map_err(|e| e.to_string())?,
+            tipo: fila.get(1).map_err(|e| e.to_string())?,
             momento_registro,
-            dispositivo_origen,
-            datos_json,
+            dispositivo_origen: fila.get(3).map_err(|e| e.to_string())?,
+            datos_json: fila.get(4).map_err(|e| e.to_string())?,
         });
     }
 

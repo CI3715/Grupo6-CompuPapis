@@ -1,7 +1,7 @@
 use crate::eventos_e9::{CambioE9, leer_cambio, mes_valido};
 use crate::{
     CategoriaJerarquica, ErrorDominio, EventoLibro, Monto, TipoMovimiento, error_libro,
-    normalizar_nombre_categoria, ordenar_eventos_determinista, proyectar_categorias,
+    normalizar_nombre_categoria, proyectar_categorias,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -69,10 +69,18 @@ pub(crate) fn leer_historial_con_categorias(
     let mut cambios = Vec::new();
     let mut vistos = HashSet::new();
 
-    for ev in ordenar_eventos_determinista(eventos) {
-        if !TIPOS_EVENTOS_PRESUPUESTOS.contains(&ev.tipo.as_str()) {
-            continue;
+    let mut ordenados = Vec::new();
+
+    // Para el historial nada mas ordenamos los cambios de presupuesto
+    for ev in eventos {
+        if TIPOS_EVENTOS_PRESUPUESTOS.contains(&ev.tipo.as_str()) {
+            ordenados.push(ev);
         }
+    }
+
+    crate::eventos::ordenar_referencias_eventos(&mut ordenados);
+
+    for ev in ordenados {
 
         // La proyeccion de categorias ya revisa los ids repetidos
         if !vistos.insert(ev.id.as_str()) {

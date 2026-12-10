@@ -288,7 +288,9 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
 }
 
 pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDominio> {
-    let arbol_categorias = proyectar_categorias(eventos)?;
+    // Ordenamos el libro una vez para las cuentas y categorias
+    let ordenados = ordenar_eventos_determinista(eventos);
+    let arbol_categorias = crate::categorias::proyectar_categorias_ordenadas(&ordenados)?;
     let mut catalogo = HashMap::new();
 
     for cat in &arbol_categorias {
@@ -310,10 +312,12 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
     let mut resoluciones: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
 
-    let ordenados = ordenar_eventos_determinista(eventos);
+    // Solo hay que buscar por posicion si hay correcciones
+    let hay_ajustes = eventos.iter().any(|ev| ev.tipo == "MovimientoCorregido");
+    let mut posiciones = HashMap::new();
 
     for (orden, ev) in ordenados.into_iter().enumerate() {
-        if let Some(anterior) = eventos_aplicados.insert(ev.id.clone(), ev) {
+        if let Some(anterior) = eventos_aplicados.insert(ev.id.as_str(), ev) {
             if !eventos_equivalentes(anterior, ev) {
                 return Err(error_libro());
             }
@@ -522,6 +526,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     (d.tipo, cant, d.categoria.clone(), d.fecha.clone()),
                 );
                 let dec = moneda.decimales as usize;
+                if hay_ajustes {
+                    posiciones.insert(d.movimiento_id.clone(), cta.movimientos.len());
+                }
                 cta.movimientos.push(MovimientoVista {
                     id: d.movimiento_id,
                     fecha: d.fecha,
@@ -613,11 +620,13 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 *vigente = nuevo;
                 cta.ajustes = sumar_exacto(cta.ajustes, d.diferencia)?;
 
-                let mov = cta
-                    .movimientos
-                    .iter_mut()
-                    .find(|m| m.id == d.movimiento_original_id)
-                    .ok_or_else(error_libro)?;
+                // Buscamos el original sin recorrer todos los movimientos
+                let pos = posiciones.get(&d.movimiento_original_id).ok_or_else(error_libro)?;
+                let mov = cta.movimientos.get_mut(*pos).ok_or_else(error_libro)?;
+
+                if mov.id != d.movimiento_original_id {
+                    return Err(error_libro());
+                }
 
                 mov.corregido = true;
                 mov.monto_vigente = format!("{:.*}", dec, nuevo);
@@ -702,6 +711,10 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 } else {
                     d.concepto.clone()
                 };
+                // Las partes de grupo tambien pueden estar entre los originales
+                if hay_ajustes {
+                    posiciones.insert(d.movimiento_id.clone(), cta.movimientos.len());
+                }
                 cta.movimientos.push(MovimientoVista {
                     id: d.movimiento_id,
                     fecha: d.fecha,

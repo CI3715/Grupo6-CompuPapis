@@ -31,6 +31,7 @@ struct RegistroTasa {
 pub(crate) struct HistorialValoraciones {
     tasas: Vec<RegistroTasa>,
     indices: HashMap<String, usize>,
+    por_par: HashMap<String, HashMap<String, Vec<usize>>>,
     movimientos: HashMap<String, usize>,
     fijas: HashMap<String, HashMap<String, String>>,
 }
@@ -45,6 +46,13 @@ impl HistorialValoraciones {
             NaiveDate::parse_from_str(&tasa.fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
 
         self.indices.insert(tasa.id.clone(), self.tasas.len());
+        // Guardamos donde queda cada tasa segun sus monedas
+        self.por_par
+            .entry(tasa.origen.clone())
+            .or_default()
+            .entry(tasa.destino.clone())
+            .or_default()
+            .push(self.tasas.len());
 
         self.tasas.push(RegistroTasa {
             tasa: tasa.clone(),
@@ -107,51 +115,69 @@ impl HistorialValoraciones {
                 std::slice::from_ref(tasa),
             );
         }
-        let mut disponibles = Vec::new();
-        let mut primera = None;
 
-        for r in &self.tasas {
-            let t = &r.tasa;
+        let mut primera: Option<&RegistroTasa> = None;
 
-            let directa = t.origen == moneda && t.destino == base;
+        // Buscamos la tasa directa y si no la tenemos buscamos la inversa
+        for (origen, destino) in [(moneda, base), (base, moneda)] {
+            let pares = match self.por_par.get(origen) {
+                Some(p) => p,
+                None => continue,
+            };
 
-            let inversa = t.destino == moneda && t.origen == base;
+            let indices = match pares.get(destino) {
+                Some(i) => i,
+                None => continue,
+            };
 
-            if !directa && !inversa {
-                continue;
-            }
+            let mut mejor: Option<&RegistroTasa> = None;
 
-            if r.fecha > fecha {
-                continue;
-            }
+            for &i in indices {
+                let r = &self.tasas[i];
 
-            // Revisamos las tasas que habia en ese momento
-            if r.alta <= pos {
-                let activa = match r.baja {
-                    Some(b) => b > pos,
-                    None => true,
-                };
-
-                if activa {
-                    disponibles.push(t.clone());
+                // No nos sirven las tasas con fecha posterior al movimiento
+                if r.fecha > fecha {
+                    continue;
                 }
-            } else if primera.is_none() {
-                primera = Some(t);
+
+                if r.alta <= pos {
+                    // Vemos si la tasa ya se habia quitado
+                    if let Some(baja) = r.baja {
+                        if baja <= pos {
+                            continue;
+                        }
+                    }
+
+                    // Nos quedamos con la tasa mas reciente
+                    match mejor {
+                        None => mejor = Some(r),
+                        Some(t) => {
+                            if r.fecha >= t.fecha {
+                                mejor = Some(r);
+                            }
+                        }
+                    }
+                } else {
+                    // Guardamos la primera tasa que se registro despues
+                    match primera {
+                        None => primera = Some(r),
+                        Some(t) => {
+                            if r.alta < t.alta {
+                                primera = Some(r);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(t) = mejor {
+                return buscar_tasa_aplicable(moneda, base, fecha, std::slice::from_ref(&t.tasa));
             }
         }
 
-        if !disponibles.is_empty() {
-            return buscar_tasa_aplicable(moneda, base, fecha, &disponibles);
-        }
-
-        // Si no habia tasa, tomamos la primera que sirva
+        // Si antes no habia ninguna tasa usamos la primera que conseguimos despues
         if let Some(t) = primera {
-            return buscar_tasa_aplicable(
-                moneda,
-                base,
-                fecha,
-                std::slice::from_ref(t),
-            );
+            return buscar_tasa_aplicable(moneda, base, fecha, std::slice::from_ref(&t.tasa));
         }
 
         buscar_tasa_aplicable(moneda, base, fecha, &[])
@@ -384,4 +410,56 @@ pub fn fijaciones_faltantes(eventos: &[EventoLibro]) -> Result<Vec<EventoLibro>,
     resp.sort_by(|a, b| a.id.cmp(&b.id));
 
     Ok(resp)
+}
+
+#[cfg(test)]
+mod pruebas_busqueda_tasas {
+    use super::*;
+
+    fn tasa(id: &str, origen: &str, destino: &str, fecha: &str) -> TasaCambio {
+        TasaCambio {
+            id: id.into(),
+            origen: origen.into(),
+            destino: destino.into(),
+            fecha: fecha.into(),
+            valor: Decimal::ONE,
+            fuente: "prueba".into(),
+        }
+    }
+
+    #[test]
+    fn conserva_el_orden_de_las_tasas() {
+        let mut h = HistorialValoraciones::default();
+        let fecha = NaiveDate::from_ymd_opt(2026, 10, 20).unwrap();
+
+        h.registrar_movimiento("antes", 1);
+        h.registrar_tasa(&tasa("inversa", "USD", "EUR", "2026-10-18"), 2).unwrap();
+        h.registrar_tasa(&tasa("directa", "EUR", "USD", "2026-10-15"), 3).unwrap();
+        h.registrar_tasa(&tasa("otra", "EUR", "VES", "2026-10-20"), 4).unwrap();
+        h.registrar_tasa(&tasa("directa2", "EUR", "USD", "2026-10-15"), 5).unwrap();
+        h.registrar_tasa(&tasa("posterior", "EUR", "USD", "2026-10-21"), 6).unwrap();
+        h.registrar_movimiento("durante", 7);
+        h.retirar_tasa("directa2", 8).unwrap();
+        h.retirar_tasa("directa", 9).unwrap();
+        h.registrar_movimiento("despues", 10);
+
+        // Si no habia tasa tomamos la primera que se registro despues
+        let t = h.buscar_movimiento("antes", "EUR", fecha, "USD").unwrap();
+        assert_eq!(t.tasa.unwrap().id, "inversa");
+        assert!(t.inversa);
+
+        // La directa tiene mas prioridad y si llegan a empatar usamos la ultima
+        let t = h.buscar_movimiento("durante", "EUR", fecha, "USD").unwrap();
+        assert_eq!(t.tasa.unwrap().id, "directa2");
+        assert!(!t.inversa);
+
+        // Cuando se quitan las directas podemos usar la inversa
+        let t = h.buscar_movimiento("despues", "EUR", fecha, "USD").unwrap();
+        assert_eq!(t.tasa.unwrap().id, "inversa");
+        assert!(t.inversa);
+
+        // Si no hay tasa para el par entonces seguimos avisando que falta
+        let e = h.buscar_movimiento("despues", "EUR", fecha, "GBP").unwrap_err();
+        assert_eq!(e.campo, "tasa");
+    }
 }
