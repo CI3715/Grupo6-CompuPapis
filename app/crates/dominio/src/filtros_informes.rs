@@ -61,6 +61,50 @@ impl FiltroInforme {
         return Self::nuevo(rango, cuenta_id, hoy);
     }
 
+    pub fn desde_opciones_mensuales(
+        desde: Option<&str>,
+        hasta: Option<&str>,
+        cuenta_id: Option<&str>,
+        hoy: NaiveDate,
+    ) -> Result<Self, ErrorDominio> {
+
+        // Si nos pasan las fechas usamos esas
+        if desde.is_some() || hasta.is_some() {
+            return Self::desde_opciones(desde, hasta, cuenta_id, hoy);
+        }
+
+        let mut anio = hoy.year();
+        let mut mes = hoy.month();
+
+        // Nos devolvemos 11 meses porque tambien contamos el actual
+        for _ in 0..11 {
+            if mes == 1 {
+                if anio == 1 {
+                    break;
+                }
+
+                mes = 12;
+                anio -= 1;
+            } else {
+                mes -= 1;
+            }
+        }
+
+        // Tomamos el primer dia de ese mes
+        let inicio = match NaiveDate::from_ymd_opt(anio, mes, 1) {
+            Some(f) => f,
+            None => return Err(ErrorDominio::nuevo("desde", "Rango de fechas no válido.")),
+        };
+
+        // Armamos el rango hasta el dia de hoy
+        let rango = RangoFechasInforme {
+            desde: inicio,
+            hasta: hoy,
+        };
+
+        Self::nuevo(rango, cuenta_id, hoy)
+    }
+
     pub fn rango(&self) -> RangoFechasInforme {
         return self.rango;
     }

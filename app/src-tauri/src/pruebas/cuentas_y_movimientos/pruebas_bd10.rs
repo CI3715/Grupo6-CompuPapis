@@ -804,17 +804,18 @@ fn filtros_informes_datos_invalidos_y_rango_vacio() {
 
     assert_eq!(repo.lecturas.get(), 3);
 
-    // Sin datos usamos el rango del mes hasta hoy
+    // Aunque no haya movimientos tenemos los 12 meses
     let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, None, hoy).unwrap();
 
-    assert_eq!(datos.meses.len(), 1);
-    assert_eq!(datos.meses[0].desde, dia_cierre("2026-11-01"));
-    assert_eq!(datos.meses[0].hasta, hoy);
-    assert_eq!(datos.meses[0].cantidad_movimientos, 0);
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[0].desde, dia_cierre("2025-12-01"));
+    assert_eq!(datos.meses[11].hasta, hoy);
+    assert!(datos.meses.iter().all(|m| m.cantidad_movimientos == 0));
 
     let datos = consultar_saldos_mensuales_filtrados(&repo, None, None, None, hoy).unwrap();
 
-    assert!(datos.cierres.is_empty());
+    assert_eq!(datos.cierres.len(), 11);
+    assert!(datos.cierres.iter().all(|m| m.cuentas.is_empty()));
     assert!(datos.saldo_al_final.cuentas.is_empty());
 
     let datos = consultar_gastos_por_categoria_filtrados(&repo, None, None, None, hoy).unwrap();
@@ -1280,4 +1281,139 @@ fn transferencia_monedas_distintas_y_eventos_invalidos() {
     };
 
     assert_eq!(consultar_saldos_mensuales(&memoria, desde, hasta, hasta).unwrap(), saldos);
+}
+
+#[test]
+fn informes_con_doce_meses_de_movimientos() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let inicio = RelojPrueba("2025-09-01T12:00:00Z");
+
+    let banco = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Banco anual", "banco", "USD", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    let otra = ejecutar_crear_cuenta_con_puertos(
+        &mut repo, "Otra cuenta", "banco", "USD", "100.00", "prueba", &inicio, &GeneradorUuid,
+    ).unwrap().id().to_string();
+
+    // Este ingreso solo afecta el saldo al iniciar el rango
+    movimiento(&mut repo, &banco, "ingreso", "10.00", "2025-10-31", "Salario", "Antes");
+
+    let mut anio = 2025;
+    let mut mes = 11;
+
+    // Metemos un ingreso y un gasto en c/u de los 12 meses
+    for _ in 0..12 {
+        let fecha = format!("{anio:04}-{mes:02}-15");
+        let nota = format!("Pago {fecha}");
+        movimiento(&mut repo, &banco, "ingreso", "20.00", &fecha, "Salario", &nota);
+        let nota = format!("Comida {fecha}");
+        movimiento(&mut repo, &banco, "gasto", "5.00", &fecha, "Alimentación", &nota);
+
+        mes += 1;
+        if mes == 13 {
+            mes = 1;
+            anio += 1;
+        }
+    }
+
+    movimiento(&mut repo, &banco, "ingreso", "100.00", "2026-11-01", "Salario", "Despues");
+    movimiento(&mut repo, &otra, "gasto", "7.00", "2026-03-15", "Alimentación", "Otra comida");
+
+    let antes = repo.obtener_eventos().unwrap();
+    drop(repo);
+    let repo = dir.abrir();
+    let hoy = dia_cierre("2026-10-31");
+
+    // Sin pasar fechas nos deben salir los 12 meses
+    let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, Some(&banco), hoy).unwrap();
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[0].mes, "2025-11");
+    assert_eq!(datos.meses[11].mes, "2026-10");
+
+    for mes in &datos.meses {
+        assert_eq!(mes.cantidad_movimientos, 2);
+        let total = mes.totales_en_base.as_ref().unwrap();
+        assert_eq!(total.ingresos, Decimal::from(20));
+        assert_eq!(total.gastos, Decimal::from(5));
+        assert_eq!(total.neto, Decimal::from(15));
+    }
+
+    let total = datos.totales_en_base.unwrap();
+    assert_eq!(total.ingresos, Decimal::from(240));
+    assert_eq!(total.gastos, Decimal::from(60));
+    assert_eq!(total.neto, Decimal::from(180));
+
+    // Para el patrimonio si contamos el ingreso anterior al rango
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, None, None, Some(&banco), hoy).unwrap();
+    assert_eq!(saldos.cierres.len(), 12);
+
+    for (i, cierre) in saldos.cierres.iter().enumerate() {
+        let esperado = Decimal::from(125 + 15 * i as i32);
+        assert_eq!(saldo_cierre(cierre, &banco), Some(esperado));
+        assert_eq!(cierre.valoracion.total_en_base, Some(esperado));
+    }
+
+    assert_eq!(saldos.saldo_al_final.fecha, hoy);
+    assert_eq!(saldos.saldo_al_final.valoracion.total_en_base, Some(Decimal::from(290)));
+
+    // En gastos podemos elegir ese mismo rango aunque no sea el que sale por defecto
+    let gastos = consultar_gastos_por_categoria_filtrados(
+        &repo, Some("2025-11-01"), Some("2026-10-31"), Some(&banco), hoy,
+    ).unwrap();
+
+    assert_eq!(gastos.informe.cantidad_gastos, 12);
+    assert_eq!(gastos.informe.total_general_en_base.unwrap().cantidad(), Decimal::from(60));
+    assert_eq!(gastos.limites_por_mes.len(), 12);
+
+    // Los meses sin movimientos no se saltan al filtrar por otra cuenta
+    let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, Some(&otra), hoy).unwrap();
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[4].mes, "2026-03");
+    assert_eq!(datos.meses[4].cantidad_movimientos, 1);
+    assert_eq!(datos.meses[0].cantidad_movimientos, 0);
+    assert_eq!(datos.totales_en_base.unwrap().gastos, Decimal::from(7));
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn informes_rangos_de_mas_de_un_anio_y_febrero() {
+    let repo = RepoMemoria { eventos: Ok(Vec::new()), lecturas: Cell::new(0) };
+    let hoy = dia_cierre("2024-02-29");
+
+    // Febrero puede terminar el dia 29
+    let datos = consultar_evolucion_mensual_filtrada(&repo, None, None, None, hoy).unwrap();
+    assert_eq!(datos.meses.len(), 12);
+    assert_eq!(datos.meses[0].desde, dia_cierre("2023-03-01"));
+    assert_eq!(datos.meses[11].hasta, hoy);
+
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, None, None, None, hoy).unwrap();
+    assert_eq!(saldos.cierres.len(), 12);
+    assert_eq!(saldos.cierres[11].fecha, hoy);
+
+    // Si el mes no ha terminado dejamos su saldo aparte
+    let dia = dia_cierre("2024-02-15");
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, None, None, None, dia).unwrap();
+    assert_eq!(saldos.cierres.len(), 11);
+    assert_eq!(saldos.cierres[10].fecha, dia_cierre("2024-01-31"));
+    assert_eq!(saldos.saldo_al_final.fecha, dia);
+
+    // Si elegimos mas de 12 meses no recortamos el rango
+    let desde = Some("2023-01-01");
+    let hasta = Some("2024-02-29");
+    let datos = consultar_evolucion_mensual_filtrada(&repo, desde, hasta, None, hoy).unwrap();
+    assert_eq!(datos.meses.len(), 14);
+    assert_eq!(datos.meses[0].mes, "2023-01");
+    assert_eq!(datos.meses[13].mes, "2024-02");
+
+    let saldos = consultar_saldos_mensuales_filtrados(&repo, desde, hasta, None, hoy).unwrap();
+    assert_eq!(saldos.cierres.len(), 14);
+
+    // El informe de gastos sigue saliendo por defecto para el mes actual
+    let gastos = consultar_gastos_por_categoria_filtrados(&repo, None, None, None, hoy).unwrap();
+    assert_eq!(gastos.informe.desde, "2024-02-01");
+    assert_eq!(gastos.informe.hasta, "2024-02-29");
+    assert_eq!(gastos.limites_por_mes.len(), 1);
 }

@@ -82,7 +82,7 @@ pub fn consultar_evolucion_mensual_filtrada<R: RepositorioEventos>(
     hoy: NaiveDate,
 ) -> Result<DatosEvolucionMensual, ErrorDominio> {
 
-    let filtro = FiltroInforme::desde_opciones(desde, hasta, cuenta_id, hoy)?;
+    let filtro = FiltroInforme::desde_opciones_mensuales(desde, hasta, cuenta_id, hoy)?;
     let datos = consultar_datos_informes_locales(repo)?;
 
     // Sacamos los ingresos y gastos de cada mes
@@ -99,7 +99,7 @@ pub fn consultar_gastos_por_categoria_filtrados<R: RepositorioEventos>(
     hoy: NaiveDate,
 ) -> Result<DatosGastosPorCategoria, ErrorDominio> {
 
-    let filtro = FiltroInforme::desde_opciones(desde, hasta, cuenta_id, hoy)?;
+    let filtro = FiltroInforme::desde_opciones_mensuales(desde, hasta, cuenta_id, hoy)?;
     let datos = consultar_datos_informes_locales(repo)?;
 
     let rango = filtro.rango();
