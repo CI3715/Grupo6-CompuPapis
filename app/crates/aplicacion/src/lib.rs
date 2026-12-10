@@ -10,7 +10,6 @@ pub mod datos_graficas;
 pub mod fusion_eventos;
 pub mod gasto_mensual;
 pub mod informe_gastos;
-pub mod informes_graficas;
 pub mod presupuestos;
 pub mod respaldo;
 pub mod sincronizacion_personal;

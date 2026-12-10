@@ -186,7 +186,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "cuentas-claras-dominio",
- "rust_decimal",
  "serde",
  "serde_json",
  "sha2",
