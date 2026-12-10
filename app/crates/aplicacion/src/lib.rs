@@ -14,5 +14,6 @@ pub mod respaldo;
 pub mod sincronizacion_personal;
 pub mod sugerencias;
 pub mod tasas_monedas;
+pub mod transferencias;
 pub mod transporte_sincronizacion;
 pub mod valoraciones_gastos;

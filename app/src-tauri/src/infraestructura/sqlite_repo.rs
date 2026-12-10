@@ -1618,6 +1618,7 @@ impl RepositorioEventos for RepositorioSqlite {
         }
         if crate::domain::TIPOS_EVENTOS_E9.contains(&evento.tipo.as_str())
             || evento.tipo == "ValoracionIngresoFijada"
+            || evento.tipo == "TransferenciaRegistrada"
         {
             let mut eventos = leer_eventos(&tx)?;
             eventos.push(evento.clone());

@@ -89,7 +89,7 @@ pub fn estado_resoluciones_gastos(
 pub struct MovimientoVista {
     pub id: String,
     pub fecha: String,
-    pub tipo: String, // "ingreso" | "gasto" | "ajuste"
+    pub tipo: String, // "ingreso" | "gasto" | "ajuste" | "transferencia"
     pub categoria: String,
     pub categoria_id: Option<String>,
     pub nota: Option<String>,
@@ -108,6 +108,7 @@ pub struct ComposicionSaldo {
     pub ingresos: String,
     pub gastos: String,
     pub ajustes: String,
+    pub transferencias: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,6 +129,7 @@ pub(crate) struct EstadoCuentaInterno {
     pub(crate) ingresos: Decimal,
     pub(crate) gastos: Decimal,
     pub(crate) ajustes: Decimal,
+    pub(crate) transferencias: Decimal,
     pub(crate) movimientos: Vec<MovimientoVista>,
     // Mapa movimiento_original_id -> (TipoMovimiento, monto_vigente_positivo, categoria, fecha)
     pub(crate) originales: HashMap<String, (TipoMovimiento, Decimal, String, String)>,
@@ -135,12 +137,14 @@ pub(crate) struct EstadoCuentaInterno {
 }
 
 impl EstadoCuentaInterno {
-    // INV-05: Saldo actual = saldo inicial + ingresos - gastos ± ajustes
+    // Al saldo tambien se le suma lo que entra o sale por transferencias
     pub(crate) fn saldo_actual(&self) -> Result<Decimal, ErrorDominio> {
-        sumar_exacto(
+        let saldo = sumar_exacto(
             sumar_exacto(sumar_exacto(self.inicial, self.ingresos)?, -self.gastos)?,
             self.ajustes,
-        )
+        )?;
+
+        sumar_exacto(saldo, self.transferencias)
     }
 
     // Calcula el saldo sumando movimientos y ajustes hasta la fecha indicada
@@ -268,6 +272,7 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "CategoriaCreada" => serde_json::from_str::<DatosCategoriaCreada>(datos).is_ok(),
         "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
         "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
+        "TransferenciaRegistrada" => serde_json::from_str::<DatosTransferenciaRegistrada>(datos).is_ok(),
         "GastoDeGrupoAplicado" => serde_json::from_str::<DatosGastoDeGrupoAplicado>(datos).is_ok(),
         "GastoDeGrupoCuentaResuelta" => {
             serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(datos)
@@ -441,6 +446,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                         ingresos: Decimal::ZERO,
                         gastos: Decimal::ZERO,
                         ajustes: Decimal::ZERO,
+                        transferencias: Decimal::ZERO,
                         movimientos: Vec::new(),
                         originales: HashMap::new(),
                         gastos_de_grupo: HashSet::new(),
@@ -531,6 +537,11 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     es_gasto_de_grupo: false,
                 });
                 cta.saldo_actual()?;
+            }
+            "TransferenciaRegistrada" => {
+                crate::transferencias::aplicar_transferencia(
+                    ev, &mut cuentas, &monedas, &mut ids_movimientos,
+                )?;
             }
             "MovimientoCorregido" => {
                 let almacenada: CorreccionAlmacenada =

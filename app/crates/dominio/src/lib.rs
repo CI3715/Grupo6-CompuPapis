@@ -16,6 +16,8 @@ pub use presupuestos::*;
 
 mod eventos;
 pub use eventos::*;
+mod transferencias;
+pub use transferencias::{DatosTransferenciaRegistrada, TasaTransferencia};
 mod eventos_e9;
 pub use eventos_e9::{TIPOS_EVENTOS_E9, validar_datos_evento_e9};
 
@@ -682,6 +684,7 @@ pub fn ejecutar_obtener_detalle_cuenta<R: RepositorioEventos>(
             ingresos: format!("{:.*}", dec, cta.ingresos),
             gastos: format!("{:.*}", dec, cta.gastos),
             ajustes: format!("{:.*}", dec, cta.ajustes),
+            transferencias: format!("{:.*}", dec, cta.transferencias),
         },
         movimientos,
     })

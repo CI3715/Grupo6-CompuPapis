@@ -12,7 +12,7 @@ pub struct MovimientoInforme {
     pub id: String,
     pub fecha: NaiveDate,
     pub fecha_original: NaiveDate,
-    pub tipo_original: TipoMovimiento,
+    pub tipo_original: Option<TipoMovimiento>,
     pub categoria_id: Option<String>,
     pub monto: Decimal,
     pub monto_vigente: Decimal,
@@ -60,16 +60,18 @@ pub fn reconstruir_datos_informes(
         for mov in &cta.movimientos {
             let fecha = leer_fecha(&mov.fecha)?;
 
-            // El ajuste conserva la referencia al tipo y fecha del original
-            let (tipo_original, fecha_original) = if mov.es_ajuste {
+            // Las transferencias no tienen tipo de ingreso ni de gasto
+            let (tipo_original, fecha_original) = if mov.tipo == "transferencia" {
+                (None, fecha)
+            } else if mov.es_ajuste {
                 let id = mov.referencia_id.as_deref().ok_or_else(error_libro)?;
                 let original = cta.originales.get(id).ok_or_else(error_libro)?;
 
-                (original.0.clone(), leer_fecha(&original.3)?)
+                (Some(original.0.clone()), leer_fecha(&original.3)?)
             } else {
                 let tipo = TipoMovimiento::desde_str(&mov.tipo).map_err(|_| error_libro())?;
 
-                (tipo, fecha)
+                (Some(tipo), fecha)
             };
 
             movimientos.push(MovimientoInforme {

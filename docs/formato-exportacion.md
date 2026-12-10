@@ -416,6 +416,12 @@ Usamos los mismos campos de `ValoracionGastoFijada`, pero `movimiento_id` debe s
 
 Al abrir un libro anterior o registrar una tasa, completamos las valoraciones de ingresos que faltan, pero si no hay una tasa valida para la fecha del ingreso, no se crea el evento hasta tener una que sirva, aparte de eso, los eventos de gastos existentes conservan su id y contenido y las valoraciones no cambian los saldos de las cuentas.
 
+#### TransferenciaRegistrada (Entrega 10)
+
+Guardamos `cuenta_origen`, `cuenta_destino`, `monto_origen`, `monto_destino`, `fecha`, `nota` y `tasa`. Los montos tienen los mismos campos que el resto del libro. La tasa tiene `numerador` y `denominador` como decimales en texto, para asi guardar tambien las tasas que vienen de dividir los 2 montos sin redondearlas. Si hay una tasa directa la ponemos en el numerador y 1 en el denominador.
+
+La idea es que el monto que sale multiplicado por el numerador sea igual al monto que entra multiplicado por el denominador. Si es la misma moneda los montos tienen que ser iguales y la tasa tiene que ser 1, ya al leer el evento restamos de una cuenta y sumamos en la otra, pero no contamos esto como ingreso ni gasto.
+
 ### 3.19. Compatibilidad con los libros anteriores
 
 Seguimos usando la versión 1 del formato de exportación. Lo que cambia son los tipos de eventos que podemos guardar y leer.
@@ -584,6 +590,7 @@ Los archivos creados antes del formato binario son un documento JSON. La aplicac
    - `CuentaCreada` → `saldo = saldo_inicial`
    - `MovimientoRegistrado` → `+monto` si ingreso, `-monto` si gasto
    - `MovimientoCorregido` → `+diferencia`
+   - `TransferenciaRegistrada` → resta `monto_origen` de la cuenta origen y suma `monto_destino` a la cuenta destino.
    - `GastoDeGrupoAplicado` → `-monto`, pero **solo el primero** de cada `evento_servidor_id` en el orden anterior; los siguientes con el mismo `evento_servidor_id` y otra `cuenta_id` no restan
    - `GastoDeGrupoCuentaResuelta` → al acabar de recorrer todos los eventos, para cada `evento_servidor_id` toma la última resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
    - `CategoriaJerarquicaCreada`, `CategoriaRenombrada`, `CategoriaArchivada` y `CategoriaEliminada` → cambian las categorías del libro, pero no los saldos de las cuentas.
