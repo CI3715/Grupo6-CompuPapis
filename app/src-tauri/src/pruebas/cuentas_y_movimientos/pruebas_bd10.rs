@@ -1908,3 +1908,239 @@ fn informes_sin_servidor_error_de_lectura_local() {
         assert_eq!(resp.unwrap_err().campo, "almacenamiento");
     }
 }
+
+fn graficas_respaldo(
+    repo: &impl RepositorioEventos,
+    desde: &str,
+    hasta: &str,
+    cuenta_id: Option<&str>,
+) -> [Value; 3] {
+    use cuentas_claras_aplicacion::datos_graficas::{
+        consultar_grafica_evolucion, consultar_grafica_gastos, consultar_grafica_patrimonio,
+    };
+
+    let hoy = dia_cierre(hasta);
+    let patrimonio = consultar_grafica_patrimonio(repo, Some(desde), Some(hasta), cuenta_id, hoy).unwrap();
+    let gastos = consultar_grafica_gastos(repo, Some(desde), Some(hasta), cuenta_id, hoy).unwrap();
+    let evolucion = consultar_grafica_evolucion(repo, Some(desde), Some(hasta), cuenta_id, hoy).unwrap();
+
+    [patrimonio, gastos, evolucion]
+}
+
+#[test]
+#[ignore = "Necesita Node para generar los respaldos"]
+fn importar_respaldo_anual_y_consultar_informes() {
+    use crate::respaldo::{importar_desde_archivo, parsear_eventos_ndjson};
+    use std::process::Command;
+
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let script = base.ancestors()
+        .map(|p| p.join("tools/generar_respaldo_informes.mjs"))
+        .find(|p| p.is_file()).unwrap();
+
+    let desde = "2025-12-01";
+    let hasta = "2026-11-30";
+
+    for sin_tasa in [false, true] {
+        let dir = LibroPrueba::nuevo();
+        let ruta = dir.0.join("respaldo.ndjson");
+
+        // Armamos los archivos del punto anterior en una carpeta de prueba
+        let mut cmd = Command::new("node");
+        cmd.arg(&script).arg(&ruta);
+
+        if sin_tasa {
+            cmd.arg("sin-tasa");
+        }
+
+        let salida = cmd.output().expect("No se pudo ejecutar Node");
+        assert!(salida.status.success(), "{}", String::from_utf8_lossy(&salida.stderr));
+
+        let texto = std::fs::read_to_string(&ruta).unwrap();
+        let (enc, eventos) = parsear_eventos_ndjson(&texto).unwrap();
+        let cantidad = if sin_tasa { 81 } else { 82 };
+
+        assert_eq!(enc.cantidad_eventos, cantidad);
+        assert_eq!(eventos.len(), cantidad);
+
+        // Vemos los datos del archivo antes de meterlos en SQLite
+        let memoria = RepoMemoria { eventos: Ok(eventos.clone()), lecturas: Cell::new(0) };
+        let antes = graficas_respaldo(&memoria, desde, hasta, None);
+        let fijaciones = fijaciones_faltantes(&eventos).unwrap();
+
+        let mut repo = dir.abrir();
+        let resp = importar_desde_archivo(&mut repo, &ruta, None).unwrap();
+
+        assert_eq!(resp.nuevos, cantidad);
+        assert_eq!(resp.ya_existian, 0);
+        assert!(resp.rechazados.is_empty());
+
+        let guardados = repo.obtener_eventos().unwrap();
+        assert_eq!(guardados.len(), cantidad + fijaciones.len());
+
+        for ev in eventos.iter().chain(fijaciones.iter()) {
+            assert!(guardados.iter().any(|e| eventos_equivalentes(e, ev)));
+        }
+
+        assert!(fijaciones_faltantes(&guardados).unwrap().is_empty());
+
+        // Comparamos los 3 informes con los datos que teniamos de antes
+        drop(repo);
+        let mut repo = dir.abrir();
+        let despues = graficas_respaldo(&repo, desde, hasta, None);
+
+        assert_eq!(despues, antes);
+
+        let patrimonio = &despues[0];
+        let gastos = &despues[1];
+        let evolucion = &despues[2];
+
+        assert_eq!(patrimonio["evolucion"].as_array().unwrap().len(), 12);
+        assert_eq!(evolucion["meses"].as_array().unwrap().len(), 12);
+        assert_eq!(gastos["limitesPorMes"].as_array().unwrap().len(), 12);
+        assert_eq!(patrimonio["porCuenta"].as_array().unwrap().len(), 3);
+        assert_eq!(Decimal::from_str_exact(patrimonio["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::new(350225, 2));
+
+        // Con el segundo archivo debe seguir faltando la tasa de Diciembre
+        if sin_tasa {
+            assert!(patrimonio["evolucion"][0]["valor"].is_null());
+            assert_eq!(patrimonio["evolucion"][0]["tasaFaltante"]["origen"], "EUR");
+            assert_eq!(patrimonio["evolucion"][0]["tasaFaltante"]["destino"], "USD");
+            assert_eq!(patrimonio["evolucion"][0]["tasaFaltante"]["fecha"], "2025-12-31");
+            assert!(evolucion["meses"][0]["neto"].is_null());
+            assert!(evolucion["totalNeto"].is_null());
+            assert!(gastos["total"].is_null());
+            assert_eq!(gastos["faltantesPorMes"][0]["mes"], "2025-12");
+            assert_eq!(gastos["faltantes"][0]["origen"], "EUR");
+            assert!(!patrimonio["evolucion"][1]["valor"].is_null());
+        } else {
+            assert!(gastos["faltantes"].as_array().unwrap().is_empty());
+            assert_eq!(Decimal::from_str_exact(gastos["total"].as_str().unwrap()).unwrap(), Decimal::new(161225, 2));
+            assert_eq!(Decimal::from_str_exact(evolucion["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(4725));
+            assert_eq!(Decimal::from_str_exact(evolucion["totalGastos"].as_str().unwrap()).unwrap(), Decimal::new(161225, 2));
+            assert_eq!(Decimal::from_str_exact(evolucion["totalNeto"].as_str().unwrap()).unwrap(), Decimal::new(311275, 2));
+        }
+
+        // Revisamos tambien los filtros y presupuestos de un mes
+        for cta in patrimonio["porCuenta"].as_array().unwrap() {
+            let id = cta["id"].as_str().unwrap();
+
+            assert_eq!(graficas_respaldo(&repo, desde, hasta, Some(id)), graficas_respaldo(&memoria, desde, hasta, Some(id)));
+        }
+
+        assert_eq!(graficas_respaldo(&repo, "2026-02-01", "2026-02-28", None),
+            graficas_respaldo(&memoria, "2026-02-01", "2026-02-28", None));
+
+        // Importar otra vez el mismo archivo no debe cambiar nada
+        let resp = importar_desde_archivo(&mut repo, &ruta, None).unwrap();
+
+        assert_eq!(resp.nuevos, 0);
+        assert_eq!(resp.ya_existian, cantidad);
+        assert!(resp.rechazados.is_empty());
+        assert_eq!(repo.obtener_eventos().unwrap(), guardados);
+        assert_eq!(graficas_respaldo(&repo, desde, hasta, None), despues);
+    }
+}
+
+#[test]
+fn importar_respaldo_cifrado_con_valoraciones_y_datos_locales() {
+    use crate::respaldo::{
+        CifradorArgon2AesGcm, ParametrosKdf, exportar_bytes_con_cifrador_y_reloj,
+        importar_bytes_con_cifrador,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let mut origen = dir.abrir();
+    let euros = cuenta(&mut origen, "Euros respaldo", "EUR");
+
+    let tasa = ejecutar_registrar_tasa(
+        &mut origen, "EUR", "USD", "1.20", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut origen, &euros, "ingreso", "100.00", "2026-10-15", "Salario", "Pago");
+    let gasto = movimiento(&mut origen, &euros, "gasto", "20.00", "2026-10-20", "Alimentación", "Comida");
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut origen, &euros, &gasto, "15.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    // Cambiamos la tasa despues de guardar los movimientos
+    ejecutar_registrar_tasa(
+        &mut origen, "EUR", "USD", "1.30", "2026-10-10", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_eliminar_tasa(&mut origen, &tasa.id, "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    let desde = "2026-10-01";
+    let hasta = "2026-10-31";
+    let antes = graficas_respaldo(&origen, desde, hasta, Some(&euros));
+    let eventos = origen.obtener_eventos().unwrap();
+
+    // Exportamos con el cifrador que ya usa la app
+    let frase = "respaldo de prueba 14";
+    let cifrador = CifradorArgon2AesGcm::con_parametros(ParametrosKdf::para_pruebas());
+
+    let (bytes, cantidad, _) = exportar_bytes_con_cifrador_y_reloj(
+        &origen, true, Some(frase), Some(frase), &cifrador, &RELOJ,
+    ).unwrap();
+
+    assert_eq!(cantidad, eventos.len());
+    assert_eq!(origen.obtener_eventos().unwrap(), eventos);
+
+    let dir_destino = LibroPrueba::nuevo();
+    let mut destino = dir_destino.abrir();
+    let local = cuenta(&mut destino, "Cuenta local respaldo", "USD");
+
+    movimiento(&mut destino, &local, "ingreso", "10.00", "2026-10-15", "Salario", "Pago local");
+
+    let locales = destino.obtener_eventos().unwrap();
+    let local_antes = graficas_respaldo(&destino, desde, hasta, Some(&local));
+
+    // Si la clave esta mal o el archivo esta dañado no cambia el libro
+    assert!(importar_bytes_con_cifrador(&mut destino, &bytes, Some("clave incorrecta 123"), &cifrador).is_err());
+    assert!(importar_bytes_con_cifrador(&mut destino, &bytes[..bytes.len() - 1], Some(frase), &cifrador).is_err());
+    assert_eq!(destino.obtener_eventos().unwrap(), locales);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, Some(&local)), local_antes);
+
+    let resp = importar_bytes_con_cifrador(&mut destino, &bytes, Some(frase), &cifrador).unwrap();
+
+    assert_eq!(resp.nuevos, cantidad);
+    assert!(resp.rechazados.is_empty());
+
+    // Al unir los libros pueden salir valoraciones para los movimientos locales
+    let mut juntos = locales.clone();
+    juntos.extend(eventos.iter().cloned());
+    let nuevas = fijaciones_faltantes(&juntos).unwrap();
+    juntos.extend(nuevas);
+
+    let guardados = destino.obtener_eventos().unwrap();
+
+    assert_eq!(guardados.len(), juntos.len());
+
+    for ev in &juntos {
+        assert!(guardados.iter().any(|e| eventos_equivalentes(e, ev)));
+    }
+
+    drop(destino);
+    let mut destino = dir_destino.abrir();
+
+    // Deben quedar iguales tanto los datos importados como los locales
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, Some(&euros)), antes);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, Some(&local)), local_antes);
+
+    let todo = graficas_respaldo(&destino, desde, hasta, None);
+
+    // Los movimientos usan la tasa vieja y el patrimonio usa la del cierre
+    assert_eq!(Decimal::from_str_exact(todo[2]["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(130));
+    assert_eq!(Decimal::from_str_exact(todo[1]["total"].as_str().unwrap()).unwrap(), Decimal::from(18));
+    assert_eq!(Decimal::from_str_exact(todo[2]["totalNeto"].as_str().unwrap()).unwrap(), Decimal::from(112));
+    assert_eq!(Decimal::from_str_exact(todo[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::new(35050, 2));
+
+    let resp = importar_bytes_con_cifrador(&mut destino, &bytes, Some(frase), &cifrador).unwrap();
+
+    assert_eq!(resp.nuevos, 0);
+    assert_eq!(resp.ya_existian, cantidad);
+    assert!(resp.rechazados.is_empty());
+    assert_eq!(destino.obtener_eventos().unwrap(), guardados);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, None), todo);
+}

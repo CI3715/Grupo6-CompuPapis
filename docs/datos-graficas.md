@@ -54,3 +54,7 @@ node tools/generar_respaldo_informes.mjs "..\respaldo-informes-sin-tasa.ndjson" 
 Son datos inventados y los archivos salen sin cifrar, en la carpeta que contiene el repo. No se sobrescribe un archivo que ya exista. Cada vez que armamos uno nuevo se crean ids nuevos, asi que para probar una importacion repetida usamos el mismo archivo, no volvemos a generarlo.
 
 Importamos cada respaldo en un libro de prueba distinto y ponemos el rango del 01/12/2025 al 30/11/2026. En el primero tenemos las tasas de los 12 meses y en el otro falta la de Diciembre de 2025. En este ultimo debemos ver el aviso de EUR a USD, no un monto inventado. Para revisar el presupuesto elegimos un mes completo y todas las cuentas. Si necesitamos un respaldo cifrado usamos la opcion de exportar de la app despues de importar los datos de prueba.
+
+## Revisar los datos despues de importar
+
+La prueba `importar_respaldo_anual_y_consultar_informes` genera los 2 archivos con Node en carpetas temporales, los importa en SQLite y revisa las 3 graficas, pero se ejecuta aparte de las pruebas normales porque necesita Node. La prueba `importar_respaldo_cifrado_con_valoraciones_y_datos_locales` ve que se mantengan las tasas de los movimientos y que no se pierdan los datos que ya tenia el libro.
