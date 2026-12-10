@@ -26,6 +26,11 @@ mod pruebas_categorias_jerarquicas;
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_bd9.rs"]
 mod pruebas_bd9;
+
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/pruebas_bd10.rs"]
+mod pruebas_bd10;
+
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/presupuestos.rs"]
 mod pruebas_presupuestos;
@@ -769,6 +774,66 @@ fn consultar_informe_gastos_por_categoria(
 }
 
 #[tauri::command]
+fn consultar_informe_gastos(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<serde_json::Value, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::datos_graficas::consultar_grafica_gastos(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        chrono::Local::now().date_naive(),
+    )
+}
+
+#[tauri::command]
+fn consultar_informe_patrimonio(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<serde_json::Value, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::datos_graficas::consultar_grafica_patrimonio(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        chrono::Local::now().date_naive(),
+    )
+}
+
+#[tauri::command]
+fn consultar_informe_evolucion(
+    state: State<'_, AppState>,
+    desde: Option<String>,
+    hasta: Option<String>,
+    cuenta_id: Option<String>,
+) -> Result<serde_json::Value, ErrorDominio> {
+    let repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    cuentas_claras_aplicacion::datos_graficas::consultar_grafica_evolucion(
+        &*repo,
+        desde.as_deref(),
+        hasta.as_deref(),
+        cuenta_id.as_deref(),
+        chrono::Local::now().date_naive(),
+    )
+}
+
+#[tauri::command]
 fn sugerir_categoria(
     state: State<'_, AppState>,
     texto: String,
@@ -1079,9 +1144,14 @@ pub fn run() {
             http_client: reqwest::Client::new(),
         })
         .setup(|app| {
-            let app_dir = match std::env::var("CUENTAS_CLARAS_DATA_DIR") {
-                Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
-                _ => app
+            let ruta_configurada = match std::env::var("CUENTAS_CLARAS_DATA_DIR") {
+                Ok(dir) if !dir.trim().is_empty() => Some(dir),
+                _ => None,
+            };
+
+            let app_dir = match &ruta_configurada {
+                Some(dir) => PathBuf::from(dir.as_str()),
+                None => app
                     .path()
                     .app_data_dir()
                     .expect("No se pudo obtener app_data_dir"),
@@ -1092,7 +1162,7 @@ pub fn run() {
                 .unwrap_or_else(|_| "http://127.0.0.1:8000".to_string());
             println!("===> RUTA DE SQLITE: {:?}", db_path);
 
-            if std::env::var("CUENTAS_CLARAS_DATA_DIR").is_err()
+            if ruta_configurada.is_none()
                 && let Ok(directorio_datos) = app.path().data_dir()
             {
                 let anterior = directorio_datos
@@ -1156,6 +1226,9 @@ pub fn run() {
             consultar_gasto_mensual_categoria,
             consultar_avance_presupuestos,
             consultar_informe_gastos_por_categoria,
+            consultar_informe_gastos,
+            consultar_informe_patrimonio,
+            consultar_informe_evolucion,
             sugerir_categoria,
             registrar_movimiento,
             corregir_movimiento,
