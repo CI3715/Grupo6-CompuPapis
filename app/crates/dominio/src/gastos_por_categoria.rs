@@ -6,6 +6,7 @@ use crate::{
     TasasFaltantesMes, TasasFaltantesPresupuesto, normalizar_nombre_categoria,
 };
 use chrono::{Datelike, Duration, NaiveDate};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LimitesMesInforme {
