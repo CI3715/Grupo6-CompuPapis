@@ -1,0 +1,23 @@
+# server/.dockerignore: excluye artefactos locales, credenciales y archivos temporales del contexto de compilación Docker
+
+# Excluye artefactos compilados y datos de cobertura locales
+target/
+*.profraw
+
+# Excluye variables de entorno locales para no copiar credenciales en la imagen
+.env
+.env.*
+
+# Excluye configuración local de desarrollo, editores y archivos temporales
+compose.yaml
+init-test-db.sql
+.git/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.tmp
+*.temp
+*.swp
+*.swo
+*.log
