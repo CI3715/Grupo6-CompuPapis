@@ -39,3 +39,18 @@ En patrimonio y evolucion dejamos `tasaFaltante` para el primer aviso que ya esp
 Los informes leen los eventos que tenemos guardados en SQLite. No hace falta iniciar sesion ni consultar al servidor para verlos. Las tasas y las partes de gastos de grupo que ya se aplicaron tambien salen de ese mismo libro y lo que queda en cola o pendiente de aplicar no lo contamos como gasto hasta que llegue a quedar guardado en el libro personal.
 
 Para probarlo en la app, primero guardamos algunos movimientos y recibimos una parte de un gasto de grupo, luego cerramos la app, quitamos la conexion y la volvemos a abrir. Revisamos las 3 graficas con el mismo rango y la misma cuenta, guardamos otro movimiento personal y vemos si cambian los montos, al final la idea es que podamos chequear todo lo que tenemos guardado sin sincronizar y que lo que esta pendiente no se pierda ni repita cuando regrese la conexion.
+
+## Respaldo para probar las graficas
+
+En `tools/generar_respaldo_informes.mjs` dejamos un script que arma un libro de prueba sin usar la bd personal. Tiene datos desde Diciembre de 2025 hasta Noviembre de 2026, con cuentas en dolares y euros, ingresos, gastos, subcategorias, presupuestos, un ajuste, una transferencia y una parte de grupo.
+
+Desde la raiz del repo podemos generar los 2 archivos con estos comandos:
+
+```cmd
+node tools/generar_respaldo_informes.mjs "..\respaldo-informes.ndjson"
+node tools/generar_respaldo_informes.mjs "..\respaldo-informes-sin-tasa.ndjson" sin-tasa
+```
+
+Son datos inventados y los archivos salen sin cifrar, en la carpeta que contiene el repo. No se sobrescribe un archivo que ya exista. Cada vez que armamos uno nuevo se crean ids nuevos, asi que para probar una importacion repetida usamos el mismo archivo, no volvemos a generarlo.
+
+Importamos cada respaldo en un libro de prueba distinto y ponemos el rango del 01/12/2025 al 30/11/2026. En el primero tenemos las tasas de los 12 meses y en el otro falta la de Diciembre de 2025. En este ultimo debemos ver el aviso de EUR a USD, no un monto inventado. Para revisar el presupuesto elegimos un mes completo y todas las cuentas. Si necesitamos un respaldo cifrado usamos la opcion de exportar de la app despues de importar los datos de prueba.
