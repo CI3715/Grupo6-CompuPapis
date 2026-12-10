@@ -10,7 +10,9 @@ pub fn registrar_transferencia_local<R: RepositorioEventos>(
     reloj: &impl Reloj,
     ids: &impl GeneradorId,
 ) -> Result<String, ErrorDominio> {
-
+    // Chequeamos que la fecha no sea futura antes de guardar
+    let hoy = reloj.ahora().with_timezone(&chrono::Local).date_naive();
+    cuentas_claras_dominio::validar_fecha_movimiento(&datos.fecha, hoy)?;
     let mut eventos = repo.obtener_eventos()
         .map_err(|e| ErrorDominio::nuevo("almacenamiento", &e))?;
 

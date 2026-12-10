@@ -1230,6 +1230,13 @@ fn transferencia_monedas_distintas_y_eventos_invalidos() {
     assert!(registrar_transferencia_local(
         &mut repo, mal, "prueba", &RELOJ, &GeneradorUuid,
     ).is_err());
+    // No podemos registrar una transferencia que tenga una fecha futura
+    let mut mal = d.clone();
+    mal.fecha = "2027-01-01".into();
+
+    assert!(registrar_transferencia_local(
+        &mut repo, mal, "prueba", &RELOJ, &GeneradorUuid,
+    ).is_err());
 
     let mut mal = d;
     mal.monto_destino = Monto::desde_str("2.00", "EUR").unwrap();

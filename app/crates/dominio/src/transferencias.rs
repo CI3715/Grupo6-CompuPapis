@@ -3,7 +3,7 @@ use crate::{
     ErrorDominio, EventoLibro, Moneda, Monto, MovimientoVista, buscar_moneda_en,
     error_libro, id_derivado_evento_servidor, sumar_exacto,
 };
-use chrono::{Local, NaiveDate};
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -121,7 +121,6 @@ pub(crate) fn aplicar_transferencia(
         .map_err(|_| error_transferencia())?;
 
     if dia.format("%Y-%m-%d").to_string() != d.fecha
-        || dia > ev.momento_registro.with_timezone(&Local).date_naive()
         || d.fecha < origen.fecha_creacion
         || d.fecha < destino.fecha_creacion
     {
