@@ -63,7 +63,7 @@ pub fn consultar_saldos_mensuales_filtrados<R: RepositorioEventos>(
     hoy: NaiveDate,
 ) -> Result<DatosPatrimonioMensual, ErrorDominio> {
 
-    let filtro = FiltroInforme::desde_opciones(desde, hasta, cuenta_id, hoy)?;
+    let filtro = FiltroInforme::desde_opciones_mensuales(desde, hasta, cuenta_id, hoy)?;
 
     // Leemos el libro
     let datos = consultar_datos_informes_locales(repo)?;
@@ -99,7 +99,7 @@ pub fn consultar_gastos_por_categoria_filtrados<R: RepositorioEventos>(
     hoy: NaiveDate,
 ) -> Result<DatosGastosPorCategoria, ErrorDominio> {
 
-    let filtro = FiltroInforme::desde_opciones_mensuales(desde, hasta, cuenta_id, hoy)?;
+    let filtro = FiltroInforme::desde_opciones(desde, hasta, cuenta_id, hoy)?;
     let datos = consultar_datos_informes_locales(repo)?;
 
     let rango = filtro.rango();
