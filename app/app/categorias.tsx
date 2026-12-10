@@ -20,7 +20,8 @@ async function ejecutar(
 }
 
 async function leerCategorias(): Promise<CategoriaNodo[]> {
-  return invoke<CategoriaNodo[]>("listar_categorias_gestion");
+  const categorias = await invoke<(CategoriaNodo & { duplicada: boolean })[]>("listar_categorias_jerarquicas");
+  return categorias.map((c) => ({ ...c, hermanaDuplicada: c.duplicada }));
 }
 
 interface Renombrando {
@@ -363,8 +364,9 @@ export default function PantallaCategorias() {
       setErrorForm(null);
       try {
         if (formulario.padre) {
-          await ejecutar("crear_subcategoria", {
+          await ejecutar("crear_categoria_jerarquica", {
             nombre: nombreNuevo,
+            tipo: formulario.tipo,
             padreId: formulario.padre.id,
           });
         } else {
@@ -387,7 +389,7 @@ export default function PantallaCategorias() {
     void conBloqueo(async () => {
       setErrorRenombrar(null);
       try {
-        await ejecutar("renombrar_categoria", {
+        await ejecutar("renombrar_categoria_jerarquica", {
           categoriaId: renombrando.id,
           nombre: renombrando.nombre,
         });
@@ -403,7 +405,7 @@ export default function PantallaCategorias() {
     void conBloqueo(async () => {
       setErrorAccion(null);
       try {
-        await ejecutar("archivar_categoria", { categoriaId: n.id });
+        await ejecutar("archivar_categoria_jerarquica", { categoriaId: n.id });
         setRechazo(null);
         await recargar();
       } catch (err: unknown) {
@@ -417,7 +419,7 @@ export default function PantallaCategorias() {
       setErrorAccion(null);
       setRechazo(null);
       try {
-        await ejecutar("eliminar_categoria", { categoriaId: n.id });
+        await ejecutar("eliminar_categoria_jerarquica", { categoriaId: n.id });
         await recargar();
       } catch (err: unknown) {
         const e = normalizarError(err);

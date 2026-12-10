@@ -138,6 +138,31 @@ pub fn elegir_cuenta_grupo(
 }
 
 #[tauri::command]
+pub fn obtener_categoria_grupo(
+    state: State<'_, AppState>,
+    auth: State<'_, AuthState>,
+    grupo_id: String,
+) -> Result<Option<String>, ErrorDominio> {
+    let repo = repo_usuario(&state, &auth)?;
+    cuentas_claras_aplicacion::sugerencias::obtener_categoria_grupo(&repo, &grupo_id)
+}
+
+#[tauri::command]
+pub fn elegir_categoria_grupo(
+    state: State<'_, AppState>,
+    auth: State<'_, AuthState>,
+    grupo_id: String,
+    categoria: Option<String>,
+) -> Result<Option<String>, ErrorDominio> {
+    let repo = repo_usuario(&state, &auth)?;
+    cuentas_claras_aplicacion::sugerencias::elegir_categoria_grupo(
+        &repo,
+        &grupo_id,
+        categoria.as_deref(),
+    )
+}
+
+#[tauri::command]
 pub fn listar_pendientes_aplicar(
     state: State<'_, AppState>,
     auth: State<'_, AuthState>,

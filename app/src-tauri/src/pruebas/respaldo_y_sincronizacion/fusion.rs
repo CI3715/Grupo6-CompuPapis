@@ -772,6 +772,7 @@ fn evento_gasto_grupo_formato_anterior(
         )
         .unwrap(),
         incluye_centimos_redondeo: false,
+        categoria_id: None,
         categoria: None,
     };
     crate::domain::EventoLibro {

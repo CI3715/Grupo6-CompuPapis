@@ -19,8 +19,15 @@ Ambos aplican las mismas reglas.
 - Solo gastos registrados a mano con nota y categoría. No incluye ingresos ni partes de grupo.
 - Orden ascendente por (momento_registro, dispositivo_origen, evento_id): ante un empate gana la última entrada.
 - Incluye categorías archivadas o inexistentes: el motor debe filtrar con el catálogo activo.
-- Se recomienda leerlo una vez al abrir el formulario y reutilizarlo.
+- El caso de uso consulta `RepositorioSugerencias`. El adaptador SQLite reutiliza un índice en memoria de coincidencias exactas y por palabras con el catálogo vigente mientras no cambie la versión de la base. Después de una escritura, reconstruye el índice desde los eventos.
 
 ## Rendimiento
-`cargo test --release --manifest-path app/src-tauri/Cargo.toml rendimiento_historial -- --ignored --nocapture`
-mide solo la consulta con 50.000 movimientos. La medición completa de la sugerencia es del motor.
+
+```fish
+cargo test --release --manifest-path app/src-tauri/Cargo.toml --lib rendimiento_completo_sqlite -- --ignored --nocapture
+```
+
+Mide el caso de uso contra SQLite con 50.000 movimientos: la primera consulta
+incluye la construcción del índice y las siguientes lo reutilizan.
+Cada consulta debe responder en menos de 200 ms. La medición abarca el backend
+y no incluye el puente de Tauri ni el renderizado de la interfaz.

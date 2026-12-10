@@ -35,8 +35,12 @@ export interface ErrorDominio {
 }
 
 export interface Categoria {
+  id?: string;
   nombre: string;
   tipo: "ingreso" | "gasto";
+  padreId?: string | null;
+  nombrePadre?: string | null;
+  archivada?: boolean;
 }
 
 // --- Entrega 9: categorías y subcategorías ---
@@ -86,7 +90,16 @@ export interface DetalleCuenta {
 }
 
 export type Pantalla =
-  "cuentas" | "categorias" | "patrimonio" | "tasas" | "informes" | "social" | "respaldo" | "version";
+  | "cuentas"
+  | "categorias"
+  | "presupuestos"
+  | "informe" // Entrega 9: gasto por categoría con presupuestos
+  | "informes" // Entrega 10: patrimonio, gastos y evolución con gráficas
+  | "patrimonio"
+  | "tasas"
+  | "social"
+  | "respaldo"
+  | "version"; // Acerca de
 
 export type TipoInforme = "patrimonio" | "gastos" | "evolucion";
 
@@ -199,7 +212,177 @@ export interface InformeSyncPersonal {
   recibidos: number;
   yaExistian: number;
   rechazados: EventoRechazado[];
+  conflictosPendientes: EventoRechazado[];
   ultimaSincronizacion: string;
+}
+
+// --- Entrega 9: Sugerencias automáticas y categoría por grupo ---
+export type OrigenSugerencia =
+  "historial_exacto" | "historial_palabras" | "diccionario";
+
+export interface SugerenciaCategoria {
+  /** Valor de la categoría (nombre o ruta "Padre › Subcategoría"). */
+  categoriaValor: string;
+  /** Etiqueta legible para mostrar en la interfaz. */
+  etiqueta: string;
+  /** Nombre de la categoría padre cuando se sugiere una subcategoría. */
+  categoriaPadre?: string | null;
+  /** Motivo claro que explica por qué se propuso esa categoría. */
+  motivo: string;
+  origen: OrigenSugerencia;
+}
+
+export interface MovimientoHistorialSugerencia {
+  nota: string;
+  categoriaValor: string;
+  categoriaEtiqueta: string;
+  fecha: string;
+  orden: number;
+}
+
+export interface ConfigCategoriaGrupo {
+  grupoId: string;
+  /** Etiqueta efectiva mostrada al usuario ("Otros gastos" cuando no hay elección). */
+  categoriaMostrada: string;
+  /** Valor elegido por el usuario, o null si usa el valor por defecto. */
+  categoriaElegida: string | null;
+  esPorDefecto: boolean;
+}
+
+// --- Entrega 9: Presupuestos mensuales, informe de gastos y avisos ---
+
+export interface MontoMoneda {
+  cantidad: string;
+  moneda: string;
+}
+
+export interface PresupuestoMensual {
+  categoriaId: string;
+  categoriaNombre: string;
+  monto: MontoMoneda;
+  umbralAviso: number;
+  vigenteDesde: string;
+}
+
+export interface TasaFaltanteGasto {
+  origen: string;
+  destino: string;
+  fecha: string;
+  mensaje: string;
+}
+
+export interface TasaAplicadaGasto {
+  origen: string;
+  destino: string;
+  valor: string;
+  fecha: string;
+  inversa: boolean;
+}
+
+export interface GastoValorado {
+  movimientoId: string;
+  fecha: string;
+  categoriaId: string;
+  montoOriginal: MontoMoneda;
+  montoEnBase: string;
+  tasaAplicada: TasaAplicadaGasto | null;
+  esGastoDeGrupo: boolean;
+}
+
+export interface ResumenGastoMensual {
+  categoriaId: string;
+  categoriaNombre: string;
+  mes: string;
+  monedaBase: string;
+  totalEnBase: MontoMoneda | null;
+  subtotalesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  detalle: GastoValorado[];
+}
+
+export type EstadoPresupuesto = "en_orden" | "cerca_del_limite" | "excedido";
+
+export type ResultadoAvancePresupuesto =
+  | {
+      tipo: "calculado";
+      gastadoEnBase: MontoMoneda;
+      porcentajeMostrado: number;
+      estado: EstadoPresupuesto;
+      montoExcedido: MontoMoneda | null;
+    }
+  | {
+      tipo: "pendiente_por_tasas_faltantes";
+      tasasFaltantes: TasaFaltanteGasto[];
+      subtotalesPorMoneda: SubtotalMoneda[];
+    };
+
+export interface AvancePresupuestoMensual {
+  presupuesto: PresupuestoMensual;
+  gasto: ResumenGastoMensual;
+  resultado: ResultadoAvancePresupuesto;
+}
+
+export interface PresupuestoEnInforme {
+  limite: MontoMoneda;
+  umbralAviso: number;
+  resultado: ResultadoAvancePresupuesto;
+}
+
+export interface FilaSubcategoriaInforme {
+  categoriaId: string;
+  categoriaNombre: string;
+  archivada: boolean;
+  totalEnBase: MontoMoneda | null;
+  subtotalesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  presupuesto: PresupuestoEnInforme | null;
+}
+
+export interface FilaCategoriaInforme {
+  categoriaId: string;
+  categoriaNombre: string;
+  archivada: boolean;
+  totalEnBase: MontoMoneda | null;
+  subtotalesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  presupuesto: PresupuestoEnInforme | null;
+  subcategorias: FilaSubcategoriaInforme[];
+}
+
+export interface InformeGastosPorCategoria {
+  desde: string;
+  hasta: string;
+  cuentaId: string | null;
+  cuentaNombre: string | null;
+  monedaBase: string;
+  presupuestosAplicables: boolean;
+  totalGeneralEnBase: MontoMoneda | null;
+  subtotalesGeneralesPorMoneda: SubtotalMoneda[];
+  cantidadGastos: number;
+  tasasFaltantes: TasaFaltanteGasto[];
+  categorias: FilaCategoriaInforme[];
+}
+
+export type TipoAvisoPresupuesto = "cerca_del_limite" | "excedido";
+
+export interface AvisoPresupuesto {
+  categoriaId: string;
+  categoriaNombre: string;
+  mes: string;
+  tipo: TipoAvisoPresupuesto;
+  gastadoEnBase: MontoMoneda;
+  limite: MontoMoneda;
+  porcentajeMostrado: number;
+  umbralAviso: number;
+  montoExcedido: MontoMoneda | null;
+  mensaje: string;
+}
+
+export interface ResultadoRegistroMovimiento extends DetalleCuenta {
+  avisosPresupuesto?: AvisoPresupuesto[];
 }
 
 // --- Entrega 10: informes ---
@@ -237,7 +420,9 @@ export interface GastoSubcategoria {
   total: string | null;
 }
 
-export type EstadoPresupuesto = "normal" | "riesgo" | "excedido";
+// TEMPORAL: la Entrega 9 ya exporta EstadoPresupuesto ("en_orden" | "cerca_del_limite" | "excedido").
+// Se reconcilia al conectar los comandos reales (ver docs/datos-graficas.md).
+export type EstadoPresupuestoGrafica = "normal" | "riesgo" | "excedido";
 
 // RF-INF-02: barras por categoría, con presupuesto si existe.
 export interface GastoCategoria {
@@ -245,7 +430,7 @@ export interface GastoCategoria {
   nombre: string;
   total: string | null;
   presupuesto: string | null;
-  estadoPresupuesto: EstadoPresupuesto | null; // lo calcula Rust
+  estadoPresupuesto: EstadoPresupuestoGrafica | null; // lo calcula Rust
   subcategorias: GastoSubcategoria[];
 }
 

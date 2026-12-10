@@ -4,24 +4,38 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/app/AppShell";
+import AvisosPresupuestoBanner from "@/app/AvisosPresupuestoBanner";
 import PantallaCategorias from "@/app/categorias";
+import PantallaInformeGastos from "@/app/informe-gastos";
 import PantallaPatrimonio from "@/app/patrimonio";
+import PantallaPresupuestos from "@/app/presupuestos";
 import PantallaRespaldo from "@/app/respaldo";
 import DiagnosticoLibro from "@/app/diagnostico-libro";
 import PantallaSocial from "@/app/social";
+import SugerenciaCategoriaBanner from "@/app/SugerenciaCategoriaBanner";
 import PantallaTasas from "@/app/tasas";
 import PantallaInformes from "@/app/informes";
 import PantallaAcerca from "@/app/version";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
 import {
+  consultarSugerenciaCategoria,
+  leerHistorialAprendidoLocal,
+  registrarAprendizajeLocal,
+} from "@/lib/servicio-entrega9";
+import {
+  aceptarSugerenciaActual,
+  aplicarSugerenciaEnFormulario,
+  seleccionarCategoriaManual,
+} from "@/lib/sugerencias";
+import {
   buscarCategoriaActiva,
-  nombreCategoriaActiva,
   opcionesActivas,
   primeraCategoriaId,
   rutaCategoriaActiva,
 } from "@/lib/opcionesCategoria";
 import type {
+  AvisoPresupuesto,
   Categoria,
   CategoriaNodo,
   DetalleCuenta,
@@ -30,8 +44,11 @@ import type {
   InformeSyncPersonal,
   Moneda,
   Movimiento,
+  MovimientoHistorialSugerencia,
   Pantalla,
+  ResultadoRegistroMovimiento,
   ResumenCuentas,
+  SugerenciaCategoria,
 } from "@/lib/tipos";
 import { normalizarError, obtenerClaseBadgeMoneda } from "@/lib/utilidades";
 import { AuthScreens, UsuarioSesion } from "./authSection";
@@ -104,7 +121,10 @@ interface EvaluacionMovimiento {
 }
 
 async function leerNodosCategorias(): Promise<CategoriaNodo[]> {
-  return invoke<CategoriaNodo[]>("listar_categorias_gestion");
+  const nodos = await invoke<(CategoriaNodo & { duplicada: boolean })[]>(
+    "listar_categorias_jerarquicas",
+  );
+  return nodos.map((n) => ({ ...n, hermanaDuplicada: n.duplicada }));
 }
 
 async function leerDatos() {
@@ -186,12 +206,22 @@ export default function MisCuentasPage() {
   const [montoMovimiento, setMontoMovimiento] = useState("");
   const [fechaMovimiento, setFechaMovimiento] = useState("");
   const [categoriaMovimiento, setCategoriaMovimiento] = useState("");
+  const [seleccionManualCategoria, setSeleccionManualCategoria] =
+    useState(false);
+  const [sugerenciaCategoria, setSugerenciaCategoria] =
+    useState<SugerenciaCategoria | null>(null);
+  const [mostrandoComoSugerida, setMostrandoComoSugerida] = useState(false);
   const [notaMovimiento, setNotaMovimiento] = useState("");
   const [errorMovimiento, setErrorMovimiento] = useState<ErrorDominio | null>(
     null,
   );
   const [advertenciaSaldoNegativo, setAdvertenciaSaldoNegativo] =
     useState(false);
+  const [avisosPresupuesto, setAvisosPresupuesto] = useState<
+    AvisoPresupuesto[]
+  >([]);
+  const selectCategoriaRef = useRef<HTMLSelectElement | null>(null);
+  const solicitudSugerencia = useRef(0);
 
   // Nueva categoría personalizada
   const [mostrarNuevaCategoria, setMostrarNuevaCategoria] = useState(false);
@@ -379,7 +409,14 @@ export default function MisCuentasPage() {
     setCategorias(nodos);
     setTipoMovimiento(tipoMov);
     setMontoMovimiento("");
-    setCategoriaMovimiento(primeraCategoriaId(nodos, tipoMov));
+
+    // En gastos se deja vacío para no adivinar "Otros gastos" cuando no hay sugerencia (RF-INF-06)
+    const inicialCat =
+      tipoMov === "gasto" ? "" : primeraCategoriaId(nodos, tipoMov);
+    setCategoriaMovimiento(inicialCat);
+    setSeleccionManualCategoria(false);
+    setSugerenciaCategoria(null);
+    setMostrandoComoSugerida(false);
     setNotaMovimiento("");
     setErrorMovimiento(null);
     setAdvertenciaSaldoNegativo(false);
@@ -387,7 +424,77 @@ export default function MisCuentasPage() {
     setMostrarFormMovimiento(true);
   };
 
-      const manejarCrearCategoria = async () => {
+  // Sugerencia automática local al escribir el nombre de la compra en un gasto manual (RF-INF-06)
+  const categoriasConSubcategorias = categorias;
+
+  const actualizarSugerenciaParaNota = async (
+    textoNota: string,
+    tipoActual: "gasto" | "ingreso",
+    esSeleccionManual: boolean,
+    categoriaActual: string,
+  ) => {
+    const idSolicitud = ++solicitudSugerencia.current;
+    if (tipoActual !== "gasto" || !textoNota.trim()) {
+      const siguiente = aplicarSugerenciaEnFormulario(
+        {
+          categoriaSeleccionada: categoriaActual,
+          seleccionManual: esSeleccionManual,
+          sugerencia: null,
+          mostrandoComoSugerida: false,
+        },
+        null,
+      );
+      setCategoriaMovimiento(siguiente.categoriaSeleccionada);
+      setSugerenciaCategoria(null);
+      setMostrandoComoSugerida(false);
+      return;
+    }
+
+    const historialAprendido = leerHistorialAprendidoLocal();
+    const historialCuenta: MovimientoHistorialSugerencia[] = (
+      detalleCuenta?.movimientos ?? []
+    )
+      .filter(
+        (m) => m.tipo === "gasto" && !m.esAjuste && !m.esGastoDeGrupo && m.nota,
+      )
+      .map((m, idx) => ({
+        nota: m.nota ?? "",
+        categoriaValor: m.categoria,
+        categoriaEtiqueta: m.categoria,
+        fecha: m.fecha,
+        orden: idx + 1,
+      }));
+    const historialTotal = [...historialCuenta, ...historialAprendido];
+
+    let propuesta: SugerenciaCategoria | null;
+    try {
+      propuesta = await consultarSugerenciaCategoria(
+        textoNota,
+        historialTotal,
+        categoriasConSubcategorias,
+      );
+    } catch (err: unknown) {
+      if (idSolicitud === solicitudSugerencia.current)
+        setErrorMovimiento(normalizarError(err));
+      return;
+    }
+    if (idSolicitud !== solicitudSugerencia.current) return;
+
+    const siguiente = aplicarSugerenciaEnFormulario(
+      {
+        categoriaSeleccionada: categoriaActual,
+        seleccionManual: esSeleccionManual,
+        sugerencia: sugerenciaCategoria,
+        mostrandoComoSugerida,
+      },
+      propuesta,
+    );
+    setCategoriaMovimiento(siguiente.categoriaSeleccionada);
+    setSugerenciaCategoria(siguiente.sugerencia);
+    setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
+  };
+
+  const manejarCrearCategoria = async () => {
     setErrorMovimiento(null);
     try {
       const nueva = await invoke<Categoria>("crear_categoria", {
@@ -428,18 +535,35 @@ export default function MisCuentasPage() {
         setAdvertenciaSaldoNegativo(true);
         return;
       }
-      const nuevoDetalle = await invoke<DetalleCuenta>("registrar_movimiento", {
-        cuentaId: cuentaSeleccionadaId,
-        tipo: tipoMovimiento,
-        monto: montoMovimiento,
-        fecha: fechaMovimiento,
-        categoria: nombreCategoriaActiva(categorias, categoriaMovimiento) ?? "",
-        categoriaId: categoriaMovimiento || null,
-        nota: notaMovimiento || null,
-      });
-      setDetalleCuenta(nuevoDetalle);
+      const resultadoRegistro = await invoke<ResultadoRegistroMovimiento>(
+        "registrar_movimiento",
+        {
+          cuentaId: cuentaSeleccionadaId,
+          tipo: tipoMovimiento,
+          monto: montoMovimiento,
+          fecha: fechaMovimiento,
+          categoria: categoriaMovimiento,
+          nota: notaMovimiento || null,
+        },
+      );
+      if (
+        tipoMovimiento === "gasto" &&
+        notaMovimiento.trim() &&
+        categoriaMovimiento.trim()
+      ) {
+        registrarAprendizajeLocal(
+          notaMovimiento,
+          categoriaMovimiento,
+          fechaMovimiento,
+        );
+      }
+      setDetalleCuenta(resultadoRegistro);
+      setAvisosPresupuesto(resultadoRegistro.avisosPresupuesto ?? []);
       setMostrarFormMovimiento(false);
       setAdvertenciaSaldoNegativo(false);
+      setSugerenciaCategoria(null);
+      setMostrandoComoSugerida(false);
+      setSeleccionManualCategoria(false);
       await cargarDatos();
     } catch (err: unknown) {
       setErrorMovimiento(normalizarError(err));
@@ -521,6 +645,12 @@ export default function MisCuentasPage() {
         sesionVencida={sesionVencida}
         onSesionVencida={marcarSesionVencida}
         cuentas={resumen.cuentas}
+        categorias={categorias.map((categoria) => ({
+          ...categoria,
+          nombrePadre:
+            categorias.find((padre) => padre.id === categoria.padreId)
+              ?.nombre ?? null,
+        }))}
         sincronizar={sync.sincronizar}
         ultimaSync={sync.ultimaSync}
         alCambiarLibro={cargarDatos}
@@ -548,6 +678,21 @@ export default function MisCuentasPage() {
     );
   } else if (pantalla === "categorias") {
     contenidoPantalla = <PantallaCategorias />;
+  } else if (pantalla === "presupuestos") {
+    contenidoPantalla = (
+      <PantallaPresupuestos
+        onIrTasas={() => irAPantalla("tasas")}
+        onIrInforme={() => irAPantalla("informe")}
+        onIrCategorias={() => irAPantalla("categorias")}
+      />
+    );
+  } else if (pantalla === "informe") {
+    contenidoPantalla = (
+      <PantallaInformeGastos
+        onIrPresupuestos={() => irAPantalla("presupuestos")}
+        onIrTasas={() => irAPantalla("tasas")}
+      />
+    );
   } else if (pantalla === "respaldo") {
     contenidoPantalla = (
       <PantallaRespaldo
@@ -601,6 +746,7 @@ export default function MisCuentasPage() {
             Revisa el campo «{errorMovimiento.campo}»: {errorMovimiento.mensaje}
           </div>
         )}
+
 
         {/* Composición del saldo (Sección 2.3) */}
         <section className="section-block">
@@ -741,10 +887,23 @@ export default function MisCuentasPage() {
                     onChange={(e) => {
                       const nuevoTipo = e.target.value as "gasto" | "ingreso";
                       setTipoMovimiento(nuevoTipo);
-                      setCategoriaMovimiento(
-                        primeraCategoriaId(categorias, nuevoTipo),
-                      );
+                      const inicial =
+                        nuevoTipo === "gasto"
+                          ? ""
+                          : primeraCategoriaId(categorias, nuevoTipo);
+                      setCategoriaMovimiento(inicial);
+                      setSeleccionManualCategoria(false);
+                      setSugerenciaCategoria(null);
+                      setMostrandoComoSugerida(false);
                       setAdvertenciaSaldoNegativo(false);
+                      if (nuevoTipo === "gasto" && notaMovimiento.trim()) {
+                        void actualizarSugerenciaParaNota(
+                          notaMovimiento,
+                          nuevoTipo,
+                          false,
+                          "",
+                        );
+                      }
                     }}
                     className="form-control"
                   >
@@ -787,10 +946,50 @@ export default function MisCuentasPage() {
 
               <div className="form-row">
                 <div>
+                  <label className="form-label" htmlFor="mov-nota">
+                    {tipoMovimiento === "gasto"
+                      ? "Nombre de la compra / Nota"
+                      : "Nota (opcional)"}
+                  </label>
+                  <input
+                    id="mov-nota"
+                    type="text"
+                    value={notaMovimiento}
+                    onChange={(e) => {
+                      const texto = e.target.value;
+                      setNotaMovimiento(texto);
+                      void actualizarSugerenciaParaNota(
+                        texto,
+                        tipoMovimiento,
+                        seleccionManualCategoria,
+                        categoriaMovimiento,
+                      );
+                    }}
+                    placeholder={
+                      tipoMovimiento === "gasto"
+                        ? "Ej: Mercado del sábado, Gasolina, Farmacia"
+                        : "Ej: Pago de quincena"
+                    }
+                    className="form-control"
+                  />
+                  {tipoMovimiento === "gasto" && (
+                    <span className="field-hint">
+                      La sugerencia se calcula localmente con tu historial y el
+                      diccionario, sin enviar datos al servidor.
+                    </span>
+                  )}
+                </div>
+
+                <div>
                   <div className="form-label-row">
-                    <label className="form-label" htmlFor="mov-categoria">
-                      Categoría
-                    </label>
+                    <span className="label-with-badge">
+                      <label className="form-label" htmlFor="mov-categoria">
+                        Categoría
+                      </label>
+                      {tipoMovimiento === "gasto" && mostrandoComoSugerida && (
+                        <span className="badge badge-sugerida">Sugerida</span>
+                      )}
+                    </span>
                     <button
                       type="button"
                       className="btn-link"
@@ -802,9 +1001,24 @@ export default function MisCuentasPage() {
                     </button>
                   </div>
                   <select
+                    ref={selectCategoriaRef}
                     id="mov-categoria"
                     value={categoriaMovimiento}
-                    onChange={(e) => setCategoriaMovimiento(e.target.value)}
+                    onChange={(e) => {
+                      const valor = e.target.value;
+                      const siguiente = seleccionarCategoriaManual(
+                        {
+                          categoriaSeleccionada: categoriaMovimiento,
+                          seleccionManual: seleccionManualCategoria,
+                          sugerencia: sugerenciaCategoria,
+                          mostrandoComoSugerida,
+                        },
+                        valor,
+                      );
+                      setCategoriaMovimiento(siguiente.categoriaSeleccionada);
+                      setSeleccionManualCategoria(siguiente.seleccionManual);
+                      setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
+                    }}
                     className={`form-control ${errorMovimiento?.campo === "categoria" ? "input-error" : ""}`}
                   >
                     <option value="">Seleccione categoría...</option>
@@ -827,12 +1041,12 @@ export default function MisCuentasPage() {
                       ),
                     )}
                   </select>
-                  
-                {rutaCategoria && (
-                  <span className="field-hint">
-                    Categoría elegida: {rutaCategoria}
-                  </span>
-                )}
+
+                  {rutaCategoria && (
+                    <span className="field-hint">
+                      Categoría elegida: {rutaCategoria}
+                    </span>
+                  )}
 
                   {mostrarNuevaCategoria && (
                     <div className="inline-input-row">
@@ -856,21 +1070,31 @@ export default function MisCuentasPage() {
                     </div>
                   )}
                 </div>
-
-                <div>
-                  <label className="form-label" htmlFor="mov-nota">
-                    Nota (opcional)
-                  </label>
-                  <input
-                    id="mov-nota"
-                    type="text"
-                    value={notaMovimiento}
-                    onChange={(e) => setNotaMovimiento(e.target.value)}
-                    placeholder="Ej: Mercado del sábado"
-                    className="form-control"
-                  />
-                </div>
               </div>
+
+              {tipoMovimiento === "gasto" && (
+                <SugerenciaCategoriaBanner
+                  sugerencia={sugerenciaCategoria}
+                  mostrandoComoSugerida={mostrandoComoSugerida}
+                  categoriaActual={categoriaMovimiento}
+                  onAceptar={() => {
+                    const siguiente = aceptarSugerenciaActual({
+                      categoriaSeleccionada: categoriaMovimiento,
+                      seleccionManual: seleccionManualCategoria,
+                      sugerencia: sugerenciaCategoria,
+                      mostrandoComoSugerida,
+                    });
+                    setCategoriaMovimiento(siguiente.categoriaSeleccionada);
+                    setSeleccionManualCategoria(siguiente.seleccionManual);
+                    setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
+                  }}
+                  onCambiarManual={() => {
+                    setSeleccionManualCategoria(true);
+                    setMostrandoComoSugerida(false);
+                    selectCategoriaRef.current?.focus();
+                  }}
+                />
+              )}
 
               <div className="form-actions">
                 <button
@@ -1309,6 +1533,17 @@ export default function MisCuentasPage() {
           </button>
         </div>
       )}
+      <div className="avisos-presupuesto-flotantes">
+        <AvisosPresupuestoBanner
+          avisos={avisosPresupuesto}
+          obtenerSimbolo={obtenerSimbolo}
+          onVerPresupuestos={() => {
+            setAvisosPresupuesto([]);
+            irAPantalla("presupuestos");
+          }}
+          onCerrar={() => setAvisosPresupuesto([])}
+        />
+      </div>
       {contenidoPantalla}
     </AppShell>
   );

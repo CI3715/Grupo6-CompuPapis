@@ -252,7 +252,7 @@ export default function PantallaRespaldo({
   };
 
   return (
-    <main className="page-view">
+    <main className="page-view respaldo-page">
       {/* Tarjeta Hero estilo Cashea */}
       <section className="hero-card" aria-label="Respaldo y sincronización">
         <div className="hero-top">

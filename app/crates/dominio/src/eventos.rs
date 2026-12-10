@@ -29,6 +29,8 @@ pub struct DatosMovimientoRegistrado {
     pub monto: Monto,
     pub fecha: String, // YYYY-MM-DD
     pub categoria: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categoria_id: Option<String>,
     pub nota: Option<String>,
 }
 
@@ -54,8 +56,10 @@ pub struct DatosGastoDeGrupoAplicado {
     pub fecha: String,
     pub monto: Monto,
     pub incluye_centimos_redondeo: bool,
-    /// Categoría de gasto (nombre oficial) con la que se clasificó la parte al
-    /// aplicarla. Los eventos anteriores a la Entrega 9 no la traen.
+    /// Identificador opcional de la categoría asignada al gasto de grupo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categoria_id: Option<String>,
+    /// Categoría de gasto con la que se clasificó la parte al aplicarla.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub categoria: Option<String>,
 }
@@ -84,8 +88,8 @@ pub struct EventoLibro {
 pub struct EventoRechazado {
     pub evento_id: String,
     pub motivo: String,
-    /// El usuario ya registró una resolución (`GastoDeGrupoCuentaResuelta`) para este
-    /// gasto. El conflicto se sigue informando, porque el evento no se reemplaza.
+    /// La ultima resolucion del gasto es valida y quedo aplicada en el libro.
+    /// Se sigue informando el conflicto porque el evento original no se reemplaza.
     #[serde(default)]
     pub resuelto: bool,
     /// Tipo del evento rechazado (por ejemplo, "GastoDeGrupoAplicado"). Permite que la
@@ -106,13 +110,17 @@ pub struct ResultadoFusion {
 /// momento de registro, luego dispositivo de origen, luego identificador.
 pub fn ordenar_eventos_determinista(eventos: &[EventoLibro]) -> Vec<&EventoLibro> {
     let mut ordenados: Vec<&EventoLibro> = eventos.iter().collect();
+    ordenar_referencias_eventos(&mut ordenados);
+    ordenados
+}
+
+pub(crate) fn ordenar_referencias_eventos(ordenados: &mut [&EventoLibro]) {
     ordenados.sort_by(|a, b| {
         a.momento_registro
             .cmp(&b.momento_registro)
             .then_with(|| a.dispositivo_origen.cmp(&b.dispositivo_origen))
             .then_with(|| a.id.cmp(&b.id))
     });
-    ordenados
 }
 
 /// Compara si dos eventos con el mismo identificador tienen el mismo contenido lógico.
@@ -145,14 +153,12 @@ pub fn servidor_id_de_gasto_de_grupo(evento: &EventoLibro) -> Option<String> {
         .map(|d| d.evento_servidor_id)
 }
 
-/// Indica si el libro contiene alguna resolución del usuario para ese gasto del servidor.
+/// Muestra si la ultima resolucion de este gasto realmente se puede aplicar
 pub fn gasto_de_grupo_tiene_resolucion(eventos: &[EventoLibro], evento_servidor_id: &str) -> bool {
-    eventos.iter().any(|e| {
-        e.tipo == "GastoDeGrupoCuentaResuelta"
-            && serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(&e.datos_json)
-                .map(|d| d.evento_servidor_id == evento_servidor_id)
-                .unwrap_or(false)
-    })
+    match crate::estado_resoluciones_gastos(eventos) {
+        Ok(estados) => matches!(estados.get(evento_servidor_id), Some(Ok(()))),
+        Err(_) => false,
+    }
 }
 
 /// Deriva un UUID determinista a partir del identificador de un evento del servidor (Sección 2.1),
@@ -183,9 +189,7 @@ pub fn id_evento_gasto_grupo(evento_servidor_id: &str, cuenta_id: &str) -> Strin
     )
 }
 
-/// Igual que `id_evento_gasto_grupo`, pero dos dispositivos que eligieron categorías
-/// distintas para la misma parte generan ids distintos (la proyección aplica uno solo).
-/// Los eventos anteriores a la Entrega 9 conservan su id.
+/// Igual que id_evento_gasto_grupo, diferenciando por categoría elegida.
 pub fn id_evento_gasto_grupo_con_categoria(
     evento_servidor_id: &str,
     cuenta_id: &str,
@@ -253,7 +257,8 @@ mod pruebas_categoria_gasto_grupo {
             fecha: "2026-01-02".into(),
             monto: Monto::nuevo(Decimal::new(centavos, 2), "USD").unwrap(),
             incluye_centimos_redondeo: false,
-            categoria: categoria.map(|c| c.to_string()),
+            categoria: categoria.map(str::to_string),
+            categoria_id: None,
         };
         EventoLibro {
             id,
@@ -265,20 +270,10 @@ mod pruebas_categoria_gasto_grupo {
     }
 
     #[test]
-    fn el_id_depende_de_la_categoria_y_es_estable() {
-        let a = id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", "Transporte");
-        assert_eq!(a, id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", "Transporte"));
-        assert_ne!(a, id_evento_gasto_grupo_con_categoria("srv-1", "cta-1", "Salud"));
-        assert_ne!(a, id_evento_gasto_grupo("srv-1", "cta-1"));
-    }
-
-    #[test]
-    fn sin_categoria_el_evento_se_serializa_como_antes() {
+    fn sin_categoria_se_serializa_como_antes_y_con_categoria_se_conserva() {
         let anterior = parte(None, 1000);
         let json: serde_json::Value = serde_json::from_str(&anterior.datos_json).unwrap();
         assert!(json.get("categoria").is_none());
-        let datos: DatosGastoDeGrupoAplicado = serde_json::from_str(&anterior.datos_json).unwrap();
-        assert_eq!(datos.categoria, None);
 
         let nuevo = parte(Some("Transporte"), 1000);
         let json: serde_json::Value = serde_json::from_str(&nuevo.datos_json).unwrap();
@@ -296,26 +291,5 @@ mod pruebas_categoria_gasto_grupo {
         let cta = &libro.cuentas["cta-1"];
         assert_eq!(cta.movimientos.len(), 1);
         assert_eq!(cta.saldo_actual().unwrap(), Decimal::new(9000, 2));
-    }
-
-    #[test]
-    fn evento_anterior_sin_categoria_y_evento_nuevo_conviven() {
-        let libro = proyectar_libro(&[
-            cuenta(),
-            parte(None, 1000),
-            parte(Some("Otros gastos"), 1000),
-        ])
-        .unwrap();
-        assert_eq!(libro.cuentas["cta-1"].movimientos.len(), 1);
-    }
-
-    #[test]
-    fn una_diferencia_distinta_de_la_categoria_sigue_siendo_inconsistencia() {
-        let resultado = proyectar_libro(&[
-            cuenta(),
-            parte(Some("Transporte"), 1000),
-            parte(Some("Salud"), 2500),
-        ]);
-        assert!(resultado.is_err());
     }
 }

@@ -6,18 +6,61 @@ use std::collections::{BTreeMap, HashSet};
 mod valores;
 pub use valores::*;
 
+mod categorias;
+pub use categorias::*;
+
+mod categorias_historicas;
+pub use categorias_historicas::{id_categoria_gasto_grupo, id_categoria_historica};
+mod presupuestos;
+pub use presupuestos::*;
+
 mod eventos;
 pub use eventos::*;
+mod transferencias;
+pub use transferencias::{DatosTransferenciaRegistrada, TasaTransferencia};
+mod eventos_e9;
+pub use eventos_e9::{TIPOS_EVENTOS_E9, validar_datos_evento_e9};
+
+mod sugerencias;
+pub use sugerencias::*;
+
+mod gasto_mensual;
+pub use gasto_mensual::*;
+
+mod avisos_presupuesto;
+pub use avisos_presupuesto::*;
+
+mod informe_gastos;
+pub use informe_gastos::*;
 
 mod proyeccion;
 pub use proyeccion::*;
 pub(crate) use proyeccion::{
     ProyeccionLibro, error_libro, proyectar_libro, sumar_exacto, validar_efecto_subtotal,
 };
-
-mod sugerencias;
-pub use sugerencias::*;
-
+mod consultas_movimientos;
+pub use consultas_movimientos::*;
+mod consultas_presupuestos;
+pub use consultas_presupuestos::*;
+mod consultas_gastos;
+pub use consultas_gastos::*;
+mod consultas_informes;
+pub use consultas_informes::*;
+mod saldos_mensuales;
+pub use saldos_mensuales::*;
+mod valoracion_patrimonio;
+pub use valoracion_patrimonio::{SubtotalCierre, TasaFaltanteCierre, ValoracionCierre};
+mod evolucion_mensual;
+pub use evolucion_mensual::*;
+mod gastos_por_categoria;
+pub use gastos_por_categoria::*;
+mod filtros_informes;
+pub use filtros_informes::*;
+mod tasas_informes;
+pub use tasas_informes::*;
+mod valoraciones_gastos;
+pub(crate) use valoraciones_gastos::HistorialValoraciones;
+pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }
@@ -29,10 +72,48 @@ pub trait GeneradorId {
 pub use GeneradorId as GeneradorIdDominio;
 pub use Reloj as RelojDominio;
 
+pub const TIPOS_EVENTOS_CATEGORIAS: [&str; 6] = [
+    "CategoriaCreada",
+    "MovimientoRegistrado",
+    "CategoriaJerarquicaCreada",
+    "CategoriaRenombrada",
+    "CategoriaArchivada",
+    "CategoriaEliminada",
+];
+
 pub trait RepositorioEventos {
     fn guardar_evento(&mut self, evento: &EventoLibro) -> Result<(), String>;
     fn obtener_eventos(&self) -> Result<Vec<EventoLibro>, String>;
+    fn obtener_eventos_e9(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut nuevos = Vec::new();
 
+        for ev in self.obtener_eventos()? {
+            if TIPOS_EVENTOS_E9.contains(&ev.tipo.as_str()) {
+                nuevos.push(ev);
+            }
+        }
+
+        let ordenados = ordenar_eventos_determinista(&nuevos);
+        Ok(ordenados.into_iter().cloned().collect())
+    }
+
+    fn obtener_eventos_categorias(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut eventos = self.obtener_eventos()?;
+
+        eventos.retain(|ev| TIPOS_EVENTOS_CATEGORIAS.contains(&ev.tipo.as_str()));
+
+        Ok(eventos)
+    }
+    fn obtener_eventos_historial_presupuestos(&self) -> Result<Vec<EventoLibro>, String> {
+        let mut eventos = self.obtener_eventos()?;
+
+        eventos.retain(|ev| {
+            let tipo = ev.tipo.as_str();
+            TIPOS_EVENTOS_CATEGORIAS.contains(&tipo) || TIPOS_EVENTOS_PRESUPUESTOS.contains(&tipo)
+        });
+
+        Ok(eventos)
+    }
     /// Solo para eventos recién creados: conserva el orden causal si el reloj retrocede.
     fn guardar_evento_local(&mut self, evento: &EventoLibro) -> Result<(), String> {
         let mut nuevo = evento.clone();
@@ -250,13 +331,14 @@ pub fn ejecutar_crear_categoria_con_puertos<R: RepositorioEventos>(
     let eventos = repo
         .obtener_eventos()
         .map_err(|_| ErrorDominio::nuevo("general", "No se pudo leer el almacenamiento local."))?;
-    let proyeccion = proyectar_libro(&eventos)?;
+    proyectar_libro(&eventos)?;
 
-    if proyeccion
-        .categorias
-        .iter()
-        .any(|c| c.tipo == tipo && c.nombre.to_lowercase() == nombre_limpio.to_lowercase())
-    {
+    if proyectar_categorias(&eventos)?.iter().any(|c| {
+        !c.eliminada
+            && c.padre_id.is_none()
+            && c.tipo == tipo
+            && normalizar_nombre_categoria(&c.nombre) == normalizar_nombre_categoria(nombre_limpio)
+    }) {
         return Err(ErrorDominio::nuevo(
             "categoria",
             "Ya existe una categoría con ese nombre para este tipo de movimiento.",
@@ -352,12 +434,21 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
         ));
     }
     // Buscamos la categoria que tenga el mismo nombre y tipo.
-    let cat_encontrada = proyeccion
-        .categorias
+    let arbol = proyectar_categorias(&eventos)?;
+    let seleccion = arbol
         .iter()
-        .find(|c| c.nombre.to_lowercase() == cat_limpia.to_lowercase() && c.tipo == tipo);
+        .find(|c| !c.archivada && !c.eliminada && c.tipo == tipo && c.id == cat_limpia)
+        .or_else(|| {
+            arbol.iter().find(|c| {
+                !c.archivada
+                    && !c.eliminada
+                    && c.tipo == tipo
+                    && c.padre_id.is_none()
+                    && c.nombre.to_lowercase() == cat_limpia.to_lowercase()
+            })
+        });
 
-    let cat_nombre_oficial = match cat_encontrada {
+    let cat_nombre_oficial = match seleccion {
         Some(c) => c.nombre.clone(),
         None => {
             if proyeccion
@@ -398,6 +489,7 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
         monto,
         fecha: fecha_limpia,
         categoria: cat_nombre_oficial,
+        categoria_id: seleccion.map(|c| c.id.clone()),
         nota: nota_limpia,
     };
 
@@ -592,6 +684,7 @@ pub fn ejecutar_obtener_detalle_cuenta<R: RepositorioEventos>(
             ingresos: format!("{:.*}", dec, cta.ingresos),
             gastos: format!("{:.*}", dec, cta.gastos),
             ajustes: format!("{:.*}", dec, cta.ajustes),
+            transferencias: format!("{:.*}", dec, cta.transferencias),
         },
         movimientos,
     })
