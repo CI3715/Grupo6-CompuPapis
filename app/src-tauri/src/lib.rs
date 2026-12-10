@@ -2,6 +2,7 @@
 mod autenticacion;
 mod diagnostico_libro;
 mod exportar_informes_csv;
+mod exportar_resumen_grupo;
 pub mod respaldo;
 pub mod sincronizacion;
 pub mod sincronizacion_personal;

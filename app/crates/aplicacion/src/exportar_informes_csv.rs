@@ -15,7 +15,7 @@ struct Csv {
     filtros: [String; 4],
 }
 
-fn texto_seguro(texto: &str) -> String {
+pub(crate) fn texto_seguro(texto: &str) -> String {
     let inicio = texto.trim_start_matches(|c: char| c.is_whitespace() || c.is_control());
 
     if matches!(inicio.chars().next(), Some('=' | '+' | '-' | '@'))
@@ -27,7 +27,7 @@ fn texto_seguro(texto: &str) -> String {
     }
 }
 
-fn escribir_fila(csv: &mut String, campos: &[&str]) {
+pub(crate) fn escribir_fila(csv: &mut String, campos: &[&str]) {
     for (i, campo) in campos.iter().enumerate() {
         if i > 0 {
             csv.push(';');

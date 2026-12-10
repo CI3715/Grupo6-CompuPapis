@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::State;
 
-fn guardar_csv(ruta: &Path, texto: &str) -> Result<(), ErrorDominio> {
+pub(crate) fn guardar_csv(ruta: &Path, texto: &str) -> Result<(), ErrorDominio> {
     // No queremos borrar un archivo que ya existe
     let mut archivo = match std::fs::OpenOptions::new()
         .write(true)
@@ -35,6 +35,41 @@ fn guardar_csv(ruta: &Path, texto: &str) -> Result<(), ErrorDominio> {
     Ok(())
 }
 
+pub(crate) fn destino_csv(
+    carpeta: &Path,
+    ruta: Option<&str>,
+    nombre: &str,
+) -> Result<PathBuf, ErrorDominio> {
+
+    let ruta = ruta.unwrap_or("").trim();
+    let destino;
+
+    // Si no nos dan una ruta usamos la carpeta de informes
+    if ruta == "" {
+        if std::fs::create_dir_all(carpeta).is_err() {
+            return Err(ErrorDominio::nuevo("ruta", "No se pudo crear la carpeta de informes."));
+        }
+
+        destino = carpeta.join(nombre);
+
+    } else {
+        destino = PathBuf::from(ruta);
+    }
+
+    let mut ext = "";
+
+    if let Some(e) = destino.extension() {
+        ext = e.to_str().unwrap_or("");
+    }
+
+    // Vemos si la ruta esta completa y si termina en csv
+    if !destino.is_absolute() || !ext.eq_ignore_ascii_case("csv") {
+        return Err(ErrorDominio::nuevo("ruta", "Indica una ruta completa que termine en .csv."));
+    }
+
+    Ok(destino)
+}
+
 #[tauri::command]
 pub async fn exportar_informe_csv(
     state: State<'_, AppState>,
@@ -61,30 +96,9 @@ pub async fn exportar_informe_csv(
             &repo, &tipo, &desde, &hasta, cuenta_id.as_deref(), hoy,
         )?;
 
-        let ruta = ruta.as_deref().unwrap_or("").trim();
+        let nombre = format!("{}-{}-{}.csv", tipo, hoy, uuid::Uuid::new_v4());
 
-        // Si no nos pasan una ruta lo guardamos en la carpeta de informes
-        let destino = if ruta.is_empty() {
-            std::fs::create_dir_all(&carpeta).map_err(|_| {
-                ErrorDominio::nuevo("ruta", "No se pudo crear la carpeta de informes.")
-            })?;
-
-            let nombre = format!("{}-{}-{}.csv", tipo, hoy, uuid::Uuid::new_v4());
-            carpeta.join(nombre)
-        } else {
-            PathBuf::from(ruta)
-        };
-
-        // Chequeamos que el archivo tenga la extension correcta
-        let es_csv = match destino.extension().and_then(|e| e.to_str()) {
-            Some(e) => e.eq_ignore_ascii_case("csv"),
-            None => false,
-        };
-
-        if !destino.is_absolute() || !es_csv {
-            return Err(ErrorDominio::nuevo("ruta", "Indica una ruta completa que termine en .csv."));
-        }
-
+        let destino = destino_csv(&carpeta, ruta.as_deref(), &nombre)?;
         guardar_csv(&destino, &csv)?;
 
         Ok(destino.to_string_lossy().to_string())

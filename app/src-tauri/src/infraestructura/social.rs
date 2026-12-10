@@ -186,7 +186,7 @@ pub async fn operacion_social(
         "listar_grupos" => cliente.get(format!("{base}/grupos")),
         "crear_grupo" => cliente.post(format!("{base}/grupos")).json(&json!({"nombre":datos.get("nombre"),"descripcion":datos.get("descripcion"),"moneda":datos.get("moneda"),"actividad":datos.get("actividad")})),
         "registrar_gasto" => cliente.post(format!("{base}/grupos/{}/gastos", id()?)).json(&json!({"concepto":datos.get("concepto"),"monto":datos.get("monto"),"fecha":datos.get("fecha"),"pagado_por":datos.get("pagado_por"),"regla":datos.get("regla"),"participantes":datos.get("participantes")})),
-        "detalle_grupo" => cliente.get(format!("{base}/grupos/{}", id()?)),
+        "detalle_grupo" | "exportar_resumen_grupo" => cliente.get(format!("{base}/grupos/{}", id()?)),
         "invitar_grupo" => cliente.post(format!("{base}/grupos/{}/miembros", id()?)).json(&json!({"usuario_id":datos.get("usuario_id")})),
         "responder_grupo" => cliente.post(format!("{base}/grupos/{}/miembros/yo/respuesta", id()?)).json(&json!({"aceptar":datos.get("aceptar")})),
         _ => return Err(ErrorAuth::general("Operación no disponible.")),
@@ -215,13 +215,41 @@ pub async fn operacion_social(
                 .unwrap_or("No se pudo completar la operación."),
         ));
     }
-    if response.status() == reqwest::StatusCode::NO_CONTENT {
+    if response.status() == reqwest::StatusCode::NO_CONTENT && accion != "exportar_resumen_grupo" {
         return Ok(Value::Null);
     }
     let body: Value = response
         .json()
         .await
         .map_err(|_| ErrorAuth::general("No se pudo leer la respuesta del servidor."))?;
+    // Si queremos exportar usamos los datos que acabamos de recibir
+    if accion == "exportar_resumen_grupo" {
+        let grupo_id = id()?.to_string();
+
+        let ruta = match datos.get("ruta") {
+            Some(Value::String(r)) => Some(r.clone()),
+            None | Some(Value::Null) => None,
+            _ => {
+                return Err(ErrorAuth {
+                    campo: "ruta".into(),
+                    mensaje: "La ruta del archivo no es valida.".into(),
+                });
+            }
+        };
+
+        // Vemos si seguimos en la misma sesion
+        if auth.sesion_actual()?.usuario_id != sesion.usuario_id {
+            return Err(ErrorAuth::general("La sesion cambio."));
+        }
+
+        return crate::exportar_resumen_grupo::guardar_resumen_grupo(
+            body,
+            grupo_id,
+            ruta,
+            app_state.app_dir.join("informes"),
+        )
+        .await;
+    }
     if accion == "detalle_grupo" || accion == "listar_grupos" {
         let grupos: Vec<&Value> = if accion == "detalle_grupo" {
             vec![&body]

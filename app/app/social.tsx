@@ -888,6 +888,78 @@ export default function PantallaSocial({
                   );
                 })}
               </section>
+              <details className="form-card social-wide" key={detalle.id}>
+                <summary>Exportar resumen de {detalle.nombre}</summary>
+
+                <p>
+                  El resumen incluye los gastos, las partes y los balances.
+                </p>
+
+                <form onSubmit={(e) => {
+                  e.preventDefault();
+
+                  if (ocupado) {
+                    return;
+                  }
+
+                  // Leemos lo que puso el usuario
+                  const campos = new FormData(e.currentTarget);
+                  const valor = campos.get("ruta");
+                  const grupo = detalle.id;
+
+                  let ruta = "";
+
+                  if (typeof valor === "string") {
+                    ruta = valor;
+                  }
+
+                  async function guardar() {
+                    // Armamos la peticion
+                    const datos = {
+                      id: grupo,
+                      ruta: ruta
+                    };
+
+                    // Guardamos los datos del grupo
+                    const resp = await llamar<{ ruta: string }>(
+                      "exportar_resumen_grupo", datos
+                    );
+
+                    // Avisamos donde quedo el archivo
+                    const mensaje = "Se guardó en " + resp.ruta;
+                    setAviso(mensaje);
+                  }
+
+                  void ejecutar(guardar);
+                }}>
+
+                  <label className="form-label">
+                    ¿Dónde quieres guardarlo?
+                    <input name="ruta" type="text"
+                      className="form-control" disabled={ocupado} />
+                  </label>
+
+                  <small>
+                    Puedes dejar este campo vacío para guardarlo en informes.
+                    Si no, escribe la ruta completa del archivo .csv.
+                  </small>
+
+                  <p>El archivo se guarda sin cifrar.</p>
+
+                  <p>
+                    Formato UTF-8, separado por punto y coma (;).
+                    Los montos llevan punto decimal.
+                  </p>
+
+                  <p>Debes tener conexión para exportar.</p>
+
+                  <button className="btn btn-primary social-submit"
+                    disabled={ocupado} type="submit">
+                    {ocupado ? "Guardando..." : "Guardar CSV"}
+                  </button>
+
+                </form>
+              </details>
             </div>
           ) : (
             <div className="social-grid">

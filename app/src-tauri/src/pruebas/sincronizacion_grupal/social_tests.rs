@@ -29,7 +29,21 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
             estado,
             [(axum::http::header::CONNECTION, "close")],
             Json(
-                json!({"id":"00000000-0000-0000-0000-000000000001", "moneda":"USD", "grupos":[{"id":"00000000-0000-0000-0000-000000000001","moneda":"USD"}], "mensaje":"rechazo"}),
+                json!({
+                    "id": "00000000-0000-0000-0000-000000000001",
+                    "nombre": "Grupo de prueba",
+                    "moneda": "USD",
+                    "miembros": [],
+                    "gastos": [],
+                    "balances": [],
+                    "grupos": [
+                        {
+                            "id": "00000000-0000-0000-0000-000000000001",
+                            "moneda": "USD"
+                        }
+                    ],
+                    "mensaje": "rechazo"
+                }),
             ),
         )
     }
@@ -122,6 +136,89 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         .await
         .is_err()
     );
+    let ruta_csv = std::env::temp_dir().join(
+        format!("resumen-grupo-{}.csv", Uuid::new_v4()),
+    );
+
+    let datos_csv = json!({
+        "id": id,
+        "ruta": ruta_csv.to_string_lossy().to_string()
+    });
+
+    // Exportamos el grupo con una sesion activa
+    let resultado = operacion_social(
+        "exportar_resumen_grupo".into(),
+        datos_csv.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        resultado["ruta"].as_str(),
+        ruta_csv.to_str()
+    );
+
+    let contenido = std::fs::read_to_string(&ruta_csv).unwrap();
+
+    assert!(contenido.contains("Grupo de prueba"));
+    assert!(contenido.contains("balance"));
+
+    // No deberiamos poder reemplazar el archivo anterior
+    assert!(
+        operacion_social(
+            "exportar_resumen_grupo".into(),
+            datos_csv.clone(),
+            app.state(),
+            app.state(),
+            app.state(),
+        )
+        .await
+        .is_err()
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(&ruta_csv).unwrap(),
+        contenido
+    );
+
+    std::fs::remove_file(&ruta_csv).unwrap();
+
+    // El servidor rechaza al usuario que no tiene acceso al grupo
+    modo.store(404, Ordering::SeqCst);
+
+    assert!(
+        operacion_social(
+            "exportar_resumen_grupo".into(),
+            datos_csv.clone(),
+            app.state(),
+            app.state(),
+            app.state(),
+        )
+        .await
+        .is_err()
+    );
+
+    assert!(!ruta_csv.exists());
+
+    // Tampoco exportamos si la sesion esta vencida
+    modo.store(401, Ordering::SeqCst);
+
+    let error = operacion_social(
+        "exportar_resumen_grupo".into(),
+        datos_csv,
+        app.state(),
+        app.state(),
+        app.state(),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(error.campo, "sesion");
+    assert!(!ruta_csv.exists());
+    
     modo.store(401, Ordering::SeqCst);
     assert!(
         operacion_social(
