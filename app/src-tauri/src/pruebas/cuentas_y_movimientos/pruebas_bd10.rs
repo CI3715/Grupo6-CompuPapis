@@ -2144,3 +2144,228 @@ fn importar_respaldo_cifrado_con_valoraciones_y_datos_locales() {
     assert_eq!(destino.obtener_eventos().unwrap(), guardados);
     assert_eq!(graficas_respaldo(&destino, desde, hasta, None), todo);
 }
+
+#[test]
+fn actualizar_libro_anterior_con_valoraciones() {
+    use rusqlite::{Connection, params};
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros version anterior", "EUR");
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "ingreso", "100.00", "2026-10-15", "Salario", "Pago");
+    let gasto = movimiento(&mut repo, &euros, "gasto", "20.00", "2026-10-20", "Alimentación", "Comida");
+
+    ejecutar_corregir_movimiento_con_puertos(
+        &mut repo, &euros, &gasto, "15.00", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.30", "2026-10-10", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let desde = "2026-10-01";
+    let hasta = "2026-10-31";
+    let antes = graficas_respaldo(&repo, desde, hasta, None);
+    let completos = repo.obtener_eventos().unwrap();
+    let dispositivo = repo.dispositivo_id().unwrap();
+
+    // Dejamos los eventos que podia guardar la version anterior
+    let mut viejos = Vec::new();
+
+    for ev in &completos {
+        if ev.tipo != "ValoracionIngresoFijada" {
+            viejos.push(ev.clone());
+        }
+    }
+
+    let nuevas = fijaciones_faltantes(&viejos).unwrap();
+
+    assert_eq!(nuevas.len(), 1);
+    assert_eq!(nuevas[0].tipo, "ValoracionIngresoFijada");
+    assert!(completos.contains(&nuevas[0]));
+
+    // Armamos una bd anterior sin las tablas que no necesitamos para esta prueba
+    let dir_viejo = LibroPrueba::nuevo();
+    let ruta = dir_viejo.0.join("libro.sqlite");
+    let conn = Connection::open(&ruta).unwrap();
+
+    conn.execute_batch(
+        "CREATE TABLE eventos_libro (
+            id TEXT PRIMARY KEY, tipo TEXT NOT NULL, momento_registro TEXT NOT NULL,
+            dispositivo_origen TEXT NOT NULL, datos_json TEXT NOT NULL
+         );
+         CREATE TABLE config_local (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);",
+    ).unwrap();
+
+    conn.execute("INSERT INTO config_local VALUES ('dispositivo_id', ?1)", [&dispositivo]).unwrap();
+
+    for ev in &viejos {
+        conn.execute(
+            "INSERT INTO eventos_libro VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![ev.id, ev.tipo, ev.momento_registro.to_rfc3339(), ev.dispositivo_origen, ev.datos_json],
+        ).unwrap();
+    }
+
+    drop(conn);
+
+    let repo = dir_viejo.abrir();
+    let guardados = repo.obtener_eventos().unwrap();
+
+    assert_eq!(guardados.len(), viejos.len() + nuevas.len());
+    assert_eq!(&guardados[..viejos.len()], viejos.as_slice());
+    assert_eq!(&guardados[viejos.len()..], nuevas.as_slice());
+    assert_eq!(repo.dispositivo_id().unwrap(), dispositivo);
+    assert_eq!(graficas_respaldo(&repo, desde, hasta, None), antes);
+
+    assert_eq!(Decimal::from_str_exact(antes[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::new(24050, 2));
+    assert_eq!(Decimal::from_str_exact(antes[1]["total"].as_str().unwrap()).unwrap(), Decimal::from(18));
+    assert_eq!(Decimal::from_str_exact(antes[2]["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(120));
+    assert_eq!(Decimal::from_str_exact(antes[2]["totalNeto"].as_str().unwrap()).unwrap(), Decimal::from(102));
+
+    // Si abrimos de nuevo no deben salir mas valoraciones
+    drop(repo);
+    let repo = dir_viejo.abrir();
+
+    assert_eq!(repo.obtener_eventos().unwrap(), guardados);
+    assert_eq!(graficas_respaldo(&repo, desde, hasta, None), antes);
+    assert!(fijaciones_faltantes(&guardados).unwrap().is_empty());
+}
+
+#[test]
+fn actualizar_sin_perder_datos_de_sincronizacion() {
+    use crate::sqlite_repo::migrar_libro_anterior;
+    use rusqlite::Connection;
+
+    let dir = LibroPrueba::nuevo();
+    let anterior = dir.0.join("com.tauri.dev/cuentas_claras.sqlite");
+    let nueva = dir.0.join("com.compupapis.cuentasclaras/cuentas_claras.sqlite");
+    let mut repo = RepositorioSqlite::inicializar(anterior.clone()).unwrap();
+    let wal = Connection::open(&anterior).unwrap();
+
+    wal.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+
+    let banco = cuenta(&mut repo, "Banco actualizacion", "USD");
+    movimiento(&mut repo, &banco, "ingreso", "20.00", "2026-10-15", "Salario", "Pago");
+
+    let dispositivo = repo.dispositivo_id().unwrap();
+    let usuario = uuid::Uuid::new_v4().to_string();
+    let mut grupos = repo.para_usuario(&usuario).unwrap();
+
+    // Guardamos datos de grupo que aun no se han sincronizado
+    grupos.guardar_moneda_grupo("viaje", "USD").unwrap();
+    grupos.elegir_cuenta_grupo_verificada("viaje", &banco).unwrap();
+    grupos.encolar_gasto("gasto-actualizacion", "viaje", "Taxi", "15.00", "{}").unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-actualizacion".into(),
+        cursor: 1,
+        tipo: "gasto_grupo".into(),
+        grupo_id: "otro-grupo".into(),
+        grupo_nombre: "Otro grupo".into(),
+        gasto_id: "otro-gasto".into(),
+        concepto: "Cena".into(),
+        fecha: "2026-10-25".into(),
+        moneda: "USD".into(),
+        monto_parte: "7.25".into(),
+        incluye_centimos_redondeo: false,
+    };
+
+    assert_eq!(grupos.aplicar_lote_cambios(1, vec![parte]).unwrap(), 0);
+
+    let cola = serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap();
+    let pendientes = serde_json::to_value(grupos.listar_pendientes_aplicar().unwrap()).unwrap();
+    let cursor = grupos.obtener_cursor_sincronizacion().unwrap();
+
+    assert_eq!(cursor, 1);
+
+    // Dejamos tambien las marcas de la sincronizacion personal
+    let eventos = repo.obtener_eventos().unwrap();
+    let ids = vec![eventos[0].id.clone()];
+    let lotes = vec!["lote-prueba".to_string()];
+
+    repo.confirmar_publicacion_sync("destino-prueba", &lotes, &ids, "2026-12-01T12:00:00Z").unwrap();
+
+    let enviados = repo.eventos_enviados_destino("destino-prueba").unwrap();
+    let leidos = repo.lotes_leidos_destino("destino-prueba").unwrap();
+
+    let desde = "2026-10-01";
+    let hasta = "2026-10-31";
+    let antes = graficas_respaldo(&repo, desde, hasta, None);
+
+    // Pasamos el libro a la nueva carpeta y vemos que siga todo ahi
+    migrar_libro_anterior(&anterior, &nueva).unwrap();
+
+    let mut destino = RepositorioSqlite::inicializar(nueva.clone()).unwrap();
+
+    assert_eq!(destino.obtener_eventos().unwrap(), eventos);
+    assert_eq!(destino.dispositivo_id().unwrap(), dispositivo);
+    assert_eq!(graficas_respaldo(&destino, desde, hasta, None), antes);
+    assert_eq!(destino.eventos_enviados_destino("destino-prueba").unwrap(), enviados);
+    assert_eq!(destino.lotes_leidos_destino("destino-prueba").unwrap(), leidos);
+
+    let grupos_nuevos = destino.para_usuario(&usuario).unwrap();
+
+    assert_eq!(grupos_nuevos.obtener_cuenta_grupo("viaje").unwrap().as_deref(), Some(banco.as_str()));
+    assert_eq!(grupos_nuevos.obtener_moneda_grupo("viaje").unwrap().as_deref(), Some("USD"));
+    assert_eq!(serde_json::to_value(grupos_nuevos.listar_cola_gastos().unwrap()).unwrap(), cola);
+    assert_eq!(serde_json::to_value(grupos_nuevos.listar_pendientes_aplicar().unwrap()).unwrap(), pendientes);
+    assert_eq!(grupos_nuevos.obtener_cursor_sincronizacion().unwrap(), cursor);
+
+    // Una segunda migracion no debe tapar lo que guardamos en la nueva bd
+    movimiento(&mut destino, &banco, "gasto", "5.00", "2026-10-28", "Alimentación", "Compra nueva");
+
+    let guardados = destino.obtener_eventos().unwrap();
+
+    migrar_libro_anterior(&anterior, &nueva).unwrap();
+
+    assert_eq!(destino.obtener_eventos().unwrap(), guardados);
+    assert_eq!(repo.obtener_eventos().unwrap(), eventos);
+
+    let despues = graficas_respaldo(&destino, desde, hasta, None);
+
+    assert_eq!(Decimal::from_str_exact(despues[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::from(115));
+}
+
+#[test]
+fn actualizar_bd_no_deja_cambios_a_medias() {
+    use rusqlite::Connection;
+
+    let dir = LibroPrueba::nuevo();
+    let ruta = dir.0.join("libro.sqlite");
+    let conn = Connection::open(&ruta).unwrap();
+
+    // Simulamos una bd vieja que tiene una fecha que no podemos leer
+    conn.execute_batch(
+        "CREATE TABLE eventos_libro (
+            id TEXT PRIMARY KEY, tipo TEXT NOT NULL, momento_registro TEXT NOT NULL,
+            dispositivo_origen TEXT NOT NULL, datos_json TEXT NOT NULL
+         );
+         INSERT INTO eventos_libro VALUES ('evento-prueba', 'CuentaCreada', 'fecha mala', 'prueba', '{}');",
+    ).unwrap();
+
+    drop(conn);
+
+    assert!(RepositorioSqlite::inicializar(ruta.clone()).is_err());
+
+    let conn = Connection::open(&ruta).unwrap();
+
+    // Si falla la lectura no deben quedar tablas nuevas ni cambiar el evento
+    let cant: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+        [], |fila| fila.get(0),
+    ).unwrap();
+
+    assert_eq!(cant, 1);
+
+    let fecha: String = conn.query_row(
+        "SELECT momento_registro FROM eventos_libro WHERE id = 'evento-prueba'",
+        [], |fila| fila.get(0),
+    ).unwrap();
+
+    assert_eq!(fecha, "fecha mala");
+}

@@ -58,3 +58,9 @@ Importamos cada respaldo en un libro de prueba distinto y ponemos el rango del 0
 ## Revisar los datos despues de importar
 
 La prueba `importar_respaldo_anual_y_consultar_informes` genera los 2 archivos con Node en carpetas temporales, los importa en SQLite y revisa las 3 graficas, pero se ejecuta aparte de las pruebas normales porque necesita Node. La prueba `importar_respaldo_cifrado_con_valoraciones_y_datos_locales` ve que se mantengan las tasas de los movimientos y que no se pierdan los datos que ya tenia el libro.
+
+## Al actualizar la app
+
+Al instalar una version nueva usamos el mismo archivo `cuentas_claras.sqlite`. Si venimos de una version con el identificador `com.tauri.dev`, se copia el libro a la carpeta del identificador actual sin borrar el anterior ni pisar una BD que ya exista.
+
+Para probar la actualizacion instalamos una version anterior, guardamos algunos movimientos, tasas y presupuestos y sacamos un respaldo, luego cerramos la app e instalamos la nueva version encima, sin desinstalar ni borrar los datos, despues volvemos a abrir y revisamos las cuentas y las 3 graficas con las mismas fechas. Tambien revisamos que los gastos pendientes sigan ahi y que podamos guardar otro movimiento, pero ojo, esto lo hacemos es en una instalacion de prueba, no en el libro personal.

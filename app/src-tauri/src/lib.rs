@@ -1084,9 +1084,14 @@ pub fn run() {
             http_client: reqwest::Client::new(),
         })
         .setup(|app| {
-            let app_dir = match std::env::var("CUENTAS_CLARAS_DATA_DIR") {
-                Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
-                _ => app
+            let ruta_configurada = match std::env::var("CUENTAS_CLARAS_DATA_DIR") {
+                Ok(dir) if !dir.trim().is_empty() => Some(dir),
+                _ => None,
+            };
+
+            let app_dir = match &ruta_configurada {
+                Some(dir) => PathBuf::from(dir.as_str()),
+                None => app
                     .path()
                     .app_data_dir()
                     .expect("No se pudo obtener app_data_dir"),
@@ -1097,7 +1102,7 @@ pub fn run() {
                 .unwrap_or_else(|_| "http://127.0.0.1:8000".to_string());
             println!("===> RUTA DE SQLITE: {:?}", db_path);
 
-            if std::env::var("CUENTAS_CLARAS_DATA_DIR").is_err()
+            if ruta_configurada.is_none()
                 && let Ok(directorio_datos) = app.path().data_dir()
             {
                 let anterior = directorio_datos
