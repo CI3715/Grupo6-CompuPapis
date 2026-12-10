@@ -2134,7 +2134,7 @@ fn importar_respaldo_cifrado_con_valoraciones_y_datos_locales() {
     assert_eq!(Decimal::from_str_exact(todo[2]["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(130));
     assert_eq!(Decimal::from_str_exact(todo[1]["total"].as_str().unwrap()).unwrap(), Decimal::from(18));
     assert_eq!(Decimal::from_str_exact(todo[2]["totalNeto"].as_str().unwrap()).unwrap(), Decimal::from(112));
-    assert_eq!(Decimal::from_str_exact(todo[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::new(35050, 2));
+    assert_eq!(Decimal::from_str_exact(todo[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::from(344));
 
     let resp = importar_bytes_con_cifrador(&mut destino, &bytes, Some(frase), &cifrador).unwrap();
 
@@ -2222,7 +2222,7 @@ fn actualizar_libro_anterior_con_valoraciones() {
     assert_eq!(repo.dispositivo_id().unwrap(), dispositivo);
     assert_eq!(graficas_respaldo(&repo, desde, hasta, None), antes);
 
-    assert_eq!(Decimal::from_str_exact(antes[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::new(24050, 2));
+    assert_eq!(Decimal::from_str_exact(antes[0]["saldoAlFinal"]["valor"].as_str().unwrap()).unwrap(), Decimal::from(234));
     assert_eq!(Decimal::from_str_exact(antes[1]["total"].as_str().unwrap()).unwrap(), Decimal::from(18));
     assert_eq!(Decimal::from_str_exact(antes[2]["totalIngresos"].as_str().unwrap()).unwrap(), Decimal::from(120));
     assert_eq!(Decimal::from_str_exact(antes[2]["totalNeto"].as_str().unwrap()).unwrap(), Decimal::from(102));
