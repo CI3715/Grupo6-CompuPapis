@@ -57,6 +57,26 @@ fn cargar_entorno() {
     }
 }
 
+// Construye la dirección host:puerto desde variables opcionales o devuelve error si el puerto es inválido
+pub(crate) fn resolver_direccion_servidor(
+    host: Option<&str>,
+    port: Option<&str>,
+) -> Result<String, String> {
+    let host_final = match host.map(str::trim) {
+        Some(valor) if !valor.is_empty() => valor,
+        _ => "0.0.0.0",
+    };
+
+    let puerto_final: u16 = match port.map(str::trim) {
+        Some(valor) if !valor.is_empty() => valor.parse::<u16>().map_err(|_| {
+            format!("PORT inválido: '{valor}'. Debe ser un número entero entre 0 y 65535")
+        })?,
+        _ => 8000,
+    };
+
+    Ok(format!("{host_final}:{puerto_final}"))
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     cargar_entorno();
@@ -73,8 +93,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let estado = auth::State::new(pool, secret).con_modo_demostracion(modo_demostracion);
     let app = construir_app(estado);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8000").await?;
-    println!("Servidor activo en http://127.0.0.1:8000");
+    let host = std::env::var("HOST").ok();
+    let port = std::env::var("PORT").ok();
+    let direccion = resolver_direccion_servidor(host.as_deref(), port.as_deref())?;
+
+    let listener = tokio::net::TcpListener::bind(&direccion).await?;
+    println!("Servidor activo en http://{direccion}");
     axum::serve(listener, app).await?;
     Ok(())
 }
