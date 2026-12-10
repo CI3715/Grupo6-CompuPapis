@@ -1,5 +1,9 @@
 #[path = "infraestructura/autenticacion.rs"]
 mod autenticacion;
+// Agrupa módulos de infraestructura sin crear un archivo mod.rs adicional
+pub mod infraestructura {
+    pub mod config_servidor;
+}
 mod diagnostico_libro;
 pub mod respaldo;
 pub mod sincronizacion;
@@ -1158,8 +1162,7 @@ pub fn run() {
             };
             let db_path = app_dir.join("cuentas_claras.sqlite");
             let ruta_token_fallback = app_dir.join(".sesion_token");
-            let server_url = std::env::var("CUENTAS_CLARAS_API_URL")
-                .unwrap_or_else(|_| "http://127.0.0.1:8000".to_string());
+            let server_url = infraestructura::config_servidor::url_servidor_actual();
             println!("===> RUTA DE SQLITE: {:?}", db_path);
 
             if ruta_configurada.is_none()
