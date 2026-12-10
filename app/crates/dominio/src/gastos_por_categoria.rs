@@ -1,8 +1,9 @@
 use crate::informe_gastos::construir_informe_gastos_historico;
+use crate::tasas_informes::{agrupar_avisos_gastos, avisos_presupuestos};
 use crate::{
     CambioPresupuesto, DatosInformes, ErrorDominio, ErrorInformeGastos,
     InformeGastosPorCategoria, PresupuestoMensual, RangoFechasInforme,
-    normalizar_nombre_categoria,
+    TasasFaltantesMes, TasasFaltantesPresupuesto, normalizar_nombre_categoria,
 };
 use chrono::{Datelike, Duration};
 use std::collections::HashMap;
@@ -17,6 +18,8 @@ pub struct LimitesMesInforme {
 pub struct DatosGastosPorCategoria {
     pub informe: InformeGastosPorCategoria,
     pub limites_por_mes: Vec<LimitesMesInforme>,
+    pub tasas_faltantes_por_mes: Vec<TasasFaltantesMes>,
+    pub tasas_faltantes_presupuestos: Vec<TasasFaltantesPresupuesto>,
 }
 
 fn limites_del_periodo(
@@ -110,8 +113,13 @@ pub fn calcular_gastos_por_categoria(
         rango, id, nombre, &datos.datos_gastos, presupuestos,
     )?;
 
+    let faltantes = agrupar_avisos_gastos(&informe.tasas_faltantes)?;
+
+    let pendientes = avisos_presupuestos(&informe)?;
     Ok(DatosGastosPorCategoria {
         informe,
         limites_por_mes: limites,
+        tasas_faltantes_por_mes: faltantes,
+        tasas_faltantes_presupuestos: pendientes,
     })
 }

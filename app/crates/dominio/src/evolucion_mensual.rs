@@ -30,13 +30,7 @@ impl TotalesEvolucion {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TasaFaltanteEvolucion {
-    pub origen: String,
-    pub destino: String,
-    pub fecha: NaiveDate,
-    pub mensaje: String,
-}
+pub type TasaFaltanteEvolucion = crate::TasaFaltanteInforme;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MesEvolucion {

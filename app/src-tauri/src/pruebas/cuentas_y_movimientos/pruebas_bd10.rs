@@ -947,3 +947,123 @@ fn patrimonio_mensual_tasa_inversa_y_faltante() {
     assert_eq!(filtrado.cierres[0].valoracion.total_en_base, Some(Decimal::from(100)));
     assert!(filtrado.cierres[0].valoracion.tasas_faltantes.is_empty());
 }
+
+
+#[test]
+fn tasas_faltantes_de_los_informes_por_mes() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let banco = cuenta(&mut repo, "Banco tasas", "USD");
+    let euros = cuenta(&mut repo, "Euros tasas", "EUR");
+
+    movimiento(&mut repo, &euros, "gasto", "5.00", "2026-10-15", "Alimentación", "Comida 1");
+    movimiento(&mut repo, &euros, "gasto", "6.00", "2026-10-15", "Alimentación", "Comida 2");
+    movimiento(&mut repo, &euros, "ingreso", "10.00", "2026-10-15", "Salario", "Pago");
+    movimiento(&mut repo, &euros, "gasto", "4.00", "2026-10-20", "Alimentación", "Comida 3");
+
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.20", "2026-11-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "20.00", "2026-11-15", "Alimentación", "Comida 4");
+
+    let desde = dia_cierre("2026-10-01");
+    let hasta = dia_cierre("2026-11-30");
+    let rango = RangoFechasInforme { desde, hasta };
+    let antes = repo.obtener_eventos().unwrap();
+
+    // Octubre queda pendiente pero Noviembre se puede calcular
+    let saldos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+    let avisos = saldos.tasas_faltantes_por_mes();
+
+    assert_eq!(avisos.len(), 1);
+    assert_eq!(avisos[0].mes, "2026-10");
+    assert_eq!(avisos[0].tasas_faltantes.len(), 1);
+    assert_eq!(avisos[0].tasas_faltantes[0].fecha, dia_cierre("2026-10-31"));
+    assert!(saldos.cierres[0].valoracion.total_en_base.is_none());
+    assert!(saldos.cierres[1].valoracion.total_en_base.is_some());
+
+    let evolucion = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let avisos = evolucion.tasas_faltantes_por_mes();
+
+    assert_eq!(avisos.len(), 1);
+    assert_eq!(avisos[0].mes, "2026-10");
+    assert_eq!(avisos[0].tasas_faltantes.len(), 2);
+    assert!(evolucion.meses[0].totales_en_base.is_none());
+    assert_eq!(evolucion.meses[1].totales_en_base.as_ref().unwrap().gastos, Decimal::from(24));
+
+    // No repetimos la tasa del 15 pero si mostramos la del 20
+    let gastos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    assert_eq!(gastos.tasas_faltantes_por_mes, avisos);
+    assert_eq!(avisos[0].tasas_faltantes[0].origen, "EUR");
+    assert_eq!(avisos[0].tasas_faltantes[0].destino, "USD");
+    assert_eq!(avisos[0].tasas_faltantes[0].fecha, dia_cierre("2026-10-15"));
+    assert_eq!(avisos[0].tasas_faltantes[1].fecha, dia_cierre("2026-10-20"));
+    assert!(gastos.informe.total_general_en_base.is_none());
+
+    assert!(consultar_gastos_por_categoria(&repo, rango, Some(&banco)).unwrap().tasas_faltantes_por_mes.is_empty());
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    // Pusimos la tasa que nos faltaba
+    ejecutar_registrar_tasa(
+        &mut repo, "EUR", "USD", "1.10", "2026-10-01", "manual", "prueba", &RELOJ, &GeneradorUuid,
+    ).unwrap();
+
+    let saldos = consultar_saldos_mensuales(&repo, desde, hasta, hasta).unwrap();
+    let evolucion = consultar_evolucion_mensual(&repo, desde, hasta, hasta).unwrap();
+    let gastos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    assert!(saldos.tasas_faltantes_por_mes().is_empty());
+    assert!(evolucion.tasas_faltantes_por_mes().is_empty());
+    assert!(gastos.tasas_faltantes_por_mes.is_empty());
+    assert_eq!(gastos.informe.total_general_en_base.unwrap().cantidad(), Decimal::new(4050, 2));
+}
+
+#[test]
+fn tasas_faltantes_del_presupuesto_van_aparte() {
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+    use cuentas_claras_aplicacion::tasas_monedas::ejecutar_cambiar_moneda_base;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros limites", "EUR");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo, "Viaje tasas", "gasto", None, "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    let sub = crear_categoria_jerarquica(
+        &mut repo, "Hotel tasas", "gasto", Some(&cat), "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap().id;
+
+    definir_presupuesto(&mut repo, &cat, "100.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+    definir_presupuesto(&mut repo, &sub, "40.00", "USD", Some(80), "prueba", &INICIO, &GeneradorUuid).unwrap();
+
+    ejecutar_cambiar_moneda_base(&mut repo, "EUR", "prueba", &RELOJ, &GeneradorUuid).unwrap();
+
+    movimiento(&mut repo, &euros, "gasto", "20.00", "2026-10-15", &sub, "Hotel");
+
+    let rango = RangoFechasInforme::mes_en_curso(dia_cierre("2026-10-15"));
+    let datos = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    // Tenemos el gasto en euros aunque no podamos compararlo con los limites en dolares
+    assert_eq!(datos.informe.total_general_en_base.as_ref().unwrap().cantidad(), Decimal::from(20));
+    assert!(datos.tasas_faltantes_por_mes.is_empty());
+    assert_eq!(datos.tasas_faltantes_presupuestos.len(), 2);
+
+    for id in [&cat, &sub] {
+        let p = datos.tasas_faltantes_presupuestos.iter().find(|p| &p.categoria_id == id).unwrap();
+
+        assert_eq!(p.meses.len(), 1);
+        assert_eq!(p.meses[0].mes, "2026-10");
+        assert_eq!(p.meses[0].tasas_faltantes.len(), 1);
+
+        let tasa = &p.meses[0].tasas_faltantes[0];
+
+        assert_eq!(tasa.origen, "EUR");
+        assert_eq!(tasa.destino, "USD");
+        assert_eq!(tasa.fecha, dia_cierre("2026-10-15"));
+    }
+}
