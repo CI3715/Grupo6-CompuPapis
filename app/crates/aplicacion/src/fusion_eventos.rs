@@ -77,6 +77,10 @@ pub fn preparar_fusion(
                     && libro[indice].tipo == "ValoracionGastoFijada"
                 {
                     "El gasto tiene otra valoracion en este dispositivo; se conservo la local."
+                } else if evento.tipo == "ValoracionIngresoFijada"
+                    && libro[indice].tipo == "ValoracionIngresoFijada"
+                {
+                    "El ingreso tiene otra valoracion en este dispositivo; se conservo la local."
                 } else if evento.tipo == "GastoDeGrupoAplicado"
                     && libro[indice].tipo == "GastoDeGrupoAplicado"
                 {

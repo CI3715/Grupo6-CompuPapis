@@ -110,13 +110,17 @@ pub struct ResultadoFusion {
 /// momento de registro, luego dispositivo de origen, luego identificador.
 pub fn ordenar_eventos_determinista(eventos: &[EventoLibro]) -> Vec<&EventoLibro> {
     let mut ordenados: Vec<&EventoLibro> = eventos.iter().collect();
+    ordenar_referencias_eventos(&mut ordenados);
+    ordenados
+}
+
+pub(crate) fn ordenar_referencias_eventos(ordenados: &mut [&EventoLibro]) {
     ordenados.sort_by(|a, b| {
         a.momento_registro
             .cmp(&b.momento_registro)
             .then_with(|| a.dispositivo_origen.cmp(&b.dispositivo_origen))
             .then_with(|| a.id.cmp(&b.id))
     });
-    ordenados
 }
 
 /// Compara si dos eventos con el mismo identificador tienen el mismo contenido lógico.

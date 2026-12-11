@@ -14,6 +14,8 @@ import DiagnosticoLibro from "@/app/diagnostico-libro";
 import PantallaSocial from "@/app/social";
 import SugerenciaCategoriaBanner from "@/app/SugerenciaCategoriaBanner";
 import PantallaTasas from "@/app/tasas";
+import PantallaInformes from "@/app/informes";
+import PantallaAcerca from "@/app/version";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
 import {
@@ -665,6 +667,8 @@ export default function MisCuentasPage() {
         onIr={() => irAPantalla("tasas")}
       />
     );
+  } else if (pantalla === "informes") {
+    contenidoPantalla = <PantallaInformes onIrTasas={() => irAPantalla("tasas")} />;
   } else if (pantalla === "tasas") {
     contenidoPantalla = (
       <PantallaTasas
@@ -696,6 +700,8 @@ export default function MisCuentasPage() {
         informeInicial={informeSyncPersonal}
       />
     );
+  } else if (pantalla === "version") {
+    contenidoPantalla = <PantallaAcerca />;  
   } else if (cuentaSeleccionadaId && cuentaSeleccionada && detalleCuenta) {
     contenidoPantalla = (
       <main className="page-view">
