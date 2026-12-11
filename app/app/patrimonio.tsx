@@ -236,8 +236,15 @@ export default function PantallaPatrimonio({
       </section>
 
       {error && (
-        <div className="error-alert" role="alert">
-          {error.mensaje}
+        <div className="error-alert error-alert-with-action" role="alert">
+          <span>{error.mensaje}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            onClick={() => setVersion((v) => v + 1)}
+          >
+            Reintentar
+          </button>
         </div>
       )}
 
@@ -371,10 +378,30 @@ export default function PantallaPatrimonio({
         )}
       </section>
 
+<<<<<<< HEAD
       {patrimonio && !consolidado && (!filtrada || filas.length > 0) && (
         <div className="warning-alert" role="alert">
           <strong>No se puede mostrar el total consolidado.</strong>
           {faltantes.map((f) => (
+=======
+      {patrimonio && !consolidado && (
+        <div
+          className="warning-alert"
+          role="alert"
+          aria-label="Tasas faltantes para consolidar patrimonio"
+        >
+          <div className="budget-missing-rate-header">
+            <strong>No se puede mostrar el total consolidado.</strong>
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              onClick={onIr}
+            >
+              Registrar tasa faltante
+            </button>
+          </div>
+          {patrimonio.faltantes.map((f) => (
+>>>>>>> 6928384 ( alinear selector de presupuestos y mejorar informes con valores exactos accesibles)
             <p key={`${f.origen}-${f.destino}`}>
               Falta una tasa de {f.origen} a {f.destino} con fecha igual o
               anterior al {formatearFecha(patrimonio.fecha)}.
@@ -383,11 +410,10 @@ export default function PantallaPatrimonio({
         </div>
       )}
 
-      {!patrimonio && (
-        <div className="warning-alert" role="status">
-          {error
-            ? "No se pudo consultar el patrimonio para esta fecha."
-            : "Consultando patrimonio…"}
+      {!patrimonio && !error && (
+        <div className="status-loading-card" role="status" aria-live="polite">
+          <span className="status-loading-dot" aria-hidden="true" />
+          <span>Consultando patrimonio consolidado…</span>
         </div>
       )}
 
@@ -426,11 +452,15 @@ export default function PantallaPatrimonio({
       {extra}
 
       {/* Subtotales por moneda */}
-      <section className="form-card">
+      <section className="form-card" aria-label="Subtotales por moneda">
         <h2 className="section-title">Subtotales por moneda</h2>
         {subtotales.length === 0 ? (
           <div className="empty-state">
-            <p className="empty-title">Sin subtotales</p>
+            <p className="empty-title">Sin subtotales para esta fecha</p>
+            <p className="empty-description">
+              Cuando registres cuentas con saldo aparecerá aquí el resumen por
+              moneda con su conversión a {base}.
+            </p>
           </div>
         ) : (
           <div className="subtotals-grid">
