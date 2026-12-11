@@ -1,0 +1,46 @@
+# Verificación de calidad, empaquetado e instalación — Entrega 10
+
+Este documento registra la auditoría de arquitectura hexagonal sobre los módulos integrados para la Entrega 10, la verificación de empaquetado y licencias, y el protocolo de pruebas de instalación limpia (`RNF-12`) y actualización por plataforma.
+
+## 1. Auditoría de arquitectura hexagonal (ADR-005)
+
+Se verificó el árbol de dependencias con `cargo tree --depth 1` y la ausencia de importaciones de infraestructura (`rusqlite`, `tauri::`, `reqwest`, `keyring`, `std::fs`) dentro de los crates del núcleo:
+
+- **`app/crates/dominio` (`cuentas-claras-dominio`):** depende únicamente de crates puros (`chrono`, `rust_decimal`, `serde`, `serde_json`, `sha2`, `thiserror`, `uuid`, `unicode-normalization`). Sin dependencias hacia `aplicacion`, Tauri, SQLite, red ni sistema de archivos.
+- **`app/crates/aplicacion` (`cuentas-claras-aplicacion`):** depende únicamente de `cuentas-claras-dominio` y utilidades puras (`chrono`, `serde`, `serde_json`, `sha2`, `thiserror`, `uuid`). Sin dependencias hacia adaptadores ni frameworks.
+- **`app/src-tauri` (`app`):** concentra los adaptadores de entrada (comandos Tauri) y salida (SQLite, cliente HTTP `reqwest`, `keyring`, sistema de archivos), apuntando siempre hacia adentro (`src-tauri` -> `aplicacion` -> `dominio`).
+
+Módulos recientes verificados dentro de esta regla: `patrimonio`, `valoracion_patrimonio`, `saldos_mensuales`, `gastos_por_categoria`, `evolucion_mensual`, `filtros_informes`, `tasas_informes`, `consultas_informes`, `datos_graficas` y `sugerencias`.
+
+## 2. Verificación de empaquetado, licencias y secretos
+
+| Criterio | Requisito | Estado | Evidencia |
+| --- | --- | --- | --- |
+| Construcción automatizada `.msi`, `.deb` y `.apk` desde el mismo commit | `ESC-11`, `RNF-11`, `RES-03` | Configurado | `.github/workflows/release.yml` |
+| Verificación automática de versión única (`tauri.conf.json`, `Cargo.toml`, `package.json` y tag `v*`) | `ESC-11` | Configurado | Job `verificar-version` en `release.yml` |
+| Firma de `.apk` mediante GitHub Secrets sin llaves en el repositorio | Deuda `D-003` | Configurado | Job `build-android` (`zipalign` + `apksigner verify`) |
+| Licencia MIT y avisos de terceros compatibles | `RNF-22` | Verificado | `LICENSE` y `THIRD-PARTY-NOTICES` |
+| Sumas `SHA-256` generadas y adjuntas al Release | `ESC-11` | Configurado | `SHA256SUMS.txt` en job `publish-release` |
+| Manuales de instalación (incluido SmartScreen) y rutas de datos por SO | `RNF-12` | Verificado | `docs/instalacion.md` |
+
+## 3. Protocolo de pruebas de instalación limpia y actualización
+
+Al generar el Release candidato (`v1.0.0`), se ejecutan estas dos pruebas en cada plataforma y se registra el resultado en la tabla:
+
+### 3.1. Prueba de instalación limpia (`RNF-12`)
+1. Descargar el instalador y `SHA256SUMS.txt` desde GitHub Releases y verificar la suma SHA-256.
+2. Instalar en una máquina o perfil limpio sin herramientas de desarrollo (sin Rust, Node.js ni código fuente).
+3. Abrir **Cuentas Claras** sin conexión a internet y comprobar la versión en la pantalla **Acerca de**.
+4. Crear una cuenta y registrar un gasto, cerrar la aplicación y volver a abrirla para confirmar persistencia en `cuentas_claras.sqlite`.
+
+### 3.2. Prueba de actualización conservando el libro
+1. Con la versión anterior instalada y al menos un movimiento guardado en `cuentas_claras.sqlite`, instalar la versión superior encima sin desinstalar.
+2. Abrir la aplicación y verificar que la versión en **Acerca de** cambió y que el saldo y los movimientos previos siguen intactos.
+
+### 3.3. Registro de resultados por plataforma
+
+| Plataforma | Artefacto | Instalación limpia (`RNF-12`) | Actualización (conserva libro) | Versión en «Acerca de» | Responsable / Fecha |
+| --- | --- | --- | --- | --- | --- |
+| Windows (x64) | `.msi` | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Maikel |
+| Linux Debian/Ubuntu (amd64) | `.deb` | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Equipo (Linux) |
+| Android (arm64) | `.apk` firmado | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Equipo (Android) |
