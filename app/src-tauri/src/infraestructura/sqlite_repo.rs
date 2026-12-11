@@ -17,6 +17,9 @@ mod sugerencias;
 #[path = "sqlite_repo/migraciones.rs"]
 mod migraciones;
 
+#[path = "sqlite_repo/integridad.rs"]
+mod integridad;
+
 const CATEGORIA_GRUPO_POR_DEFECTO: &str =
     cuentas_claras_aplicacion::sugerencias::CATEGORIA_GRUPO_POR_DEFECTO;
 
@@ -108,6 +111,8 @@ impl RepositorioSqlite {
             .map_err(|e| e.to_string())?;
         // Actualizamos la bd antes de leer los datos del libro
         migraciones::actualizar_esquema(&tx)?;
+        // Vemos si la bd quedo bien despues de actualizarla
+        integridad::revisar_bd(&tx)?;
 
         let nuevo_dispositivo = uuid::Uuid::new_v4().to_string();
 
@@ -444,33 +449,81 @@ impl RepositorioSqlite {
     }
 
     fn preparar_usuario(&self, usuario_id: &str, permitir_legado: bool) -> Result<Self, String> {
-        let id = uuid::Uuid::parse_str(usuario_id).map_err(|_| "Usuario inválido.".to_string())?;
+
+        let id = uuid::Uuid::parse_str(usuario_id)
+            .map_err(|_| "Usuario inválido.".to_string())?;
+
         let usuario = id.simple().to_string();
-        let conn = self.abrir()?;
-        let legado: i64 = conn.query_row(
+
+        let mut conn = self.abrir()?;
+
+        let tx = conn.transaction_with_behavior(
+            rusqlite::TransactionBehavior::Immediate
+        ).map_err(|e| e.to_string())?;
+
+        let legado: i64 = tx.query_row(
             "SELECT (SELECT COUNT(*) FROM cuentas_grupos) + (SELECT COUNT(*) FROM monedas_grupos) + (SELECT COUNT(*) FROM pendientes_aplicar) + (SELECT COUNT(*) FROM cola_gastos) + (SELECT COUNT(*) FROM estado_sincronizacion) + (SELECT COUNT(*) FROM categorias_grupos)",
             [], |row| row.get(0),
         ).map_err(|e| e.to_string())?;
+
         if legado > 0 && !permitir_legado {
             return Err("Hay datos de sincronización anteriores sin usuario identificado; se conservan y requieren migración antes de continuar.".into());
         }
+
         let repo = Self {
             ruta_db: self.ruta_db.clone(),
             usuario: Some(usuario),
             cache_sugerencias: Arc::clone(&self.cache_sugerencias),
         };
+
+        let mut n = 0;
+
+        // Contamos cuantas tablas tenemos de este usuario
         for tabla in TABLAS_POR_USUARIO {
-            let original: String = conn
-                .query_row(
+
+            let nombre = repo.sql(tabla);
+
+            if integridad::existe_tabla(&tx, &nombre)? {
+                n += 1;
+            }
+        }
+
+        // Si tenemos algunas tablas pero faltan otras no seguimos
+        if n != 0 && n != TABLAS_POR_USUARIO.len() {
+            return Err("Faltan tablas de sincronizacion del usuario.".into());
+        }
+
+        // Si es la primera vez que entra creamos sus tablas
+        if n == 0 {
+
+            for tabla in TABLAS_POR_USUARIO {
+
+                let original: String = tx.query_row(
                     "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1",
                     [tabla],
-                    |row| row.get(0),
-                )
-                .map_err(|e| e.to_string())?;
-            let definicion =
-                repo.sql(&original.replacen("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1));
-            conn.execute_batch(&definicion).map_err(|e| e.to_string())?;
+                    |fila| fila.get(0),
+                ).map_err(|e| e.to_string())?;
+
+                let definicion = repo.sql(
+                    &original.replacen("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+                );
+
+                tx.execute_batch(&definicion).map_err(|e| e.to_string())?;
+            }
         }
+
+        // Vemos que las tablas tengan la estructura que necesitamos
+        for tabla in TABLAS_POR_USUARIO {
+
+            let nombre = repo.sql(tabla);
+
+            integridad::revisar_tabla(&tx, &nombre, &tx, tabla)?;
+        }
+
+        integridad::revisar_datos_sociales(&tx, &repo)?;
+
+        tx.commit().map_err(|e| e.to_string())?;
+
         Ok(repo)
     }
 
@@ -498,6 +551,8 @@ impl RepositorioSqlite {
             tx.execute(&format!("DELETE FROM {tabla}"), [])
                 .map_err(|e| e.to_string())?;
         }
+        // Revisamos los datos antes de pasarlos al usuario
+        integridad::revisar_datos_sociales(&tx, &destino)?;
         tx.commit().map_err(|e| e.to_string())
     }
 

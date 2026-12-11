@@ -24,6 +24,9 @@ mod pruebas_comparacion;
 #[path = "pruebas_migraciones.rs"]
 mod pruebas_migraciones;
 
+#[path = "pruebas_integridad.rs"]
+mod pruebas_integridad;
+
 struct LibroPrueba(PathBuf);
 
 impl LibroPrueba {
