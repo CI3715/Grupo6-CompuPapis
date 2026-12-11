@@ -929,7 +929,9 @@ fn sugerir_categoria(
     cuentas_claras_aplicacion::sugerencias::sugerir_categoria_para_gasto(&*repo, &texto)
 }
 
-#[tauri::command]
+// El registro consulta y proyecta SQLite; ejecutarlo fuera del hilo principal
+// mantiene la ventana disponible mientras se completa la operación.
+#[tauri::command(async)]
 fn registrar_movimiento(
     state: State<'_, AppState>,
     cuenta_id: String,
