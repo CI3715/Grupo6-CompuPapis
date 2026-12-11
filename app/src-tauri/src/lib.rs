@@ -806,6 +806,51 @@ fn consultar_informe_gastos_por_categoria(
 }
 
 #[tauri::command]
+async fn consultar_comparacion_periodos(
+    state: State<'_, AppState>,
+    desde1: String,
+    hasta1: String,
+    desde2: String,
+    hasta2: String,
+    cuenta_id: Option<String>,
+) -> Result<domain::DatosComparacion, ErrorDominio> {
+
+    // Buscamos el repositorio donde tenemos guardado el libro
+    let repo = match state.repo.lock() {
+        Ok(r) => r.clone(),
+        Err(_) => {
+            return Err(ErrorDominio::nuevo(
+                "general", "No se pudo leer el libro.",
+            ));
+        }
+    };
+
+    // Sacamos la fecha actual con el reloj que ya usamos
+    let hoy = domain::Reloj::ahora(&RelojSistema)
+        .with_timezone(&chrono::Local)
+        .date_naive();
+
+    // Hacemos la consulta aparte para no dejar pegada la interfaz
+    tokio::task::spawn_blocking(move || {
+
+        // Mandamos las fechas y la cuenta que escogio el usuario
+        cuentas_claras_aplicacion::comparacion_periodos::consultar_comparacion_periodos(
+            &repo,
+            &desde1,
+            &hasta1,
+            &desde2,
+            &hasta2,
+            cuenta_id.as_deref(),
+            hoy,
+        )
+    })
+    .await
+    .map_err(|_| {
+        ErrorDominio::nuevo("general", "No se pudieron comparar los periodos.")
+    })?
+}
+
+#[tauri::command]
 fn sugerir_categoria(
     state: State<'_, AppState>,
     texto: String,
@@ -1199,6 +1244,7 @@ pub fn run() {
             consultar_gasto_mensual_categoria,
             consultar_avance_presupuestos,
             consultar_informe_gastos_por_categoria,
+            consultar_comparacion_periodos,
             sugerir_categoria,
             registrar_movimiento,
             corregir_movimiento,

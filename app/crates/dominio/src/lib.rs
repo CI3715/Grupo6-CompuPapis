@@ -52,6 +52,8 @@ mod valoracion_patrimonio;
 pub use valoracion_patrimonio::{SubtotalCierre, TasaFaltanteCierre, ValoracionCierre};
 mod evolucion_mensual;
 pub use evolucion_mensual::*;
+mod comparacion_periodos;
+pub use comparacion_periodos::*;
 mod gastos_por_categoria;
 pub use gastos_por_categoria::*;
 mod filtros_informes;

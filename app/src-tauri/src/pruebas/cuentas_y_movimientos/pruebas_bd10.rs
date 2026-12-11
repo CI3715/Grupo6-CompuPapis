@@ -18,6 +18,9 @@ use std::path::PathBuf;
 #[path = "pruebas_csv.rs"]
 mod pruebas_csv;
 
+#[path = "pruebas_comparacion.rs"]
+mod pruebas_comparacion;
+
 struct LibroPrueba(PathBuf);
 
 impl LibroPrueba {
