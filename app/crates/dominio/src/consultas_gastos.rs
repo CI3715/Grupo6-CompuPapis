@@ -221,13 +221,13 @@ pub fn consultar_datos_gastos(
     let desde = fecha_filtro(filtro.desde.as_deref(), "desde")?;
     let hasta = fecha_filtro(filtro.hasta.as_deref(), "hasta")?;
 
-    if let (Some(d), Some(h)) = (desde, hasta) {
-        if d > h {
-            return Err(ErrorDominio::nuevo(
-                "hasta",
-                "La fecha final es menor que la inicial.",
-            ));
-        }
+    if let (Some(d), Some(h)) = (desde, hasta)
+        && d > h
+    {
+        return Err(ErrorDominio::nuevo(
+            "hasta",
+            "La fecha final es menor que la inicial.",
+        ));
     }
 
     let mes = match filtro.mes.as_deref() {
@@ -256,10 +256,10 @@ pub fn consultar_datos_gastos(
 
     let libro = proyectar_libro(eventos)?;
 
-    if let Some(id) = &filtro.cuenta_id {
-        if !libro.cuentas.contains_key(id) {
-            return Err(ErrorDominio::nuevo("cuenta", "La cuenta no existe."));
-        }
+    if let Some(id) = &filtro.cuenta_id
+        && !libro.cuentas.contains_key(id)
+    {
+        return Err(ErrorDominio::nuevo("cuenta", "La cuenta no existe."));
     }
 
     let moneda = match &filtro.moneda {
@@ -295,32 +295,32 @@ pub fn consultar_datos_gastos(
             return false;
         }
 
-        if let Some((a, m)) = mes {
-            if g.fecha.year() != a || g.fecha.month() != m {
-                return false;
-            }
+        if let Some((a, m)) = mes
+            && (g.fecha.year() != a || g.fecha.month() != m)
+        {
+            return false;
         }
 
         if desde.is_some_and(|d| g.fecha < d) || hasta.is_some_and(|h| g.fecha > h) {
             return false;
         }
 
-        if let Some(ids) = &ids {
-            if !ids.contains(&g.categoria_id) {
-                return false;
-            }
+        if let Some(ids) = &ids
+            && !ids.contains(&g.categoria_id)
+        {
+            return false;
         }
 
-        if let Some(id) = &filtro.cuenta_id {
-            if g.cuenta_id != *id {
-                return false;
-            }
+        if let Some(id) = &filtro.cuenta_id
+            && g.cuenta_id != *id
+        {
+            return false;
         }
 
-        if let Some(m) = &moneda {
-            if g.moneda != *m {
-                return false;
-            }
+        if let Some(m) = &moneda
+            && g.moneda != *m
+        {
+            return false;
         }
 
         true

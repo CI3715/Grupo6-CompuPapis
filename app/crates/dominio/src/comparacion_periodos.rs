@@ -84,13 +84,13 @@ fn fila(
     let mut porcentaje = None;
 
     // Solo sacamos el porcentaje si tenemos un valor con el cual comparar
-    if let (Some(a), Some(dif)) = (a, dif) {
-        if a != Decimal::ZERO {
-            porcentaje = dif
-                .checked_div(a.abs())
-                .and_then(|v| v.checked_mul(Decimal::from(100)))
-                .map(|v| v.round_dp(2).to_string());
-        }
+    if let (Some(a), Some(dif)) = (a, dif)
+        && a != Decimal::ZERO
+    {
+        porcentaje = dif
+            .checked_div(a.abs())
+            .and_then(|v| v.checked_mul(Decimal::from(100)))
+            .map(|v| v.round_dp(2).to_string());
     }
 
     Ok(FilaComparacion {

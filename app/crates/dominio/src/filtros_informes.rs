@@ -43,10 +43,10 @@ impl FiltroInforme {
             }
         }
 
-        return Ok(Self {
+        Ok(Self {
             rango,
             cuenta_id: cuenta,
-        });
+        })
     }
 
     pub fn desde_opciones(
@@ -62,7 +62,7 @@ impl FiltroInforme {
             rango.hasta = hoy;
         }
 
-        return Self::nuevo(rango, cuenta_id, hoy);
+        Self::nuevo(rango, cuenta_id, hoy)
     }
 
     pub fn desde_opciones_mensuales(
@@ -109,11 +109,11 @@ impl FiltroInforme {
     }
 
     pub fn rango(&self) -> RangoFechasInforme {
-        return self.rango;
+        self.rango
     }
 
     pub fn cuenta_id(&self) -> Option<&str> {
-        return self.cuenta_id.as_deref();
+        self.cuenta_id.as_deref()
     }
 
     pub fn incluye_cuenta(&self, id: &str) -> bool {
@@ -121,11 +121,11 @@ impl FiltroInforme {
             return cuenta == id;
         }
 
-        return true;
+        true
     }
 
     pub fn incluye_fecha(&self, fecha: NaiveDate) -> bool {
-        return fecha >= self.rango.desde && fecha <= self.rango.hasta;
+        fecha >= self.rango.desde && fecha <= self.rango.hasta
     }
 
     pub fn validar_cuenta(&self, datos: &DatosInformes) -> Result<(), ErrorDominio> {
@@ -140,6 +140,6 @@ impl FiltroInforme {
             return Err(ErrorInformeGastos::CuentaInexistente.into());
         }
 
-        return Ok(());
+        Ok(())
     }
 }

@@ -1,7 +1,10 @@
 //! Puerto, casos de uso, modelos de eventos y handler HTTP para GET /cambios.
 use crate::auth;
 use crate::gastos_db::ErrorGasto;
-use crate::sincronizacion_db::{self, EventoUsuario, PaginaCambiosDb};
+#[cfg(test)]
+use crate::sincronizacion_db;
+pub use crate::sincronizacion_db::emitir_eventos_gasto;
+use crate::sincronizacion_db::{EventoUsuario, PaginaCambiosDb};
 use axum::{
     Json,
     extract::{Query, State as AxumState, rejection::QueryRejection},
@@ -10,7 +13,6 @@ use axum::{
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -27,18 +29,6 @@ pub trait RepositorioSincronizacion {
         usuario_id: Uuid,
         desde: i64,
     ) -> Result<PaginaCambiosDb, ()>;
-}
-
-impl RepositorioSincronizacion for PgPool {
-    async fn consultar_cambios_paginados(
-        &self,
-        usuario_id: Uuid,
-        desde: i64,
-    ) -> Result<PaginaCambiosDb, ()> {
-        sincronizacion_db::consultar_cambios_paginados(self, usuario_id, desde)
-            .await
-            .map_err(|_| ())
-    }
 }
 
 #[allow(dead_code)]
@@ -180,20 +170,6 @@ pub fn filtrar_destinatarios_evento(
     }
 
     destinatarios.sort();
-    Ok(destinatarios)
-}
-
-pub async fn emitir_eventos_gasto(
-    tx: &mut Transaction<'_, Postgres>,
-    solicitante_id: Uuid,
-    miembros_activos: &HashSet<Uuid>,
-    participantes_gasto: &[Uuid],
-    gasto_id: Uuid,
-) -> Result<Vec<Uuid>, ErrorGasto> {
-    let destinatarios =
-        filtrar_destinatarios_evento(solicitante_id, miembros_activos, participantes_gasto)
-            .map_err(ErrorDestinatarios::a_error_gasto)?;
-    sincronizacion_db::guardar_eventos_gasto(tx, gasto_id).await?;
     Ok(destinatarios)
 }
 

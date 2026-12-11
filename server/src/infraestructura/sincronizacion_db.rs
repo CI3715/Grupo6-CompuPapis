@@ -1,11 +1,43 @@
 //! sincronizacion_db.rs: acceso a PostgreSQL para eventos de sincronización y claves de idempotencia.
 //! Usado para consultar lotes incrementales y evitar duplicados.
 
+use crate::gastos_db::ErrorGasto;
+use crate::sincronizacion::{
+    ErrorDestinatarios, RepositorioSincronizacion, filtrar_destinatarios_evento,
+};
+use std::collections::HashSet;
+
 use chrono::NaiveDate;
 use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
+
+impl RepositorioSincronizacion for PgPool {
+    async fn consultar_cambios_paginados(
+        &self,
+        usuario_id: Uuid,
+        desde: i64,
+    ) -> Result<PaginaCambiosDb, ()> {
+        consultar_cambios_paginados(self, usuario_id, desde)
+            .await
+            .map_err(|_| ())
+    }
+}
+
+pub async fn emitir_eventos_gasto(
+    tx: &mut Transaction<'_, Postgres>,
+    solicitante_id: Uuid,
+    miembros_activos: &HashSet<Uuid>,
+    participantes_gasto: &[Uuid],
+    gasto_id: Uuid,
+) -> Result<Vec<Uuid>, ErrorGasto> {
+    let destinatarios =
+        filtrar_destinatarios_evento(solicitante_id, miembros_activos, participantes_gasto)
+            .map_err(ErrorDestinatarios::a_error_gasto)?;
+    guardar_eventos_gasto(tx, gasto_id).await?;
+    Ok(destinatarios)
+}
 
 pub async fn guardar_eventos_gasto(
     tx: &mut Transaction<'_, Postgres>,

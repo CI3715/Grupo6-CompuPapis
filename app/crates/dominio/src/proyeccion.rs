@@ -25,9 +25,7 @@ pub fn estado_resoluciones_gastos(
 
             let id = d.evento_servidor_id.clone();
 
-            if !gastos.contains_key(&id) {
-                gastos.insert(id, d);
-            }
+            gastos.entry(id).or_insert(d);
         } else if ev.tipo == "GastoDeGrupoCuentaResuelta" {
             let d: DatosGastoDeGrupoCuentaResuelta =
                 serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
