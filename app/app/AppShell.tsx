@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import LogoCuentasClaras from "@/app/LogoCuentasClaras";
 import type { EstadoSincronizacion } from "@/app/sincronizacion";
 import type { UsuarioSesion } from "@/app/authSection";
 import type { Pantalla } from "@/lib/tipos";
@@ -295,11 +296,15 @@ export default function AppShell({
 
   return (
     <div className="fintech-shell">
+      <a href="#contenido-principal" className="skip-link">
+        Saltar al contenido principal
+      </a>
+
       {/* SIDEBAR FIJO EN ESCRITORIO */}
       <aside className="app-sidebar" aria-label="Menú principal">
         <div className="sidebar-brand">
           <div className="sidebar-logo" aria-hidden="true">
-            CC
+            <LogoCuentasClaras size="md" decorativo />
           </div>
           <div>
             <span className="sidebar-brand-name">Cuentas Claras</span>
@@ -408,7 +413,7 @@ export default function AppShell({
           <div className="app-topbar-left">
             <div className="topbar-mobile-brand">
               <span className="sidebar-logo sidebar-logo-sm" aria-hidden="true">
-                CC
+                <LogoCuentasClaras size="sm" decorativo />
               </span>
               <span className="topbar-mobile-title">Cuentas Claras</span>
             </div>
@@ -513,7 +518,13 @@ export default function AppShell({
         )}
 
         {/* ÁREA DE CONTENIDO SCROLLEABLE */}
-        <div className="app-content-scroll">{children}</div>
+        <div
+          id="contenido-principal"
+          tabIndex={-1}
+          className="app-content-scroll"
+        >
+          {children}
+        </div>
 
         {/* BARRA DE NAVEGACIÓN INFERIOR EN MÓVIL (ESTILO CASHEA) */}
         <nav className="app-bottom-nav" aria-label="Navegación móvil">
