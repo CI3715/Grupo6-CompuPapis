@@ -488,13 +488,16 @@ impl RepositorioSqlite {
             }
         }
 
-        // Si tenemos algunas tablas pero faltan otras no seguimos
-        if n != 0 && n != TABLAS_POR_USUARIO.len() {
+        // Antes teniamos 5 tablas por usuario
+        let anterior = n == 5 && !integridad::existe_tabla(
+            &tx, &repo.sql("categorias_grupos")
+        )?;
+
+        if n != 0 && n != TABLAS_POR_USUARIO.len() && !anterior {
             return Err("Faltan tablas de sincronizacion del usuario.".into());
         }
 
-        // Si es la primera vez que entra creamos sus tablas
-        if n == 0 {
+        if n != TABLAS_POR_USUARIO.len() {
 
             for tabla in TABLAS_POR_USUARIO {
 
