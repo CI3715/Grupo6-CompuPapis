@@ -346,9 +346,8 @@ impl RepositorioSqlite {
     pub fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
         
         let mut conn = self.abrir()?;
-
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
         
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
         let mut conflictos = Vec::new();
 
         let mut stmt = tx
@@ -535,13 +534,22 @@ impl RepositorioSqlite {
             }
         }
 
-        // Antes teniamos 5 tablas por usuario
+        let clave_tablas = format!("tablas_usuario_{}", id.simple());
+
+        let registrado: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM config_local WHERE clave = ?1)",
+            params![&clave_tablas], |fila| fila.get(0),
+        ).map_err(error_sqlite)?;
+
+        // Las versiones anteriores aun no tenian la tabla de categorias
         let anterior = n == 5 && !integridad::existe_tabla(
             &tx, &repo.sql("categorias_grupos")
         )?;
 
-        if n != 0 && n != TABLAS_POR_USUARIO.len() && !anterior {
-            return Err("Faltan tablas de sincronizacion del usuario.".into());
+        if n != TABLAS_POR_USUARIO.len() {
+            if registrado || (n != 0 && !anterior) {
+                return Err("Faltan tablas de sincronizacion del usuario.".into());
+            }
         }
 
         if n != TABLAS_POR_USUARIO.len() {
@@ -571,6 +579,11 @@ impl RepositorioSqlite {
         }
 
         integridad::revisar_datos_sociales(&tx, &repo)?;
+         // Dejamos guardado que el usuario ya tiene todas sus tablas
+        tx.execute(
+            "INSERT OR IGNORE INTO config_local (clave, valor) VALUES (?1, '1')",
+            params![&clave_tablas],
+        ).map_err(error_sqlite)?;
 
         tx.commit().map_err(|e| e.to_string())?;
 
@@ -1110,30 +1123,33 @@ impl RepositorioSqlite {
         Ok(cursor)
     }
 
-    pub fn guardar_cursor_y_fecha(&mut self, nuevo_cursor: i64, fecha: &str) -> Result<(), String> {
+    fn guardar_cursor_y_fecha(
+        &self,
+        tx: &Connection,
+        nuevo_cursor: i64,
+        fecha: Option<&str>,
+    ) -> Result<(), String> {
 
         if nuevo_cursor < 0 {
             return Err("El cursor no puede ser negativo.".into());
         }
 
-        let mut conn = self.abrir()?;
-        let tx = iniciar_escritura(&mut conn)?;
-        let antes = self.cursor_en(&tx)?;
+        let antes = self.cursor_en(tx)?;
 
-        // Si el cursor que tenemos es mayor lo dejamos asi
+        // No queremos que el cursor vuelva hacia atras
         if antes > nuevo_cursor {
             return Ok(());
         }
 
-        // Guardamos el cursor que acabamos de recibir
         let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultimo_cursor', ?1)");
         tx.execute(&sql, params![nuevo_cursor.to_string()]).map_err(error_sqlite)?;
 
-        // Guardamos tambien la fecha antes de cerrar la transaccion
-        let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultima_sincronizacion', ?1)");
-        tx.execute(&sql, params![fecha]).map_err(error_sqlite)?;
+        // Guardamos la fecha si ya terminamos de sincronizar
+        if let Some(f) = fecha {
 
-        tx.commit().map_err(error_sqlite)?;
+            let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultima_sincronizacion', ?1)");
+            tx.execute(&sql, params![f]).map_err(error_sqlite)?;
+        }
 
         Ok(())
     }
@@ -1177,6 +1193,15 @@ impl RepositorioSqlite {
         &mut self,
         nuevo_cursor: i64,
         eventos_cambio: Vec<EventoCambioRecibido>,
+    ) -> Result<usize, String> {
+        self.aplicar_lote_cambios_con_fecha(nuevo_cursor, eventos_cambio, None)
+    }
+
+    pub fn aplicar_lote_cambios_con_fecha(
+        &mut self,
+        nuevo_cursor: i64,
+        eventos_cambio: Vec<EventoCambioRecibido>,
+        fecha: Option<&str>,
     ) -> Result<usize, String> {
         use std::str::FromStr;
         if nuevo_cursor < 0 {
@@ -1355,19 +1380,8 @@ impl RepositorioSqlite {
             }
         }
 
-        // Si llego un lote anterior no hacemos retroceder el cursor
-        let actual = self.cursor_en(&tx)?;
-        let mut cursor = nuevo_cursor;
-
-        if actual > cursor {
-            cursor = actual;
-        }
-
-        tx.execute(
-            &self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultimo_cursor', ?1)"),
-            params![cursor.to_string()],
-        )
-        .map_err(|e| e.to_string())?;
+        // Guardamos el cursor y la fecha en la misma transaccion
+        self.guardar_cursor_y_fecha(&tx, nuevo_cursor, fecha)?;
 
         if aplicados > 0 {
             completar_valoraciones(&tx)?;

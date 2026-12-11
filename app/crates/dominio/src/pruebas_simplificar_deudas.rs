@@ -234,7 +234,7 @@ fn simplificar_grupo_grande() {
     let resp = simplificar_deudas(&datos).unwrap();
 
     assert_eq!(resp.pagos.len(), 20);
-    assert!(!resp.minimo_comprobado);
+    assert!(resp.minimo_comprobado);
 
     revisar_pagos(&datos, &resp);
 }

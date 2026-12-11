@@ -283,7 +283,7 @@ fn guardar_cursor_y_fecha_juntos() {
     let fecha1 = "2026-11-01T12:00:00Z";
     let fecha2 = "2026-11-02T12:00:00Z";
 
-    repo.guardar_cursor_y_fecha(1, fecha1).unwrap();
+    repo.aplicar_lote_cambios_con_fecha(1, vec![parte("parte1", 1)], Some(fecha1)).unwrap();
 
     let ruta = dir.0.join("libro.sqlite");
     let conn = Connection::open(&ruta).unwrap();
@@ -298,9 +298,13 @@ fn guardar_cursor_y_fecha_juntos() {
         END;
     ").unwrap();
 
-    let resp = repo.guardar_cursor_y_fecha(2, fecha2);
+    let resp = repo.aplicar_lote_cambios_con_fecha(
+        2, vec![parte("parte2", 2)], Some(fecha2)
+    );
 
     assert!(resp.is_err());
+
+    assert_eq!(repo.listar_pendientes_aplicar().unwrap().len(), 1);
 
     // Tampoco deberia haberse guardado el cursor nuevo
     assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 1);
@@ -308,13 +312,15 @@ fn guardar_cursor_y_fecha_juntos() {
 
     conn.execute_batch("DROP TRIGGER error_fecha;").unwrap();
 
-    repo.guardar_cursor_y_fecha(2, fecha2).unwrap();
+    repo.aplicar_lote_cambios_con_fecha(2, vec![parte("parte2", 2)], Some(fecha2)).unwrap();
+
+    assert_eq!(repo.listar_pendientes_aplicar().unwrap().len(), 2);
 
     assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 2);
     assert_eq!(repo.obtener_ultima_sincronizacion().unwrap().as_deref(), Some(fecha2));
 
     // No queremos que se vuelvan a guardar los datos anteriores
-    repo.guardar_cursor_y_fecha(1, fecha1).unwrap();
+    repo.aplicar_lote_cambios_con_fecha(1, vec![parte("parte1", 1)], Some(fecha1)).unwrap();
 
     assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 2);
     assert_eq!(repo.obtener_ultima_sincronizacion().unwrap().as_deref(), Some(fecha2));

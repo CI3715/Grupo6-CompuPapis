@@ -9,7 +9,7 @@ pub struct BalanceDeuda {
     pub balance: String,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PagoSugerido {
     pub deudor_id: String,
     pub acreedor_id: String,
@@ -238,6 +238,111 @@ fn orden_minimo(saldos: &[Saldo]) -> Result<Vec<usize>, ErrorDominio> {
     Ok(orden)
 }
 
+fn buscar_pagos(
+    saldos: &mut [Saldo],
+    actuales: &mut Vec<PagoSugerido>,
+    mejor: &mut Vec<PagoSugerido>,
+    vistos: &mut std::collections::HashMap<Vec<i128>, usize>,
+) -> Result<(), ErrorDominio> {
+
+    let n = saldos.len();
+    let mut deben = Vec::new();
+    let mut reciben = Vec::new();
+    let mut montos = Vec::new();
+
+    // Separamos a los miembros segun su balance
+    for i in 0..n {
+        let m = saldos[i].monto;
+
+        if m == Decimal::ZERO {
+            continue;
+        }
+
+        montos.push(centavos(m));
+        if m < Decimal::ZERO {
+            deben.push(i);
+        } else {
+            reciben.push(i);
+        }
+    }
+
+    let mut cant = deben.len();
+    if reciben.len() > cant {
+        cant = reciben.len();
+    }
+
+    // Si no podemos conseguir menos pagos no seguimos
+    if actuales.len() + cant >= mejor.len() {
+        return Ok(());
+    }
+
+    if montos.is_empty() {
+        *mejor = actuales.clone();
+        return Ok(());
+    }
+
+    // Vemos si ya habiamos pasado por estos balances
+    montos.sort();
+    if let Some(k) = vistos.get(&montos) {
+        if *k <= actuales.len() {
+            return Ok(());
+        }
+    }
+    vistos.insert(montos, actuales.len());
+
+    let mut d = n;
+    let mut r = n;
+
+    // Vemos si podemos resolver 2 deudas con un solo pago
+    for &i in &deben {
+        for &j in &reciben {
+            if -saldos[i].monto == saldos[j].monto {
+                d = i;
+                r = j;
+                break;
+            }
+        }
+        if d != n {
+            break;
+        }
+    }
+
+    if d != n {
+        deben = vec![d];
+        reciben = vec![r];
+    }
+
+    for &i in &deben {
+        for &j in &reciben {
+            let a = saldos[i].monto;
+            let b = saldos[j].monto;
+            let mut monto = -a;
+
+            if b < monto {
+                monto = b;
+            }
+
+            saldos[i].monto = sumar(a, monto)?;
+            saldos[j].monto = sumar(b, -monto)?;
+
+            actuales.push(PagoSugerido {
+                deudor_id: saldos[i].id.clone(),
+                acreedor_id: saldos[j].id.clone(),
+                monto: format!("{:.2}", monto),
+            });
+
+            buscar_pagos(saldos, actuales, mejor, vistos)?;
+
+            // Dejamos los balances como estaban para probar otro pago
+            actuales.pop();
+            saldos[i].monto = a;
+            saldos[j].monto = b;
+        }
+    }
+
+    Ok(())
+}
+
 pub fn simplificar_deudas(
     balances: &[BalanceDeuda],
 ) -> Result<PropuestaDeudas, ErrorDominio> {
@@ -247,14 +352,20 @@ pub fn simplificar_deudas(
 
     let mut pagos = Vec::new();
 
-    // Si hay mas de 16 hacemos el reparto sin buscar el minimo
+    // Para los grupos grandes vemos si podemos hacer menos pagos
     if n > 16 {
 
         repartir_pagos(&saldos, &mut pagos)?;
 
+        let mut restantes = saldos.clone();
+        let mut actuales = Vec::new();
+        let mut vistos = std::collections::HashMap::new();
+
+        buscar_pagos(&mut restantes, &mut actuales, &mut pagos, &mut vistos)?;
+
         return Ok(PropuestaDeudas {
             pagos,
-            minimo_comprobado: false,
+            minimo_comprobado: true,
         });
     }
 
