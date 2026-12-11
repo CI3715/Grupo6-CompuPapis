@@ -675,11 +675,30 @@ mod pruebas_motor {
     #[tokio::test]
     async fn lote_de_otro_usuario_o_sin_identidad_no_modifica_el_libro() {
         for usuario_respuesta in [Some(Uuid::new_v4().to_string()), None] {
-            let (repo, ruta) = repo();
+            let (base, ruta) = repo();
             let original = SesionLocal {
                 usuario_id: Uuid::new_v4().to_string(),
                 token: "token".into(),
             };
+            let cuenta = crate::domain::ejecutar_crear_cuenta(
+                &mut *base.lock().unwrap(),
+                "Cuenta",
+                "efectivo",
+                "USD",
+                "100.00",
+                "test",
+            )
+            .unwrap();
+            let mut usuario = base
+                .lock()
+                .unwrap()
+                .para_usuario(&original.usuario_id)
+                .unwrap();
+            usuario.guardar_moneda_grupo("grupo", "USD").unwrap();
+            usuario
+                .elegir_cuenta_grupo_verificada("grupo", cuenta.id())
+                .unwrap();
+            let repo = Mutex::new(usuario);
             let auth = AuthState {
                 sesion: Mutex::new(Some(original.clone())),
             };
@@ -710,6 +729,11 @@ mod pruebas_motor {
                     .unwrap()
                     .is_empty()
             );
+            let detalle =
+                crate::domain::ejecutar_obtener_detalle_cuenta(&*base.lock().unwrap(), cuenta.id())
+                    .unwrap();
+            assert_eq!(detalle.saldo_actual, "100.00");
+            assert!(detalle.movimientos.is_empty());
             let _ = std::fs::remove_file(ruta);
         }
     }
