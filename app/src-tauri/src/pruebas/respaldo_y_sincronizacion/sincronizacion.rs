@@ -404,6 +404,142 @@ fn contrato_transporte_carpeta_compartida_ambos_ordenes_y_escritura_atomica() {
 }
 
 #[test]
+fn contrato_git_nativo_entre_dispositivos_en_ambos_ordenes() {
+    for orden_tel_primero in [false, true] {
+        let dir = DirTemp::nuevo("git_nativo_contrato");
+        let remoto = dir.path().join("remoto.git");
+        assert!(
+            Command::new("git")
+                .args(["init", "--bare", remoto.to_str().unwrap()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let url = remoto.to_string_lossy().to_string();
+        ejecutar_contrato_transporte(
+            |nombre| {
+                crate::sincronizacion_personal::git_nativo::TransporteGitNativo::nuevo(
+                    url.clone(),
+                    "main".into(),
+                    dir.path().join(format!("clon_{nombre}")),
+                    None,
+                )
+            },
+            orden_tel_primero,
+        );
+    }
+}
+
+#[test]
+fn git_nativo_no_guarda_credenciales_en_configuracion() {
+    use crate::sincronizacion_personal::git_nativo::TransporteGitNativo;
+    let dir = DirTemp::nuevo("git_nativo_privacidad");
+    let remoto = dir.path().join("remoto.git");
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", remoto.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let clon = dir.path().join("clon");
+    let mut transporte = TransporteGitNativo::nuevo(
+        remoto.to_string_lossy().into(),
+        "main".into(),
+        clon.clone(),
+        Some(CredencialesGit {
+            usuario: "usuario-privado-prueba".into(),
+            secreto: "token-privado-prueba".into(),
+        }),
+    );
+    transporte.preparar().unwrap();
+    transporte
+        .escribir_lote("dispositivo", "1.ccsync", b"lote-cifrado")
+        .unwrap();
+    transporte.publicar("sincronizar").unwrap();
+    let config = std::fs::read_to_string(clon.join(".git/config")).unwrap();
+    assert!(!config.contains("usuario-privado-prueba"));
+    assert!(!config.contains("token-privado-prueba"));
+}
+
+#[test]
+fn git_nativo_reintenta_clonado_interrumpido_sin_borrar_carpetas_ajenas() {
+    use crate::sincronizacion_personal::git_nativo::TransporteGitNativo;
+    let dir = DirTemp::nuevo("git_nativo_reintento");
+    let remoto = dir.path().join("todavia-no-existe.git");
+    let clon = dir.path().join("padre").join("clon");
+    let mut transporte = TransporteGitNativo::nuevo(
+        remoto.to_string_lossy().into(),
+        "main".into(),
+        clon.clone(),
+        None,
+    );
+    assert!(transporte.preparar().is_err());
+    assert!(!clon.exists());
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", remoto.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    transporte.preparar().unwrap();
+    assert!(clon.join(".git").is_dir());
+    let ajena = dir.path().join("ajena");
+    std::fs::create_dir(&ajena).unwrap();
+    std::fs::write(ajena.join("datos"), b"conservar").unwrap();
+    let mut otro = TransporteGitNativo::nuevo(
+        remoto.to_string_lossy().into(),
+        "main".into(),
+        ajena.clone(),
+        None,
+    );
+    assert!(otro.preparar().is_err());
+    assert_eq!(std::fs::read(ajena.join("datos")).unwrap(), b"conservar");
+}
+
+#[test]
+fn git_nativo_reintenta_cuando_otro_dispositivo_publica() {
+    use crate::sincronizacion_personal::ResultadoPublicacion;
+    use crate::sincronizacion_personal::git_nativo::TransporteGitNativo;
+    let dir = DirTemp::nuevo("git_nativo_concurrencia");
+    let remoto = dir.path().join("remoto.git");
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", remoto.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let url = remoto.to_string_lossy().to_string();
+    let mut a = TransporteGitNativo::nuevo(url.clone(), "main".into(), dir.path().join("a"), None);
+    a.preparar().unwrap();
+    a.escribir_lote("a", "inicio.ccsync", b"cifrado-inicial")
+        .unwrap();
+    assert_eq!(
+        a.publicar("inicio").unwrap(),
+        ResultadoPublicacion::Publicado
+    );
+    let mut b = TransporteGitNativo::nuevo(url, "main".into(), dir.path().join("b"), None);
+    b.preparar().unwrap();
+    a.escribir_lote("a", "a.ccsync", b"cifrado-a").unwrap();
+    b.escribir_lote("b", "b.ccsync", b"cifrado-b").unwrap();
+    assert_eq!(a.publicar("a").unwrap(), ResultadoPublicacion::Publicado);
+    assert_eq!(
+        b.publicar("b").unwrap(),
+        ResultadoPublicacion::RemotoActualizado
+    );
+    b.preparar().unwrap();
+    assert_eq!(
+        b.publicar("fusion").unwrap(),
+        ResultadoPublicacion::Publicado
+    );
+    a.preparar().unwrap();
+    assert_eq!(a.listar_lotes().unwrap(), b.listar_lotes().unwrap());
+    assert_eq!(a.listar_lotes().unwrap().len(), 3);
+}
+
+#[test]
 /// Verifica el contrato Git en ambos órdenes sin exponer credenciales en disco ni lotes.
 fn contrato_transporte_git_real_ambos_ordenes_y_sin_credenciales_en_disco() {
     const USUARIO_GIT_PRUEBA: &str = "usuario_git_prueba_exclusivo";
