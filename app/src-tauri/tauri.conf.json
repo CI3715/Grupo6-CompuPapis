@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Cuentas Claras",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "com.compupapis.cuentasclaras",
   "build": {
     "frontendDist": "../out",
