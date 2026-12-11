@@ -344,6 +344,11 @@ impl RepositorioSqlite {
     }
 
     pub fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
+        
+        let mut conn = self.abrir()?;
+
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        
         let mut conflictos = Vec::new();
 
         let mut stmt = tx
@@ -1200,8 +1205,6 @@ impl RepositorioSqlite {
                 categorias_por_grupo.insert(ev.grupo_id.clone(), categoria);
             }
         }
-        let mut conn = self.abrir()?;
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
 
         let mut stmt_cuentas = tx
             .prepare(&self.sql("SELECT grupo_id, cuenta_id FROM cuentas_grupos"))
