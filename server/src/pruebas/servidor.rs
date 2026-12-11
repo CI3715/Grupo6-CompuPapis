@@ -1478,3 +1478,39 @@ async fn get_cambios_aislamiento_paginacion_y_reinicio_con_postgres() {
         .await
         .expect("Los usuarios de prueba deben limpiarse");
 }
+
+// Comprueba que la dirección use 0.0.0.0:8000 cuando HOST y PORT están ausentes o vacíos
+#[test]
+fn direccion_servidor_usa_valores_por_defecto() {
+    assert_eq!(
+        resolver_direccion_servidor(None, None),
+        Ok(String::from("0.0.0.0:8000"))
+    );
+    assert_eq!(
+        resolver_direccion_servidor(Some("   "), Some("")),
+        Ok(String::from("0.0.0.0:8000"))
+    );
+}
+
+// Verifica que la dirección combine HOST y PORT válidos eliminando espacios externos
+#[test]
+fn direccion_servidor_acepta_host_y_puerto_personalizados() {
+    assert_eq!(
+        resolver_direccion_servidor(Some("127.0.0.1"), Some("9090")),
+        Ok(String::from("127.0.0.1:9090"))
+    );
+    assert_eq!(
+        resolver_direccion_servidor(Some(" 127.0.0.1 "), Some(" 3000 ")),
+        Ok(String::from("127.0.0.1:3000"))
+    );
+}
+
+// Comprueba que un PORT inválido devuelva un error descriptivo en español
+#[test]
+fn direccion_servidor_rechaza_puerto_invalido() {
+    for puerto in ["abc", "70000", "-1"] {
+        let error = resolver_direccion_servidor(Some("127.0.0.1"), Some(puerto))
+            .expect_err("Un puerto inválido debe devolver error");
+        assert!(error.contains("PORT inválido"));
+    }
+}

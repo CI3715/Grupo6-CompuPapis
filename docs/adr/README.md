@@ -23,6 +23,7 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 019: estado de las resoluciones de conflictos](019-estado-resoluciones-conflictos.md)
 - [ADR 020: recuperación de sincronizaciones interrumpidas](020-recuperacion-sincronizacion.md)
 - [ADR 021: sugerencias locales y presentación de avisos](021-sugerencias-y-avisos.md)
+- [ADR 022: despliegue del servidor con HTTPS](022-despliegue-servidor-https.md)
 
 ## Documentación técnica complementaria
 

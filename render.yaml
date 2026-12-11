@@ -1,0 +1,17 @@
+# render.yaml: define el despliegue del servidor Cuentas Claras en Render con Docker y Neon
+
+services:
+  # Configura el servicio web gratuito con contenedor Docker y verificación en /ping
+  - type: web
+    name: cuentas-claras-server
+    runtime: docker
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /ping
+    # Declara los secretos para cargarlos únicamente desde el panel de Render
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false

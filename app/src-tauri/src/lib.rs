@@ -1,5 +1,9 @@
 #[path = "infraestructura/autenticacion.rs"]
 mod autenticacion;
+// Agrupa módulos de infraestructura sin crear un archivo mod.rs adicional
+pub mod infraestructura {
+    pub mod config_servidor;
+}
 mod diagnostico_libro;
 pub mod respaldo;
 pub mod sincronizacion;
@@ -137,19 +141,31 @@ struct PingResult {
     latencia_ms: u128,
 }
 
+// Traduce errores de conexión o espera de ping a mensajes claros en español
+fn mensaje_error_ping(err: &reqwest::Error) -> String {
+    if err.is_timeout() {
+        "El servidor tardó demasiado en responder; puede estar iniciándose. Tus cuentas locales siguen disponibles sin conexión."
+            .to_string()
+    } else {
+        "No se pudo conectar con el servidor; puede estar iniciándose o no disponible. Tus cuentas locales siguen disponibles sin conexión."
+            .to_string()
+    }
+}
+
+// Consulta el estado del servidor configurado sin bloquear las operaciones locales
 #[tauri::command]
-async fn ping_servidor(state: State<'_, PingState>) -> Result<PingResult, String> {
+async fn ping_servidor(
+    state: State<'_, PingState>,
+    app: State<'_, AppState>,
+) -> Result<PingResult, String> {
     let inicio = std::time::Instant::now();
     let ping = state
         .http_client
-        .get("http://127.0.0.1:8000/ping")
-        .timeout(std::time::Duration::from_secs(5))
+        .get(format!("{}/ping", app.server_url))
+        .timeout(infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
         .send()
         .await
-        .map_err(|_| {
-            "No se pudo conectar con el servidor. Las cuentas siguen disponibles sin conexión."
-                .to_string()
-        })?
+        .map_err(|err| mensaje_error_ping(&err))?
         .error_for_status()
         .map_err(|_| "El servidor respondió con un error.".to_string())?
         .json::<PingResponse>()
@@ -1138,11 +1154,13 @@ async fn sincronizar_personal_ahora(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let http_client = reqwest::Client::builder()
+        .connect_timeout(infraestructura::config_servidor::TIMEOUT_CONEXION_HTTP)
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
     tauri::Builder::default()
         .manage(autenticacion::AuthState::default())
-        .manage(PingState {
-            http_client: reqwest::Client::new(),
-        })
+        .manage(PingState { http_client })
         .setup(|app| {
             let ruta_configurada = match std::env::var("CUENTAS_CLARAS_DATA_DIR") {
                 Ok(dir) if !dir.trim().is_empty() => Some(dir),
@@ -1158,8 +1176,7 @@ pub fn run() {
             };
             let db_path = app_dir.join("cuentas_claras.sqlite");
             let ruta_token_fallback = app_dir.join(".sesion_token");
-            let server_url = std::env::var("CUENTAS_CLARAS_API_URL")
-                .unwrap_or_else(|_| "http://127.0.0.1:8000".to_string());
+            let server_url = infraestructura::config_servidor::url_servidor_actual();
             println!("===> RUTA DE SQLITE: {:?}", db_path);
 
             if ruta_configurada.is_none()
@@ -1256,4 +1273,111 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Error al ejecutar la aplicación Tauri");
+}
+
+#[cfg(test)]
+mod ping_tests {
+    use super::*;
+
+    // Comprueba que ping_servidor consulte la URL configurada en AppState
+    #[tokio::test]
+    async fn ping_servidor_usa_url_configurada_en_app_state() {
+        use axum::{Json, Router, routing::get};
+        use serde_json::{Value, json};
+        use uuid::Uuid;
+
+        async fn responder_ping() -> Json<Value> {
+            Json(json!({
+                "estado": "ok",
+                "mensaje": "Servidor Cuentas Claras activo",
+                "version": "0.1.0",
+                "timestamp": "2026-12-10T00:00:00Z"
+            }))
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let direccion = listener.local_addr().unwrap();
+        let router = Router::new().route("/ping", get(responder_ping));
+        let servidor = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let ruta = std::env::temp_dir().join(format!("ping-ok-{}.sqlite", Uuid::new_v4()));
+        let repo = RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+        let dispositivo_id = repo.dispositivo_id().unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(AppState {
+            repo: Mutex::new(repo),
+            server_url: format!("http://{direccion}"),
+            ruta_token_fallback: ruta.clone(),
+            app_dir: std::env::temp_dir(),
+            dispositivo_id,
+        });
+        app.manage(PingState {
+            http_client: reqwest::Client::new(),
+        });
+
+        let resultado = ping_servidor(app.state(), app.state())
+            .await
+            .expect("El servidor de prueba debe responder al ping");
+        assert_eq!(resultado.estado, "ok");
+        assert_eq!(resultado.version, "0.1.0");
+
+        servidor.abort();
+        let _ = servidor.await;
+        drop(app);
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    // Verifica que un servidor inaccesible devuelva mensaje claro sin afectar operaciones locales
+    #[tokio::test]
+    async fn ping_servidor_inaccesible_devuelve_mensaje_claro_y_mantiene_operaciones_locales() {
+        use uuid::Uuid;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let direccion = listener.local_addr().unwrap();
+        drop(listener);
+
+        let ruta = std::env::temp_dir().join(format!("ping-offline-{}.sqlite", Uuid::new_v4()));
+        let repo = RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+        let dispositivo_id = repo.dispositivo_id().unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(AppState {
+            repo: Mutex::new(repo),
+            server_url: format!("http://{direccion}"),
+            ruta_token_fallback: ruta.clone(),
+            app_dir: std::env::temp_dir(),
+            dispositivo_id,
+        });
+        app.manage(PingState {
+            http_client: reqwest::Client::new(),
+        });
+
+        let error = ping_servidor(app.state(), app.state())
+            .await
+            .err()
+            .expect("Un servidor apagado debe devolver error");
+        assert!(error.contains("servidor"));
+        assert!(error.contains("sin conexión"));
+        assert!(!error.contains("reqwest"));
+        assert!(!error.contains("127.0.0.1"));
+
+        let estado = app.state::<AppState>();
+        let mut repo_local = estado.repo.lock().unwrap();
+        let cuenta = domain::ejecutar_crear_cuenta(
+            &mut *repo_local,
+            "Efectivo",
+            "efectivo",
+            "USD",
+            "50.00",
+            "test",
+        )
+        .expect("Las cuentas locales deben crearse sin servidor");
+        assert_eq!(cuenta.nombre(), "Efectivo");
+        let resumen = domain::ejecutar_listar_cuentas(&*repo_local)
+            .expect("Las cuentas locales deben listarse sin servidor");
+        assert_eq!(resumen.cuentas.len(), 1);
+        drop(repo_local);
+
+        drop(app);
+        let _ = std::fs::remove_file(ruta);
+    }
 }
