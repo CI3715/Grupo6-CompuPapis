@@ -543,6 +543,18 @@ impl TransporteGit {
         args: &[&str],
     ) -> Result<(bool, String, String), ErrorTransporte> {
         let mut cmd = Command::new("git");
+        #[cfg(target_os = "linux")]
+        if let (Some(appdir), Some(rutas)) = (
+            std::env::var_os("APPDIR"),
+            std::env::var_os("LD_LIBRARY_PATH"),
+        ) {
+            let rutas_sistema = rutas_fuera_del_appimage(&rutas, Path::new(&appdir));
+            if rutas_sistema.is_empty() {
+                cmd.env_remove("LD_LIBRARY_PATH");
+            } else if let Ok(valor) = std::env::join_paths(rutas_sistema) {
+                cmd.env("LD_LIBRARY_PATH", valor);
+            }
+        }
         if let Some(dir) = cwd {
             cmd.current_dir(dir);
         }
@@ -663,6 +675,32 @@ impl TransporteGit {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn rutas_fuera_del_appimage(rutas: &std::ffi::OsStr, appdir: &Path) -> Vec<PathBuf> {
+    std::env::split_paths(rutas)
+        .filter(|ruta| !ruta.starts_with(appdir))
+        .collect()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod pruebas_entorno_git {
+    use super::*;
+
+    #[test]
+    fn excluye_bibliotecas_del_appimage_y_conserva_las_del_sistema() {
+        let rutas = std::ffi::OsStr::new(
+            "/tmp/.mount_app/usr/lib:/opt/lib:/tmp/.mount_app/lib:/tmp/.mount_app-otro/lib",
+        );
+        assert_eq!(
+            rutas_fuera_del_appimage(rutas, Path::new("/tmp/.mount_app")),
+            vec![
+                PathBuf::from("/opt/lib"),
+                PathBuf::from("/tmp/.mount_app-otro/lib")
+            ]
+        );
     }
 }
 
