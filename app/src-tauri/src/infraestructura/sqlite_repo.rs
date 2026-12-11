@@ -99,16 +99,54 @@ pub struct RepositorioSqlite {
     cache_sugerencias: Arc<Mutex<Option<sugerencias::CacheSugerencias>>>,
 }
 
+fn error_sqlite(e: rusqlite::Error) -> String {
+
+    // Vemos si el error fue porque la bd estaba ocupada
+    if let rusqlite::Error::SqliteFailure(ref fallo, _) = e {
+
+        if fallo.code == rusqlite::ErrorCode::DatabaseBusy
+            || fallo.code == rusqlite::ErrorCode::DatabaseLocked
+        {
+            return "La base de datos esta ocupada. Intenta de nuevo.".into();
+        }
+    }
+
+    e.to_string()
+}
+
+fn abrir_conexion(ruta: &std::path::Path) -> Result<Connection, String> {
+
+    let conn = Connection::open(ruta).map_err(error_sqlite)?;
+
+    // Si alguien esta escribiendo esperamos hasta 5 segundos
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(error_sqlite)?;
+
+    // No queremos perder los cambios que ya fueron confirmados
+    conn.pragma_update(None, "synchronous", "FULL")
+        .map_err(error_sqlite)?;
+
+    Ok(conn)
+}
+
+fn iniciar_escritura(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
+
+    // Pedimos el permiso de escritura antes de comenzar
+    let tx = conn.transaction_with_behavior(
+        rusqlite::TransactionBehavior::Immediate
+    ).map_err(error_sqlite)?;
+
+    Ok(tx)
+}
+
 impl RepositorioSqlite {
     pub fn inicializar(ruta_db: PathBuf) -> Result<Self, String> {
         if let Some(parent) = ruta_db.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let mut conn = Connection::open(&ruta_db).map_err(|e| e.to_string())?;
+        let mut conn = abrir_conexion(&ruta_db)?;
         // Preparamos la bd y las valoraciones en una sola transaccion
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
+        let tx = iniciar_escritura(&mut conn)?;
         // Actualizamos la bd antes de leer los datos del libro
         migraciones::actualizar_esquema(&tx)?;
         // Vemos si la bd quedo bien despues de actualizarla
@@ -130,6 +168,14 @@ impl RepositorioSqlite {
         }
 
         tx.commit().map_err(|e| e.to_string())?;
+        // Activamos WAL para poder leer mientras se guardan otros datos
+        let modo: String = conn.query_row(
+            "PRAGMA journal_mode = WAL", [], |fila| fila.get(0),
+        ).map_err(error_sqlite)?;
+
+        if modo != "wal" {
+            return Err("No se pudo activar WAL en la base de datos.".into());
+        }
         Ok(Self {
             ruta_db,
             usuario: None,
@@ -138,7 +184,7 @@ impl RepositorioSqlite {
     }
 
     fn abrir(&self) -> Result<Connection, String> {
-        Connection::open(&self.ruta_db).map_err(|e| e.to_string())
+        abrir_conexion(&self.ruta_db)
     }
 
     /// Calcula un momento_registro determinista para un gasto de grupo aplicado:
@@ -283,9 +329,7 @@ impl RepositorioSqlite {
         ultima: &str,
     ) -> Result<(), String> {
         let mut conn = self.abrir()?;
-        let tx = conn
-            .transaction()
-            .map_err(|_| "No se pudo iniciar la transaccion.".to_string())?;
+        let tx = iniciar_escritura(&mut conn)?;
 
         Self::guardar_marcas_sync(&tx, destino, lotes, ids)?;
 
@@ -300,8 +344,6 @@ impl RepositorioSqlite {
     }
 
     pub fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
-        let mut conn = self.abrir()?;
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
         let mut conflictos = Vec::new();
 
         let mut stmt = tx
@@ -533,7 +575,7 @@ impl RepositorioSqlite {
     pub fn vincular_datos_anteriores(&self, usuario_id: &str) -> Result<(), String> {
         let destino = self.preparar_usuario(usuario_id, true)?;
         let mut conn = self.abrir()?;
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let tx = iniciar_escritura(&mut conn)?;
         for tabla in TABLAS_POR_USUARIO {
             let nombre_destino = destino.sql(tabla);
             let existentes: i64 = tx
@@ -798,6 +840,9 @@ impl RepositorioSqlite {
         cuenta_id: &str,
     ) -> Result<usize, String> {
         use std::str::FromStr;
+        // Esperamos a que se acabe otra escritura antes de elegir la cuenta
+        let mut conn = self.abrir()?;
+        let tx = iniciar_escritura(&mut conn)?;
         let cuentas = crate::domain::ejecutar_listar_cuentas(self).map_err(|e| e.mensaje)?;
         let cuenta = cuentas
             .cuentas
@@ -811,8 +856,6 @@ impl RepositorioSqlite {
         let categoria_id =
             cuentas_claras_aplicacion::sugerencias::id_categoria_efectiva_grupo(self, grupo_id)
                 .map_err(|e| e.mensaje)?;
-        let mut conn = self.abrir()?;
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
 
         tx.execute(
             &self
@@ -1033,34 +1076,60 @@ impl RepositorioSqlite {
 
     pub fn obtener_cursor_sincronizacion(&self) -> Result<i64, String> {
         let conn = self.abrir()?;
-        let mut stmt = conn
-            .prepare(
-                &self.sql("SELECT valor FROM estado_sincronizacion WHERE clave = 'ultimo_cursor'"),
-            )
-            .map_err(|e| e.to_string())?;
-        let mut filas = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        if let Some(fila) = filas.next() {
-            let s = fila.map_err(|e| e.to_string())?;
-            s.parse::<i64>().map_err(|e| e.to_string())
-        } else {
-            Ok(0)
+        self.cursor_en(&conn)
+    }
+
+    fn cursor_en(&self, conn: &Connection) -> Result<i64, String> {
+
+        let sql = self.sql("SELECT valor FROM estado_sincronizacion WHERE clave = 'ultimo_cursor'");
+        let mut stmt = conn.prepare(&sql).map_err(error_sqlite)?;
+        let mut filas = stmt.query([]).map_err(error_sqlite)?;
+
+        // Si aun no hemos sincronizado dejamos el cursor en 0
+        let mut cursor = 0;
+
+        if let Some(f) = filas.next().map_err(error_sqlite)? {
+
+            let valor: String = f.get(0).map_err(error_sqlite)?;
+
+            cursor = match valor.parse::<i64>() {
+                Ok(n) => n,
+                Err(_) => return Err("El cursor no es valido.".into()),
+            };
         }
+
+        if cursor < 0 {
+            return Err("El cursor no es valido.".into());
+        }
+
+        Ok(cursor)
     }
 
     pub fn guardar_cursor_y_fecha(&mut self, nuevo_cursor: i64, fecha: &str) -> Result<(), String> {
-        let conn = self.abrir()?;
-        conn.execute(
-            &self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultimo_cursor', ?1)"),
-            params![nuevo_cursor.to_string()],
-        )
-        .map_err(|e| e.to_string())?;
-        conn.execute(
-            &self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultima_sincronizacion', ?1)"),
-            params![fecha],
-        )
-        .map_err(|e| e.to_string())?;
+
+        if nuevo_cursor < 0 {
+            return Err("El cursor no puede ser negativo.".into());
+        }
+
+        let mut conn = self.abrir()?;
+        let tx = iniciar_escritura(&mut conn)?;
+        let antes = self.cursor_en(&tx)?;
+
+        // Si el cursor que tenemos es mayor lo dejamos asi
+        if antes > nuevo_cursor {
+            return Ok(());
+        }
+
+        // Guardamos el cursor que acabamos de recibir
+        let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultimo_cursor', ?1)");
+        tx.execute(&sql, params![nuevo_cursor.to_string()]).map_err(error_sqlite)?;
+
+        // Guardamos tambien la fecha antes de cerrar la transaccion
+        let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultima_sincronizacion', ?1)");
+        tx.execute(&sql, params![fecha]).map_err(error_sqlite)?;
+
+        tx.commit().map_err(error_sqlite)?;
+
         Ok(())
     }
 
@@ -1105,6 +1174,12 @@ impl RepositorioSqlite {
         eventos_cambio: Vec<EventoCambioRecibido>,
     ) -> Result<usize, String> {
         use std::str::FromStr;
+        if nuevo_cursor < 0 {
+            return Err("El cursor no puede ser negativo.".into());
+        }
+
+        let mut conn = self.abrir()?;
+        let tx = iniciar_escritura(&mut conn)?;
         let mut categorias_por_grupo: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         let mut ids_categoria_por_grupo: std::collections::HashMap<String, Option<String>> =
@@ -1277,11 +1352,20 @@ impl RepositorioSqlite {
             }
         }
 
+        // Si llego un lote anterior no hacemos retroceder el cursor
+        let actual = self.cursor_en(&tx)?;
+        let mut cursor = nuevo_cursor;
+
+        if actual > cursor {
+            cursor = actual;
+        }
+
         tx.execute(
             &self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultimo_cursor', ?1)"),
-            params![nuevo_cursor.to_string()],
+            params![cursor.to_string()],
         )
         .map_err(|e| e.to_string())?;
+
         if aplicados > 0 {
             completar_valoraciones(&tx)?;
         }
@@ -1514,9 +1598,7 @@ impl RepositorioEventos for RepositorioSqlite {
         crate::domain::validar_datos_evento_e9(evento).map_err(|e| e.mensaje)?;
 
         let mut conn = self.abrir()?;
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
+        let tx = iniciar_escritura(&mut conn)?;
 
         let encontrados = leer_eventos_sql(
             &tx,
