@@ -100,7 +100,7 @@ Cuentas Claras es **local-first**: tu libro contable (`cuentas_claras.sqlite`) y
 
 ## 6. Guía interna para publicar un Release (GitHub Actions)
 
-El workflow `.github/workflows/release.yml` genera automáticamente los tres instaladores desde un mismo commit al subir un tag `v*` (por ejemplo, `v1.0.0`).
+El workflow `.github/workflows/release.yml` genera automáticamente los instaladores para Windows, Linux y Android desde un mismo commit al subir un tag `v*` (por ejemplo, `v1.0.0`).
 
 ### 6.1. Configurar la firma de Android en GitHub Secrets (una sola vez)
 
@@ -127,4 +127,15 @@ El workflow `.github/workflows/release.yml` genera automáticamente los tres ins
     git tag v1.0.1
     git push origin v1.0.1
 
-3. GitHub Actions compilará `.msi`, `.deb` y `.apk` firmada, generará `SHA256SUMS.txt` y publicará el GitHub Release automáticamente.
+3. GitHub Actions compilará `.msi`, `.deb`, `.AppImage` y `.apk` firmada, generará `SHA256SUMS.txt` y publicará el GitHub Release automáticamente.
+
+### AppImage en Linux
+
+El workflow incluye un AppImage x86_64 para distribuciones Linux como CachyOS. Después de descargarlo desde los artefactos o el release, concede permiso y ejecútalo desde fish:
+
+```fish
+chmod +x ./Cuentas-Claras-1.1.0-linux-x86_64.AppImage
+./Cuentas-Claras-1.1.0-linux-x86_64.AppImage
+```
+
+Sustituye el nombre si cambia la versión. La ejecución del AppImage generado debe comprobarse en el equipo de destino.
