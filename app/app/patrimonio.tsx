@@ -414,7 +414,6 @@ export default function PantallaPatrimonio({
             </button>
           </div>
           {patrimonio.faltantes.map((f) => (
->>>>>>> 6928384 ( alinear selector de presupuestos y mejorar informes con valores exactos accesibles)
             <p key={`${f.origen}-${f.destino}`}>
               Falta una tasa de {f.origen} a {f.destino} con fecha igual o
               anterior al {formatearFecha(patrimonio.fecha)}.
