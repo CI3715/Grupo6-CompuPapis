@@ -412,7 +412,7 @@ fn cambiar_moneda_base(state: State<'_, AppState>, codigo: String) -> Result<Str
     Ok(resp)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn listar_cuentas(state: State<'_, AppState>) -> Result<ResumenCuentas, ErrorDominio> {
     let repo = state
         .repo
@@ -468,7 +468,7 @@ fn crear_cuenta(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn obtener_detalle_cuenta(
     state: State<'_, AppState>,
     cuenta_id: String,
@@ -480,7 +480,7 @@ fn obtener_detalle_cuenta(
     ejecutar_obtener_detalle_cuenta(&*repo, &cuenta_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn consultar_movimientos(
     state: State<'_, AppState>,
     filtro: Option<domain::FiltroMovimientos>,
@@ -762,7 +762,7 @@ fn quitar_presupuesto(
 }
 
 /// Consulta el resumen mensual de gastos de una categoría en la moneda base.
-#[tauri::command]
+#[tauri::command(async)]
 fn consultar_gasto_mensual_categoria(
     state: State<'_, AppState>,
     categoria_id: String,
@@ -781,7 +781,7 @@ fn consultar_gasto_mensual_categoria(
 }
 
 /// Consulta el avance mensual de los presupuestos vigentes frente al gasto real.
-#[tauri::command]
+#[tauri::command(async)]
 fn consultar_avance_presupuestos(
     state: State<'_, AppState>,
     mes: Option<String>,
@@ -798,7 +798,7 @@ fn consultar_avance_presupuestos(
 }
 
 /// Consulta el informe jerárquico de gastos por categoría para un rango y cuenta opcional.
-#[tauri::command]
+#[tauri::command(async)]
 fn consultar_informe_gastos_por_categoria(
     state: State<'_, AppState>,
     desde: Option<String>,
@@ -818,7 +818,7 @@ fn consultar_informe_gastos_por_categoria(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn consultar_informe_gastos(
     state: State<'_, AppState>,
     desde: Option<String>,
@@ -838,7 +838,7 @@ fn consultar_informe_gastos(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn consultar_informe_patrimonio(
     state: State<'_, AppState>,
     desde: Option<String>,
@@ -858,7 +858,7 @@ fn consultar_informe_patrimonio(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn consultar_informe_evolucion(
     state: State<'_, AppState>,
     desde: Option<String>,
@@ -962,7 +962,7 @@ fn registrar_movimiento(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn corregir_movimiento(
     state: State<'_, AppState>,
     cuenta_id: String,
