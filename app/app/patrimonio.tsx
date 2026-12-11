@@ -4,13 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
 import { formatearMontoLocal } from "@/lib/money";
-import { GraficaBarras } from "@/app/graficas";
-import { aplicarFiltroCuenta } from "@/lib/informes";
 import type {
   ErrorDominio,
+  FilaPatrimonio,
   Moneda,
   Patrimonio,
   PropsPantalla,
+  SubtotalPatrimonio,
   TasaUsada,
 } from "@/lib/tipos";
 import {
@@ -19,23 +19,9 @@ import {
   obtenerClaseBadgeMoneda,
 } from "@/lib/utilidades";
 
-export default function PantallaPatrimonio({
-  onIr,
-  embebido = false,
-  fechaConsulta,
-  cuentaId = null,
-  extra,
-  onBaseCambiada,
-}: PropsPantalla & {
-  embebido?: boolean;
-  fechaConsulta?: string; // en Informes: la fecha «Hasta»
-  cuentaId?: string | null; // en Informes: la cuenta del filtro
-  extra?: React.ReactNode; // en Informes: la evolución mensual
-  onBaseCambiada?: () => void; // en Informes: avisa para recargar la evolución
-}) {
+export default function PantallaPatrimonio({ onIr }: PropsPantalla) {
   const [monedas, setMonedas] = useState<Moneda[]>([]);
   const [fecha, setFecha] = useState("");
-  const fechaEfectiva = fechaConsulta ?? fecha;
   const [version, setVersion] = useState(0);
   const [resultado, setResultado] = useState<{
     fecha: string;
@@ -45,7 +31,7 @@ export default function PantallaPatrimonio({
   const [cambiandoBase, setCambiandoBase] = useState(false);
   const patrimonio =
     !cambiandoBase &&
-    resultado?.fecha === fechaEfectiva &&
+    resultado?.fecha === fecha &&
     resultado.version === version
       ? resultado.valor
       : null;
@@ -83,12 +69,12 @@ export default function PantallaPatrimonio({
   }, []);
 
   useEffect(() => {
-    if (!fechaEfectiva) return;
+    if (!fecha) return;
     let activo = true;
-    invoke<Patrimonio>("consultar_patrimonio", { fecha: fechaEfectiva })
+    invoke<Patrimonio>("consultar_patrimonio", { fecha })
       .then((p) => {
         if (!activo) return;
-        setResultado({ fecha: fechaEfectiva, version, valor: p });
+        setResultado({ fecha, version, valor: p });
         if (!baseElegida.current) setMonedaBase(p.monedaBase);
         setError(null);
       })
@@ -98,7 +84,7 @@ export default function PantallaPatrimonio({
     return () => {
       activo = false;
     };
-  }, [fechaEfectiva, version]);
+  }, [fecha, version]);
 
   const cambiarBase = async (nueva: string) => {
     if (nueva === monedaBase || cambiandoBase) return;
@@ -109,7 +95,6 @@ export default function PantallaPatrimonio({
       setMonedaBase(nueva);
       setError(null);
       setVersion((v) => v + 1);
-      onBaseCambiada?.();
     } catch (err: unknown) {
       setError(normalizarError(err));
     } finally {
@@ -156,15 +141,13 @@ export default function PantallaPatrimonio({
     return d === undefined ? undefined : Number(d);
   };
 
-  // En Informes, el filtro de cuenta aplica a toda la pantalla (total, subtotales,
-  // lista y composición), no solo a la gráfica.
-  const { filas, subtotales, faltantes, total, consolidado, filtrada } =
-    aplicarFiltroCuenta(
-      patrimonio,
-      embebido ? cuentaId : null,
-      base,
-      obtenerSimbolo,
-    );
+  const filas: FilaPatrimonio[] = patrimonio?.filas ?? [];
+  const subtotales: SubtotalPatrimonio[] = patrimonio?.subtotales ?? [];
+
+  const consolidado =
+    patrimonio !== null &&
+    patrimonio.total !== null &&
+    patrimonio.faltantes.length === 0;
 
   const textoTasa = (
     moneda: string,
@@ -193,10 +176,9 @@ export default function PantallaPatrimonio({
       decimalesDe(base),
     );
   };
-  // Dentro de Informes no es una página propia: sin <main> ni relleno doble.
-  const Contenedor = embebido ? "div" : "main";
+
   return (
-    <Contenedor className={embebido ? undefined : "page-view"}>
+    <main className="page-view">
       {/* Tarjeta Hero Total Consolidado estilo Cashea */}
       <section className="hero-card" aria-label="Total consolidado">
         <div className="hero-top">
@@ -206,9 +188,7 @@ export default function PantallaPatrimonio({
             <div className="hero-meta-row">
               <span className="hero-badge">{base}</span>
               <span className="hero-meta-text">
-                {fechaEfectiva
-                  ? `Al ${formatearFecha(fechaEfectiva)}`
-                  : "Fecha actual"}
+                {fecha ? `Al ${formatearFecha(fecha)}` : "Fecha actual"}
               </span>
             </div>
           </div>
@@ -216,7 +196,10 @@ export default function PantallaPatrimonio({
             <span className="hero-eyebrow">Patrimonio en {base}</span>
             <p className="hero-amount">
               {consolidado
-                ? formatearMontoLocal(total ?? "0", obtenerSimbolo(base))
+                ? formatearMontoLocal(
+                    patrimonio?.total ?? "0",
+                    obtenerSimbolo(base),
+                  )
                 : "—"}
             </p>
           </div>
@@ -262,20 +245,18 @@ export default function PantallaPatrimonio({
               ))}
             </select>
           </div>
-          {!embebido && (
-            <div>
-              <label className="form-label" htmlFor="patrimonio-fecha">
-                Fecha de consulta
-              </label>
-              <input
-                id="patrimonio-fecha"
-                type="date"
-                value={fecha}
-                onChange={(e) => setFecha(e.target.value)}
-                className="form-control"
-              />
-            </div>
-          )}
+          <div>
+            <label className="form-label" htmlFor="patrimonio-fecha">
+              Fecha de consulta
+            </label>
+            <input
+              id="patrimonio-fecha"
+              type="date"
+              value={fecha}
+              onChange={(e) => setFecha(e.target.value)}
+              className="form-control"
+            />
+          </div>
         </div>
 
         {mostrarFormMoneda && (
@@ -371,10 +352,10 @@ export default function PantallaPatrimonio({
         )}
       </section>
 
-      {patrimonio && !consolidado && (!filtrada || filas.length > 0) && (
+      {patrimonio && !consolidado && (
         <div className="warning-alert" role="alert">
           <strong>No se puede mostrar el total consolidado.</strong>
-          {faltantes.map((f) => (
+          {patrimonio.faltantes.map((f) => (
             <p key={`${f.origen}-${f.destino}`}>
               Falta una tasa de {f.origen} a {f.destino} con fecha igual o
               anterior al {formatearFecha(patrimonio.fecha)}.
@@ -390,40 +371,6 @@ export default function PantallaPatrimonio({
             : "Consultando patrimonio…"}
         </div>
       )}
-
-      {embebido && patrimonio && (
-        <section className="form-card" aria-label="Composición del patrimonio">
-          <h2 className="section-title">Composición por cuenta en {base}</h2>
-          {filas.length === 0 ? (
-            <div className="empty-state">
-              <p className="empty-title">Sin cuentas para mostrar</p>
-            </div>
-          ) : (
-            <GraficaBarras
-              titulo={`Composición del patrimonio en ${base}`}
-              formatear={(v) =>
-                formatearMontoLocal(
-                  v,
-                  obtenerSimbolo(base),
-                  false,
-                  decimalesDe(base),
-                )
-              }
-              items={filas.map((f) => ({
-                id: f.cuentaId,
-                etiqueta: f.nombre,
-                valor: f.moneda === base ? f.saldo : (f.enBase ?? null),
-                detalle:
-                  f.moneda === base
-                    ? undefined
-                    : `${formatearMontoLocal(f.saldo, obtenerSimbolo(f.moneda))} en ${f.moneda}`,
-              }))}
-            />
-          )}
-        </section>
-      )}
-
-      {extra}
 
       {/* Subtotales por moneda */}
       <section className="form-card">
@@ -501,6 +448,6 @@ export default function PantallaPatrimonio({
           </div>
         )}
       </section>
-    </Contenedor>
+    </main>
   );
 }

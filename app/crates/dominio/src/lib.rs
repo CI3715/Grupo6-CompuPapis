@@ -16,8 +16,6 @@ pub use presupuestos::*;
 
 mod eventos;
 pub use eventos::*;
-mod transferencias;
-pub use transferencias::{DatosTransferenciaRegistrada, TasaTransferencia};
 mod eventos_e9;
 pub use eventos_e9::{TIPOS_EVENTOS_E9, validar_datos_evento_e9};
 
@@ -44,20 +42,6 @@ mod consultas_presupuestos;
 pub use consultas_presupuestos::*;
 mod consultas_gastos;
 pub use consultas_gastos::*;
-mod consultas_informes;
-pub use consultas_informes::*;
-mod saldos_mensuales;
-pub use saldos_mensuales::*;
-mod valoracion_patrimonio;
-pub use valoracion_patrimonio::{SubtotalCierre, TasaFaltanteCierre, ValoracionCierre};
-mod evolucion_mensual;
-pub use evolucion_mensual::*;
-mod gastos_por_categoria;
-pub use gastos_por_categoria::*;
-mod filtros_informes;
-pub use filtros_informes::*;
-mod tasas_informes;
-pub use tasas_informes::*;
 mod valoraciones_gastos;
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
@@ -684,7 +668,6 @@ pub fn ejecutar_obtener_detalle_cuenta<R: RepositorioEventos>(
             ingresos: format!("{:.*}", dec, cta.ingresos),
             gastos: format!("{:.*}", dec, cta.gastos),
             ajustes: format!("{:.*}", dec, cta.ajustes),
-            transferencias: format!("{:.*}", dec, cta.transferencias),
         },
         movimientos,
     })
