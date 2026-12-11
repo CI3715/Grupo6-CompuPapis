@@ -262,6 +262,8 @@ impl EventoCambioRespuesta {
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RespuestaCambios {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usuario_id: Option<Uuid>,
     pub eventos: Vec<EventoCambioRespuesta>,
     pub nuevo_cursor: i64,
     pub hay_mas: bool,
@@ -282,6 +284,7 @@ impl RespuestaCambios {
         }
 
         Ok(Self {
+            usuario_id: None,
             eventos,
             nuevo_cursor,
             hay_mas,
@@ -319,7 +322,9 @@ pub async fn obtener_cambios_con_puerto<R: RepositorioSincronizacion>(
         .consultar_cambios_paginados(usuario_id, desde)
         .await
         .map_err(|_| ErrorCambios::Interno)?;
-    construir_respuesta_cambios(pagina).map_err(|_| ErrorCambios::Interno)
+    let mut respuesta = construir_respuesta_cambios(pagina).map_err(|_| ErrorCambios::Interno)?;
+    respuesta.usuario_id = Some(usuario_id);
+    Ok(respuesta)
 }
 
 fn error_interno_cambios() -> (StatusCode, Json<Value>) {
@@ -425,6 +430,7 @@ mod tests {
         let resp = obtener_cambios_con_puerto(&repo, ana, Some("1"))
             .await
             .unwrap();
+        assert_eq!(resp.usuario_id, Some(ana));
         assert_eq!(resp.eventos.len(), 1);
         assert_eq!(resp.eventos[0].concepto, "Cena");
         assert_eq!(resp.nuevo_cursor, 3);

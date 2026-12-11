@@ -70,6 +70,8 @@ impl From<GastoEnColaDb> for GastoEnCola {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RespuestaCambiosServidor {
+    #[serde(default)]
+    pub usuario_id: Option<uuid::Uuid>,
     pub eventos: Vec<Value>,
     pub nuevo_cursor: i64,
     pub hay_mas: bool,
@@ -386,6 +388,18 @@ async fn sincronizar_con_cliente_con_sesion<C: ClienteSocial>(
                 )
             })?;
 
+        if let Some((_, original)) = sesion {
+            let usuario = uuid::Uuid::parse_str(&original.usuario_id).map_err(|_| {
+                ErrorDominio::nuevo("sesion", "No se pudo verificar el usuario de la sesión.")
+            })?;
+            if lote.usuario_id != Some(usuario) {
+                return Err(ErrorDominio::nuevo(
+                    "servidor",
+                    "No se puede verificar que los gastos pertenezcan al usuario actual. Actualiza el servidor y vuelve a sincronizar.",
+                ));
+            }
+        }
+
         if lote
             .eventos
             .iter()
@@ -613,13 +627,22 @@ mod pruebas_motor {
                 unreachable!()
             }
             async fn obtener_cambios(&self, _: i64) -> Result<RespuestaSocial, ()> {
+                let usuario_original = self
+                    .0
+                    .sesion
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .usuario_id
+                    .clone();
                 *self.0.sesion.lock().unwrap() = Some(SesionLocal {
                     usuario_id: Uuid::new_v4().to_string(),
                     token: "token-nuevo".into(),
                 });
                 Ok(RespuestaSocial {
                     estado: StatusCode::OK,
-                    cuerpo: json!({"eventos": [], "nuevo_cursor": 1, "hay_mas": false}),
+                    cuerpo: json!({"usuario_id": usuario_original, "eventos": [], "nuevo_cursor": 1, "hay_mas": false}),
                 })
             }
         }
@@ -647,6 +670,48 @@ mod pruebas_motor {
             0
         );
         let _ = std::fs::remove_file(ruta);
+    }
+
+    #[tokio::test]
+    async fn lote_de_otro_usuario_o_sin_identidad_no_modifica_el_libro() {
+        for usuario_respuesta in [Some(Uuid::new_v4().to_string()), None] {
+            let (repo, ruta) = repo();
+            let original = SesionLocal {
+                usuario_id: Uuid::new_v4().to_string(),
+                token: "token".into(),
+            };
+            let auth = AuthState {
+                sesion: Mutex::new(Some(original.clone())),
+            };
+            let cliente = fake();
+            cliente.cambios.lock().unwrap().push_back((
+                StatusCode::OK,
+                json!({
+                    "usuario_id": usuario_respuesta,
+                    "eventos": [{"id":"evento-ajeno", "cursor":5, "tipo":"gasto_grupo", "grupo_id":"grupo", "grupo_nombre":"Viaje", "gasto_id":"hotel", "concepto":"Cena", "fecha":"2026-11-20", "moneda":"USD", "monto_parte":"10.00", "incluye_centimos_redondeo":false}], "nuevo_cursor": 5, "hay_mas": false
+                }),
+            ));
+            let error =
+                sincronizar_con_cliente_con_sesion(&repo, &cliente, Some((&auth, &original)))
+                    .await
+                    .unwrap_err();
+            assert_eq!(error.campo, "servidor");
+            assert_eq!(
+                repo.lock()
+                    .unwrap()
+                    .obtener_cursor_sincronizacion()
+                    .unwrap(),
+                0
+            );
+            assert!(
+                repo.lock()
+                    .unwrap()
+                    .listar_pendientes_aplicar()
+                    .unwrap()
+                    .is_empty()
+            );
+            let _ = std::fs::remove_file(ruta);
+        }
     }
 
     #[tokio::test]
