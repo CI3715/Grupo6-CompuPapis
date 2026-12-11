@@ -3,6 +3,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 
+import {
+  calcularAnchoRelativoBarra,
+  textoAccesibleBarraPresupuesto,
+  textoAccesiblePuntoGrafica,
+} from "@/lib/accesibilidad";
 import { formatearMontoLocal } from "@/lib/money";
 import {
   describirResultadoAvance,
@@ -80,7 +85,16 @@ function BloquePresupuestoInforme({
         className={vista.claseBarra ?? "budget-bar-fill"}
         value={vista.anchoBarra ?? 0}
         max={100}
-        aria-label={`Avance presupuestario de ${etiquetaCategoria}: ${presupuesto.resultado.porcentajeMostrado}%`}
+        aria-label={textoAccesibleBarraPresupuesto({
+          categoria: etiquetaCategoria,
+          gastadoFormateado: formatearMontoLocal(
+            presupuesto.resultado.gastadoEnBase.cantidad,
+            obtenerSimbolo(presupuesto.resultado.gastadoEnBase.moneda),
+          ),
+          limiteFormateado: limiteFmt,
+          porcentajeMostrado: presupuesto.resultado.porcentajeMostrado,
+          estadoEtiqueta: vista.etiquetaEstado,
+        })}
       />
 
       {presupuesto.resultado.estado === "excedido" &&
@@ -201,6 +215,18 @@ export default function PantallaInformeGastos({
   };
 
   const simboloBase = informe ? obtenerSimbolo(informe.monedaBase) : "";
+  const maximoCategoriaBase = informe
+    ? informe.categorias.reduce((max, cat) => {
+        const valor = cat.totalEnBase ? Number(cat.totalEnBase.cantidad) : 0;
+        return Number.isFinite(valor) && valor > max ? valor : max;
+      }, 0)
+    : 0;
+  const filtroModificado =
+    Boolean(cuentaId) ||
+    Boolean(
+      rangoDefault &&
+      (desde !== rangoDefault.desde || hasta !== rangoDefault.hasta),
+    );
 
   return (
     <main className="page-view">
@@ -340,8 +366,24 @@ export default function PantallaInformeGastos({
       </section>
 
       {error && (
-        <div className="error-alert" role="alert">
-          Revisa el campo «{error.campo}»: {error.mensaje}
+        <div className="error-alert error-alert-with-action" role="alert">
+          <span>
+            Revisa el campo «{error.campo}»: {error.mensaje}
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            onClick={() => void consultarInforme(desde, hasta, cuentaId)}
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+
+      {cargando && informe && (
+        <div className="status-loading-card" role="status" aria-live="polite">
+          <span className="status-loading-dot" aria-hidden="true" />
+          <span>Actualizando informe con los filtros seleccionados…</span>
         </div>
       )}
 
@@ -398,6 +440,146 @@ export default function PantallaInformeGastos({
         </div>
       )}
 
+      {/* COMPARATIVA VISUAL Y TABLA DE VALORES EXACTOS (RNF-20) */}
+      {informe && informe.categorias.length > 0 && (
+        <section
+          className="card report-chart-card"
+          aria-label="Gráfica comparativa de gasto por categoría"
+        >
+          <div className="section-header-inline">
+            <h2 className="section-title">Distribución por categoría</h2>
+            <span className={obtenerClaseBadgeMoneda(informe.monedaBase)}>
+              Valores en {informe.monedaBase}
+            </span>
+          </div>
+
+          <ul className="chart-bar-list">
+            {informe.categorias.map((cat) => {
+              const valorNumerico = cat.totalEnBase
+                ? Number(cat.totalEnBase.cantidad)
+                : null;
+              const valorFmt = cat.totalEnBase
+                ? formatearMontoLocal(
+                    cat.totalEnBase.cantidad,
+                    obtenerSimbolo(cat.totalEnBase.moneda),
+                  )
+                : null;
+              const limiteFmt = cat.presupuesto
+                ? formatearMontoLocal(
+                    cat.presupuesto.limite.cantidad,
+                    obtenerSimbolo(cat.presupuesto.limite.moneda),
+                  )
+                : null;
+              const estadoTexto = cat.presupuesto
+                ? describirResultadoAvance(cat.presupuesto.resultado)
+                    .etiquetaEstado
+                : null;
+              const tasaFaltanteTexto =
+                cat.tasasFaltantes.length > 0
+                  ? cat.tasasFaltantes.map((t) => t.mensaje).join(" · ")
+                  : null;
+              const ancho = calcularAnchoRelativoBarra(
+                valorNumerico,
+                maximoCategoriaBase,
+              );
+              const descripcionAccesible = textoAccesiblePuntoGrafica({
+                etiqueta: cat.categoriaNombre,
+                valorFormateado: valorFmt,
+                limiteFormateado: limiteFmt,
+                estadoPresupuesto: estadoTexto,
+                tasaFaltante: tasaFaltanteTexto,
+              });
+
+              return (
+                <li key={cat.categoriaId} className="chart-bar-item">
+                  <div className="chart-bar-header">
+                    <span className="chart-bar-label">
+                      {cat.categoriaNombre}
+                      {cat.archivada && (
+                        <span className="badge badge-archivada">Archivada</span>
+                      )}
+                    </span>
+                    <span className="chart-bar-value">
+                      {valorFmt ?? (
+                        <span className="badge badge-tasa-faltante">
+                          Tasa faltante
+                        </span>
+                      )}
+                    </span>
+                  </div>
+
+                  {valorFmt !== null ? (
+                    <progress
+                      className="chart-bar-progress"
+                      value={ancho}
+                      max={100}
+                      aria-label={descripcionAccesible}
+                    />
+                  ) : (
+                    <p
+                      className="chart-bar-missing-note"
+                      aria-label={descripcionAccesible}
+                    >
+                      Sin barra por tasa faltante ({tasaFaltanteTexto}).
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          <details className="exact-values-details">
+            <summary className="exact-values-summary">
+              Ver tabla de valores exactos ({informe.categorias.length})
+            </summary>
+            <div className="exact-values-table-wrap">
+              <table className="exact-values-table">
+                <caption className="sr-only">
+                  Valores exactos de gasto por categoría del{" "}
+                  {formatearFecha(informe.desde)} al{" "}
+                  {formatearFecha(informe.hasta)} en {informe.monedaBase}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Categoría</th>
+                    <th scope="col">Gastos</th>
+                    <th scope="col">Total ({informe.monedaBase})</th>
+                    <th scope="col">Presupuesto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {informe.categorias.map((cat) => (
+                    <tr key={cat.categoriaId}>
+                      <td>
+                        {cat.categoriaNombre}
+                        {cat.archivada ? " (Archivada)" : ""}
+                      </td>
+                      <td>{cat.cantidadGastos}</td>
+                      <td>
+                        {cat.totalEnBase
+                          ? formatearMontoLocal(
+                              cat.totalEnBase.cantidad,
+                              obtenerSimbolo(cat.totalEnBase.moneda),
+                            )
+                          : "Pendiente (falta tasa)"}
+                      </td>
+                      <td>
+                        {cat.presupuesto
+                          ? `${formatearMontoLocal(
+                              cat.presupuesto.limite.cantidad,
+                              obtenerSimbolo(cat.presupuesto.limite.moneda),
+                            )} · ${describirResultadoAvance(cat.presupuesto.resultado).etiquetaEstado}`
+                          : "Sin presupuesto"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      )}
+
       {/* DESGLOSE POR CATEGORÍA Y SUBCATEGORÍA */}
       <section className="section-block" aria-label="Desglose por categoría">
         <div className="section-header-inline">
@@ -412,8 +594,9 @@ export default function PantallaInformeGastos({
         </div>
 
         {cargando && !informe ? (
-          <div className="card">
-            <p className="field-hint">Generando informe de gastos…</p>
+          <div className="status-loading-card" role="status" aria-live="polite">
+            <span className="status-loading-dot" aria-hidden="true" />
+            <span>Generando informe de gastos…</span>
           </div>
         ) : !informe || informe.categorias.length === 0 ? (
           <div className="empty-state">
@@ -424,6 +607,15 @@ export default function PantallaInformeGastos({
               Prueba con otro rango de fechas o selecciona «Todas las cuentas»
               para ver tus gastos clasificados por categoría y subcategoría.
             </p>
+            {filtroModificado && rangoDefault && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={manejarRestablecerMes}
+              >
+                Ver mes en curso (todas las cuentas)
+              </button>
+            )}
           </div>
         ) : (
           <div className="budget-list">
