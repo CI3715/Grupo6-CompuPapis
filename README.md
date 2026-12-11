@@ -18,6 +18,7 @@ Cuentas Claras permite gestionar cuentas personales multimoneda, movimientos, ta
 - **Entrega 7 (sincronización de gastos grupales):** descarga incremental de partes mediante `GET /cambios`, aplicación idempotente en cuentas personales elegidas por el usuario y conservación de partes pendientes. Los gastos registrados sin conexión se guardan en una cola y se reenvían con una clave de idempotencia; el libro personal permanece en el dispositivo. Ver [ADR 012](docs/adr/012-sincronizacion-libro-grupal.md) y [ADR 013](docs/adr/013-cola-gastos-idempotencia.md).
 - **Entrega 8 (respaldo y sincronización personal):** exportación e importación del libro por eventos, con cifrado opcional mediante frase de paso y fusión transaccional. La sincronización incremental usa Git o una carpeta compartida elegidos por el usuario, sin enviar el libro al servidor. Consulta la [guía de sincronización](docs/guia-sincronizacion-personal.md), el [formato de exportación](docs/formato-exportacion.md), la [ADR de cifrado](docs/adr/014-cifrado-respaldo-sincronizacion.md) y la [ADR de proyección y sincronización](docs/adr/015-libro-personal-sincronizado.md).
 - **Entrega 9 (categorías, presupuestos y sugerencias):** categorías jerárquicas compatibles con el historial, presupuestos mensuales, informes por categoría y sugerencias locales. La interfaz permite gestionar presupuestos, consultar informes y mostrar avisos al registrar gastos. Los cambios se conservan como eventos y participan en respaldos y sincronización. Ver [ADR 018](docs/adr/018-categorias-presupuestos-y-valoraciones.md), [ADR 021](docs/adr/021-sugerencias-y-avisos.md) y [verificación de la entrega 9](docs/entrega-9-verificacion.md).
+- **Entrega 10 (informes y distribución):** gráficas locales de patrimonio, gastos por categoría y evolución mensual, con filtros, detalle de tasas faltantes y datos decimales calculados en Rust. Incluye empaquetado para Windows, Linux y Android y configuración HTTPS del servidor. Consulta los [datos de las gráficas](docs/datos-graficas.md), la [verificación de la entrega 10](docs/entrega-10-verificacion.md), los [diagramas de arquitectura](docs/c4/README.md) y el [modelo de datos](docs/modelo-datos.md).
 - **Servidor:** PostgreSQL + Neon para funcionalidades sociales. Las cuentas, movimientos y saldos personales permanecen en SQLite local y no se envían al servidor.
 
 El libro personal sigue el flujo `Next.js → invoke() → Tauri/Rust → dominio → SQLite`. La sincronización de gastos grupales consulta la API Axum y aplica localmente las partes recibidas; no envía cuentas ni saldos personales. Las decisiones arquitectónicas están en [docs/adr](docs/adr/README.md).
@@ -113,7 +114,7 @@ En la aplicación Tauri, `CUENTAS_CLARAS_API_URL` define la dirección del servi
 ```bash
 # Compila la aplicación apuntando a un servidor remoto con HTTPS.
 cd app
-CUENTAS_CLARAS_API_URL="https://tu-servidor.ejemplo" npm run tauri build
+CUENTAS_CLARAS_API_URL="https://cuentas-claras-server-dbo7.onrender.com" npm run tauri build
 ```
 
 Las rutas de autenticación y funciones compartidas están documentadas en [openapi.yaml](openapi.yaml). Para ejecutar las pruebas del servidor y las de PostgreSQL, desde la raíz y después de cargar `server/.env`:
@@ -144,6 +145,8 @@ En la aplicación, abrir **Conexión con el servidor · Entrega 1 → Probar con
 ## Pruebas y demostración
 
 En la [guía de pruebas](docs/pruebas/README.md) estan los comandos para correr las pruebas, lo que revisamos en cada una y cómo podemos repetir los ejemplos de las entregas pasadas. También explicamos dónde se guarda la bd local y cómo probar la aplicación sin conexión. Para la Entrega 9 añadimos las pruebas de categorías, presupuestos, valoraciones y sincronización de los eventos nuevos.
+
+Para la entrega 10, la [guía de informes](docs/datos-graficas.md) incluye el respaldo anual de prueba y el tratamiento de tasas faltantes. Los resultados de instalación y actualización por plataforma se registran en [verificación de la entrega 10](docs/entrega-10-verificacion.md).
 
 Las pruebas de dominio usan un repositorio en memoria. Las de persistencia y migración usan bases SQLite temporales; no reemplazan la base personal.
 

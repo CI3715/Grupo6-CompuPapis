@@ -2,9 +2,11 @@
 
 Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR recoge contexto, decisión, alternativas y consecuencias. Los documentos retrospectivos describen el comportamiento implementado y distinguen los planes pendientes.
 
+
+
 - [ADR 001: stack de la aplicación](001-stack-aplicacion.md)
 - [ADR 002: servidor Rust con Axum](002-servidor-rust-axum.md)
-- [ADR 003: PostgreSQL local y Neon previsto](003-base-datos-postgresql-neon.md)
+- [ADR 003: PostgreSQL local y Neon](003-base-datos-postgresql-neon.md)
 - [ADR 004: organización en monorepo](004-monorepo.md)
 - [ADR 005: arquitectura hexagonal](005-arquitectura-hexagonal.md)
 - [ADR 006: licencia MIT](006-licencia-mit.md)
@@ -24,14 +26,13 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 020: recuperación de sincronizaciones interrumpidas](020-recuperacion-sincronizacion.md)
 - [ADR 021: sugerencias locales y presentación de avisos](021-sugerencias-y-avisos.md)
 - [ADR 022: despliegue del servidor con HTTPS](022-despliegue-servidor-https.md)
-- [ADR 025: gráfica del historial de tasas](025-grafica-historial-tasas.md)
 - [ADR 023: comparación entre períodos](023-comparacion-periodos.md)
 - [ADR 024: simplificación de deudas](024-simplificar-deudas.md)
-- [ADR 029: migraciones de SQLite](029-migraciones-sqlite.md)
+- [ADR 025: gráfica del historial de tasas](025-grafica-historial-tasas.md)
 - [ADR 026: integridad de SQLite](026-integridad-sqlite.md)
 - [ADR 027: índices de PostgreSQL](027-indices-postgresql.md)
 - [ADR 028: concurrencia en SQLite](028-concurrencia-sqlite.md)
-
+- [ADR 029: migraciones de SQLite](029-migraciones-sqlite.md)
 
 ## Documentación técnica complementaria
 
