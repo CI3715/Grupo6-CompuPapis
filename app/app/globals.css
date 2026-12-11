@@ -384,6 +384,26 @@ textarea {
   width: 100%;
 }
 
+.sidebar-acerca-btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.sidebar-acerca-btn.is-active {
+  background-color: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.app-mobile-infobar {
+  display: none;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 16px;
+  background-color: var(--bg-card);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
 /* Columna principal derecha */
 .fintech-main {
   flex: 1;
@@ -2308,6 +2328,300 @@ textarea {
   color: var(--text-main);
 }
 
+
+/* =========================================================
+   GRÁFICAS DE INFORMES (ENTREGA 10) — SVG PROPIO
+   ========================================================= */
+
+.grafica-barras {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.grafica-barra-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+
+.grafica-barra-etiqueta {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-main);
+  word-break: break-word;
+}
+
+.grafica-barra-valor {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.grafica-barra-pista {
+  display: block;
+  width: 100%;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-hover);
+  overflow: hidden;
+}
+
+.grafica-relleno {
+  fill: var(--brand-primary);
+}
+
+.grafica-relleno-negativo {
+  fill: var(--text-danger);
+}
+
+.grafica-linea {
+  margin: 0;
+}
+
+.grafica-linea-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.grafica-eje {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-trazo {
+  fill: none;
+  stroke: var(--brand-primary);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-punto {
+  fill: var(--bg-card);
+  stroke: var(--brand-primary);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-meses {
+  position: relative;
+  height: 20px;
+  margin-top: 4px;
+}
+
+.grafica-mes {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.grafica-mes-inicio {
+  transform: none;
+}
+
+.grafica-mes-fin {
+  transform: translateX(-100%);
+}
+
+.grafica-limite {
+  fill: var(--text-main);
+}
+
+.grafica-insignia {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.grafica-desglose {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+}
+
+.grafica-desglose summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  margin-bottom: 4px;
+}
+
+.grafica-desglose[open] summary {
+  margin-bottom: 12px;
+}
+
+.grafica-barra-ingreso {
+  fill: var(--text-success);
+}
+
+.grafica-barra-gasto {
+  fill: var(--text-danger);
+}
+
+.grafica-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.grafica-leyenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.grafica-muestra {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.grafica-muestra-ingreso {
+  background-color: var(--text-success);
+}
+
+.grafica-muestra-gasto {
+  background-color: var(--text-danger);
+}
+
+.grafica-muestra-neto {
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--brand-primary);
+}
+
+.tabla-valores-contenedor {
+  margin-top: 16px;
+}
+
+.tabla-valores {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.tabla-valores th,
+.tabla-valores td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabla-valores thead th {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.tabla-valores th:first-child {
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.tabla-valores thead th:first-child {
+  color: var(--text-muted);
+}
+
+.tabla-fila-secundaria th,
+.tabla-fila-secundaria td {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.solo-lectores {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.grafica-faltante-linea {
+  stroke: var(--warning-border);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-faltante-punto {
+  fill: var(--bg-card);
+  stroke: var(--warning-border);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.grafica-muestra-faltante {
+  width: 3px;
+  height: 12px;
+  border-radius: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--warning-border) 0 3px,
+    transparent 3px 5px
+  );
+}
+
+.grafica-nota-faltante {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .tabla-valores thead {
+    display: none;
+  }
+
+  .tabla-valores tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .tabla-valores th,
+  .tabla-valores td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    border-bottom: 0;
+  }
+
+  .tabla-valores td::before {
+    content: attr(data-etiqueta);
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+}
+
+
+
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
@@ -2316,6 +2630,10 @@ textarea {
 @media (max-width: 860px) {
   .app-sidebar {
     display: none;
+  }
+
+  .app-mobile-infobar {
+    display: flex;
   }
 
   .app-bottom-nav {
@@ -2493,11 +2811,11 @@ textarea {
 
 @media (max-width: 480px) {
   .bottom-nav-icon {
-    padding: 4px 8px;
+    padding: 4px 6px;
   }
 
   .bottom-nav-label {
-    font-size: 10px;
+    font-size: 9.5px;
   }
 }
 
