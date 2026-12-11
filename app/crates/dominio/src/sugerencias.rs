@@ -887,4 +887,58 @@ mod pruebas_sugerencias {
         assert_eq!(h[0].evento_id, "e1");
         assert_eq!(h[0].texto, "Pan");
     }
+
+    #[test]
+    fn sugiere_categorias_y_subcategorias_personalizadas_por_nombre() {
+        let mut catalogo = catalogo_ejemplo();
+        catalogo.push(cat("c-masc", "Mascotas", None, false));
+        catalogo.push(cat("c-cafe", "Café", Some("c-alim"), false));
+
+        let s1 = sugerir_categoria("Mascotas", &[], &catalogo).unwrap();
+        assert_eq!(s1.categoria_id, "c-masc");
+        assert_eq!(s1.origen, OrigenSugerencia::CatalogoUsuario);
+
+        let s2 = sugerir_categoria("Comida para mascotas", &[], &catalogo).unwrap();
+        assert_eq!(s2.categoria_id, "c-masc");
+        assert_eq!(s2.origen, OrigenSugerencia::CatalogoUsuario);
+
+        let s3 = sugerir_categoria("Alimento de mascota", &[], &catalogo).unwrap();
+        assert_eq!(s3.categoria_id, "c-masc");
+        assert_eq!(s3.origen, OrigenSugerencia::CatalogoUsuario);
+
+        let s4 = sugerir_categoria("Café con leche", &[], &catalogo).unwrap();
+        assert_eq!(s4.categoria_id, "c-cafe");
+        assert_eq!(s4.ruta, "Alimentación › Café");
+        assert_eq!(s4.origen, OrigenSugerencia::CatalogoUsuario);
+
+        let historial = vec![entrada(
+            "e1",
+            "2026-11-10T10:00:00Z",
+            "Comida para mascotas",
+            "Mercado",
+            Some("c-merc"),
+        )];
+        let s5 = sugerir_categoria("Comida para mascotas", &historial, &catalogo).unwrap();
+        assert_eq!(s5.categoria_id, "c-merc");
+        assert_eq!(s5.origen, OrigenSugerencia::HistorialExacto);
+    }
+
+    #[test]
+    fn nunca_sugiere_otros_gastos_ni_categorias_personalizadas_archivadas_o_de_ingreso() {
+        let mut catalogo = catalogo_ejemplo();
+        catalogo.push(cat("c-gym", "Gimnasio", None, true));
+        catalogo.push(CategoriaJerarquica {
+            id: "c-bono".into(),
+            nombre: "Bono".into(),
+            tipo: TipoMovimiento::Ingreso,
+            padre_id: None,
+            archivada: false,
+            eliminada: false,
+            duplicada: false,
+        });
+
+        assert!(sugerir_categoria("otros gastos", &[], &catalogo).is_none());
+        assert!(sugerir_categoria("mensualidad gimnasio", &[], &catalogo).is_none());
+        assert!(sugerir_categoria("bono mensual", &[], &catalogo).is_none());
+    }
 }
