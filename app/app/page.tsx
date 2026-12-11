@@ -20,6 +20,7 @@ import PantallaInformes from "@/app/informes";
 import PantallaAcerca from "@/app/version";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
+import { limpiarCacheSocial } from "@/lib/social-cache";
 import {
   consultarSugerenciaCategoria,
   leerHistorialAprendidoLocal,
@@ -156,6 +157,7 @@ export default function MisCuentasPage() {
     const timer = window.setTimeout(
       () => {
         void invoke("cerrar_sesion").catch(() => undefined);
+        limpiarCacheSocial(() => localStorage);
         setUsuarioSesion(null);
         setSesionVencida(true);
         setVistaAuth("ninguna");
@@ -167,6 +169,7 @@ export default function MisCuentasPage() {
 
   const marcarSesionVencida = useCallback(() => {
     void invoke("cerrar_sesion").catch(() => undefined);
+    limpiarCacheSocial(() => localStorage);
     setUsuarioSesion(null);
     setSesionVencida(true);
     setVistaAuth("ninguna");
@@ -251,6 +254,7 @@ export default function MisCuentasPage() {
     } catch {
       // Incluso sin red, borra la sesión en pantalla
     } finally {
+      limpiarCacheSocial(() => localStorage);
       setUsuarioSesion(null);
       setSesionVencida(false);
       setVistaAuth("ninguna");
