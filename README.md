@@ -104,9 +104,17 @@ En **Fish**, desde la raíz, carga el mismo archivo y ejecuta el servidor así:
 bash -c 'set -a; source server/.env; set +a; exec cargo run --manifest-path server/Cargo.toml'
 ```
 
-La base de pruebas `cuentas_claras_pruebas` se crea junto con la base principal. Los datos persisten en un volumen Docker. El archivo `.env` no se sube a Git. Para un despliegue futuro se puede configurar PostgreSQL administrado (ver [ADR 003](docs/adr/003-base-datos-postgresql-neon.md)).
+La base de pruebas `cuentas_claras_pruebas` se crea junto con la base principal. Los datos persisten en un volumen Docker. El archivo `.env` no se sube a Git. Para despliegue en producción se combina Docker en Render con PostgreSQL administrado en Neon y HTTPS automático (ver [ADR 003](docs/adr/003-base-datos-postgresql-neon.md) y [ADR 022](docs/adr/022-despliegue-servidor-https.md)).
 
-El servidor crea la tabla de usuarios y su índice único al iniciar; la conexión debe tener permisos para ello. Usar un secreto aleatorio real, no el ejemplo. Para Neon, usar la URL de conexión segura proporcionada por el proveedor. En un despliegue se requiere HTTPS mediante un proxy TLS; el servidor escucha solo en `127.0.0.1:8000`.
+El servidor lee de forma opcional `HOST` y `PORT` (por defecto `0.0.0.0` y `8000`; en `server/.env.example` se sugieren `HOST=127.0.0.1` y `PORT=8000` para desarrollo local). Al iniciar, crea la tabla de usuarios y su índice único; la conexión debe tener permisos para ello. Usar un secreto aleatorio real en `JWT_SECRET`, no un valor de ejemplo. Para Neon, usar la URL de conexión con `sslmode=require` proporcionada por el proveedor.
+
+En la aplicación Tauri, `CUENTAS_CLARAS_API_URL` define la dirección del servidor. En desarrollo local es opcional (toma `http://127.0.0.1:8000` por defecto y puede sobreescribirse en tiempo de ejecución). Al compilar instaladores de producción, debe exportarse con esquema `https://` para incrustarla en el binario mediante `option_env!`, sin incluir `DATABASE_URL` ni `JWT_SECRET` en `app/`:
+
+```bash
+# Compila la aplicación apuntando a un servidor remoto con HTTPS.
+cd app
+CUENTAS_CLARAS_API_URL="https://tu-servidor.ejemplo" npm run tauri build
+```
 
 Las rutas de autenticación y funciones compartidas están documentadas en [openapi.yaml](openapi.yaml). Para ejecutar las pruebas del servidor y las de PostgreSQL, desde la raíz y después de cargar `server/.env`:
 
