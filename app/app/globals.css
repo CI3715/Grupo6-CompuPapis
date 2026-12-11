@@ -3293,6 +3293,15 @@ textarea {
   }
 }
 
+/* Safe area exclusiva para Android (status bar superior y barra de gestos inferior) */
+html.es-android .app-topbar {
+  padding-top: calc(10px + max(env(safe-area-inset-top, 0px), 28px));
+}
+
+html.es-android .app-bottom-nav {
+  padding-bottom: calc(6px + max(env(safe-area-inset-bottom, 0px), 12px));
+}
+
 /* Respetar preferencia de movimiento reducido */
 @media (prefers-reduced-motion: reduce) {
   *,
