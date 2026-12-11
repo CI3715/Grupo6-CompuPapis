@@ -110,7 +110,7 @@ pub(super) fn actualizar_esquema(tx: &Transaction<'_>) -> Result<(), String> {
     ).map_err(|e| e.to_string())?;
 
     // No queremos abrir una bd de una version mas nueva
-    if version > VERSION_ACTUAL || version < 0 {
+    if !(0..=VERSION_ACTUAL).contains(&version) {
         return Err("La version de la base de datos no es compatible.".into());
     }
 

@@ -42,19 +42,19 @@ pub(crate) fn destino_csv(
 ) -> Result<PathBuf, ErrorDominio> {
 
     let ruta = ruta.unwrap_or("").trim();
-    let destino;
+
 
     // Si no nos dan una ruta usamos la carpeta de informes
-    if ruta == "" {
+    let destino = if ruta.is_empty() {
         if std::fs::create_dir_all(carpeta).is_err() {
             return Err(ErrorDominio::nuevo("ruta", "No se pudo crear la carpeta de informes."));
         }
 
-        destino = carpeta.join(nombre);
+        carpeta.join(nombre)
 
     } else {
-        destino = PathBuf::from(ruta);
-    }
+        PathBuf::from(ruta)
+    };
 
     let mut ext = "";
 

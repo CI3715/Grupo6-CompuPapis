@@ -3,9 +3,9 @@ use cuentas_claras_aplicacion::comparacion_periodos::consultar_comparacion_perio
 
 fn valor(dato: &Option<String>) -> Decimal {
     let texto = dato.as_ref().unwrap();
-    let monto = texto.parse::<Decimal>().unwrap();
 
-    monto
+
+    texto.parse::<Decimal>().unwrap()
 }
 
 #[test]
@@ -108,20 +108,10 @@ fn comparar_periodos_con_tasas_faltantes() {
     assert!(resp.barras.is_empty());
     assert!(!resp.periodo1.faltantes.is_empty());
 
-    let mut pos = None;
-
     // Buscamos donde quedo el gasto en euros
-    for i in 0..resp.por_moneda.len() {
-        let f = &resp.por_moneda[i];
-
-        if f.moneda == "EUR" && f.nombre == "Gastos" {
-            pos = Some(i);
-            break;
-        }
-    }
-
-    let i = pos.unwrap();
-    let gasto = &resp.por_moneda[i];
+    let gasto = resp.por_moneda.iter()
+        .find(|f| f.moneda == "EUR" && f.nombre == "Gastos")
+        .unwrap();
 
     assert_eq!(valor(&gasto.primero), Decimal::from(5));
 

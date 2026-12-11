@@ -3,11 +3,11 @@ use rusqlite::Connection;
 
 fn version(conn: &Connection) -> i64 {
 
-    let v = conn.query_row(
-        "PRAGMA user_version", [], |fila| fila.get(0)
-    ).unwrap();
 
-    v
+
+    conn.query_row(
+        "PRAGMA user_version", [], |fila| fila.get(0)
+    ).unwrap()
 }
 
 fn existe_tabla(conn: &Connection, nombre: &str) -> bool {

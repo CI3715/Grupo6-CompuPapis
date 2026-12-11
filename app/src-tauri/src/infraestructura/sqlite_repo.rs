@@ -102,14 +102,13 @@ pub struct RepositorioSqlite {
 fn error_sqlite(e: rusqlite::Error) -> String {
 
     // Vemos si el error fue porque la bd estaba ocupada
-    if let rusqlite::Error::SqliteFailure(ref fallo, _) = e {
+    if let rusqlite::Error::SqliteFailure(ref fallo, _) = e
 
-        if fallo.code == rusqlite::ErrorCode::DatabaseBusy
-            || fallo.code == rusqlite::ErrorCode::DatabaseLocked
+        && (fallo.code == rusqlite::ErrorCode::DatabaseBusy
+            || fallo.code == rusqlite::ErrorCode::DatabaseLocked)
         {
             return "La base de datos esta ocupada. Intenta de nuevo.".into();
         }
-    }
 
     e.to_string()
 }
@@ -546,11 +545,10 @@ impl RepositorioSqlite {
             &tx, &repo.sql("categorias_grupos")
         )?;
 
-        if n != TABLAS_POR_USUARIO.len() {
-            if registrado || (n != 0 && !anterior) {
+        if n != TABLAS_POR_USUARIO.len()
+            && (registrado || (n != 0 && !anterior)) {
                 return Err("Faltan tablas de sincronizacion del usuario.".into());
             }
-        }
 
         if n != TABLAS_POR_USUARIO.len() {
 
