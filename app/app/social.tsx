@@ -1,6 +1,7 @@
 "use client";
 
 import CategoriaGrupoCard from "@/app/CategoriaGrupoCard";
+import SimplificarDeudas from "@/app/SimplificarDeudas";
 import VistaGasto from "@/app/VistaGasto";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
@@ -888,6 +889,12 @@ export default function PantallaSocial({
                   );
                 })}
               </section>
+              <SimplificarDeudas
+                key={JSON.stringify([usuarioId, detalle.id, detalle.balances])}
+                grupoId={detalle.id}
+                ocupado={ocupado}
+                ejecutar={ejecutar}
+              />
               <details className="form-card social-wide" key={detalle.id}>
                 <summary>Exportar resumen de {detalle.nombre}</summary>
 

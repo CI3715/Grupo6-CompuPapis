@@ -17,6 +17,7 @@ pub mod informe_gastos;
 pub mod presupuestos;
 pub mod respaldo;
 pub mod sincronizacion_personal;
+pub mod simplificar_deudas;
 pub mod sugerencias;
 pub mod tasas_monedas;
 pub mod transferencias;

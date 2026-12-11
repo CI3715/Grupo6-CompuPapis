@@ -33,9 +33,25 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
                     "id": "00000000-0000-0000-0000-000000000001",
                     "nombre": "Grupo de prueba",
                     "moneda": "USD",
-                    "miembros": [],
-                    "gastos": [],
-                    "balances": [],
+                    "miembros": [
+                        {"id": "00000000-0000-0000-0000-000000000002", "nombre_usuario": "ana", "nombre_visible": "Ana", "es_admin": true},
+                        {"id": "00000000-0000-0000-0000-000000000003", "nombre_usuario": "beto", "nombre_visible": "Beto", "es_admin": false}
+                    ],
+                    "gastos": [
+                        {
+                            "id": "00000000-0000-0000-0000-000000000004",
+                            "pagado_por": "00000000-0000-0000-0000-000000000002",
+                            "concepto": "Comida", "monto": "10.00", "fecha": "2026-11-20",
+                            "partes": [
+                                {"usuario_id": "00000000-0000-0000-0000-000000000002", "monto": "5.00"},
+                                {"usuario_id": "00000000-0000-0000-0000-000000000003", "monto": "5.00"}
+                            ]
+                        }
+                    ],
+                    "balances": [
+                        {"usuario_id": "00000000-0000-0000-0000-000000000002", "pagado": "10.00", "corresponde": "5.00", "balance": "5.00"},
+                        {"usuario_id": "00000000-0000-0000-0000-000000000003", "pagado": "0.00", "corresponde": "5.00", "balance": "-5.00"}
+                    ],
                     "grupos": [
                         {
                             "id": "00000000-0000-0000-0000-000000000001",
@@ -136,6 +152,73 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         .await
         .is_err()
     );
+    // Consultamos los pagos del grupo
+    let datos_deudas = json!({"id": id});
+
+    let resp = operacion_social(
+        "simplificar_deudas".into(),
+        datos_deudas.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+    ).await.unwrap();
+
+    assert_eq!(resp["grupo_id"], id);
+    assert_eq!(resp["moneda"], "USD");
+    assert_eq!(resp["minimo_comprobado"], true);
+
+    let pagos = resp["pagos"].as_array().unwrap();
+
+    assert_eq!(pagos.len(), 1);
+
+    assert_eq!(pagos[0]["deudor"], "Beto (@beto)");
+    assert_eq!(pagos[0]["acreedor"], "Ana (@ana)");
+    assert_eq!(pagos[0]["monto"], "5.00");
+
+    // Vemos que no se haya registrado otro gasto
+    assert!(repo.listar_cola_gastos().unwrap().is_empty());
+
+    // Probamos con un usuario que no puede entrar al grupo
+    modo.store(404, Ordering::SeqCst);
+
+    let resp = operacion_social(
+        "simplificar_deudas".into(),
+        datos_deudas.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+    ).await;
+
+    assert!(resp.is_err());
+
+    // Ahora probamos con la sesion vencida
+    modo.store(401, Ordering::SeqCst);
+
+    let error = operacion_social(
+        "simplificar_deudas".into(),
+        datos_deudas.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+    ).await.unwrap_err();
+
+    assert_eq!(error.campo, "sesion");
+
+    // Tampoco queremos una propuesta si el servidor no devuelve datos
+    modo.store(204, Ordering::SeqCst);
+
+    let resp = operacion_social(
+        "simplificar_deudas".into(),
+        datos_deudas,
+        app.state(),
+        app.state(),
+        app.state(),
+    ).await;
+
+    assert!(resp.is_err());
+
+    modo.store(200, Ordering::SeqCst);
+
     let ruta_csv = std::env::temp_dir().join(
         format!("resumen-grupo-{}.csv", Uuid::new_v4()),
     );
@@ -218,7 +301,7 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
 
     assert_eq!(error.campo, "sesion");
     assert!(!ruta_csv.exists());
-    
+
     modo.store(401, Ordering::SeqCst);
     assert!(
         operacion_social(

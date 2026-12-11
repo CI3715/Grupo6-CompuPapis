@@ -63,6 +63,8 @@ pub use tasas_informes::*;
 mod valoraciones_gastos;
 pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
+mod simplificar_deudas;
+pub use simplificar_deudas::*;
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }
