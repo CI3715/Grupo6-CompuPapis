@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada.
+Aceptada e implementada (`server` v0.1.0, junto a Cuentas Claras `v1.1.1`).
 
 ## Contexto
 
@@ -22,3 +22,8 @@ El servidor será desarrollado en Rust utilizando Axum.
 La aplicación y el servidor utilizan el mismo lenguaje para su núcleo.
 
 El equipo debe manejar el modelo asíncrono utilizado por Axum y Tokio.
+
+## Estado definitivo (v1.1.1)
+
+- **Versiones definitivas:** Rust edición `2024`, Axum `0.8.9` sobre Tokio `1.53.2`, con migraciones SQL en PostgreSQL mediante `sqlx 0.8.6`.
+- **Referencias relacionadas:** [ADR 003](003-base-datos-postgresql-neon.md), [ADR 005](005-arquitectura-hexagonal.md), [ADR 010](010-autenticacion-servidor-tauri.md) y [ADR 022](022-despliegue-servidor-https.md).

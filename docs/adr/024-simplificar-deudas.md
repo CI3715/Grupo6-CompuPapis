@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada, pendiente de pruebas.
+Implementada como funcionalidad extra con pruebas unitarias en `dominio` (`pruebas_simplificar_deudas.rs`), `aplicacion` (`simplificar_deudas.rs`) y `social_tests.rs`.
 
 ## Contexto
 

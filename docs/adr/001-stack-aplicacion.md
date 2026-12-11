@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada.
+Aceptada e implementada (`v1.1.1`).
 
 ## Contexto
 
@@ -25,3 +25,8 @@ Next.js utilizará `output: "export"` y la comunicación entre la interfaz y Rus
 La aplicación puede compartir una interfaz basada en tecnologías web manteniendo la lógica local en Rust.
 
 La interfaz no puede utilizar API Routes, Server Actions ni depender de un servidor de Next.js en producción.
+
+## Estado definitivo (v1.1.1)
+
+- **Versiones definitivas:** Next.js `16.5.1` (`output: "export"`), React `19.3.0`, TypeScript `5.9.3`, Tauri `2.12.1` (sin plugins externos `tauri-plugin-*`) y Rust edición `2024` (`rust-version = "1.90"`).
+- **Referencias relacionadas:** [ADR 005](005-arquitectura-hexagonal.md), [ADR 007](007-libro-local-compatible.md), [ADR 017](017-graficas-svg-propio.md) y [ADR 030](030-empaquetado-distribucion-appimage.md).

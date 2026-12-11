@@ -27,9 +27,10 @@ La infraestructura implementará puertos definidos por la aplicación y no será
 
 El libro local separa su núcleo en dos crates independientes bajo app/crates/:
 
-- cuentas-claras-dominio: contiene modelos, eventos inmutables, proyecciones, reglas de negocio y los puertos RepositorioEventos, Reloj y GeneradorId (desacoplados entre sí). Su manifiesto no incluye Tauri, SQLite, clientes de red ni llamadas directas a Utc::now() o Uuid::new_v4().
-- cuentas-claras-aplicacion: contiene los casos de uso de monedas y tasas, la preparación de la fusión de eventos y el puerto de transporte de sincronización. La transacción de fusión permanece en el adaptador SQLite.
-- app/src-tauri: actúa como adaptador externo (SQLite, comandos Tauri, red y llavero), inyectando RelojSistema y GeneradorUuid explícitamente en los comandos locales.
+- cuentas-claras-dominio: contiene modelos, eventos inmutables, proyecciones, reglas de negocio y los puertos `RepositorioEventos`, `Reloj`, `GeneradorId` e `HistorialSugerencias` (28 módulos internos en `v1.1.1`). Su manifiesto no incluye Tauri, SQLite, clientes de red ni llamadas directas a `Utc::now()` o `Uuid::new_v4()`.
+- cuentas-claras-aplicacion: contiene los casos de uso y puertos de aplicación (`CifradorRespaldo`, `RepositorioFusion`, `AlmacenSecretos`, `RepositorioSincronizacionPersonal`, `TransporteSincronizacion`, `RepositorioCategoriaGrupo`, `RepositorioSugerencias`, `ArchivoResumenGrupo` y `RepositorioValoracionesGasto`) distribuidos en 24 módulos públicos. La transacción de fusión permanece en el adaptador SQLite.
+- app/src-tauri: actúa como adaptador externo (69 comandos `#[tauri::command]`, SQLite en `infraestructura/sqlite_repo.rs` con `integridad.rs`, `migraciones.rs` y `sugerencias.rs`, cliente HTTP `reqwest`, cifrado y llavero), inyectando `RelojSistema` y `GeneradorUuid` explícitamente en los comandos locales.
+- app/crates/pruebas-bd: crate auxiliar (`publish = false`) que reutiliza módulos de infraestructura vía `#[path]` para ejecutar pruebas de SQLite sin compilar Tauri.
 
 En el servidor (server/), cada área expone puertos explícitos (pub trait), casos de uso independientes de HTTP/PostgreSQL, adaptadores sobre PgPool y pruebas unitarias con implementaciones falsas en memoria:
 
@@ -50,7 +51,8 @@ Separaciones que siguen pendientes:
 
 - La resolución se arma, se valida y se guarda dentro del adaptador SQLite; no existe un caso de uso en `cuentas-claras-aplicacion` ni un puerto para ella. El comando Tauri llama directamente al repositorio concreto.
 - `resolver_cuenta_gasto_grupo` usa `Utc::now()` y `Uuid::new_v4()` directamente, en lugar de los puertos `Reloj` y `GeneradorId`. La verificación de `grep` de abajo solo cubre el crate de dominio.
-- Siguen existiendo dos implementaciones de gastos de grupo: la usada por la aplicación (`cuentas_grupos`, `pendientes_aplicar`) y el módulo `entrega7_local` (`grupo_cuentas`, `partes_pendientes`, `construir_evento_gasto_grupo`), con su propio esquema y ids aleatorios. Según una búsqueda de usos, solo lo invocan sus propias pruebas. No está consolidado.
+- Siguen existiendo dos implementaciones de gastos de grupo: la usada por la aplicación (`cuentas_grupos`, `pendientes_aplicar`) y el módulo `entrega7_local` (`grupo_cuentas`, `partes_pendientes`, `construir_evento_gasto_grupo`), con su propio esquema y ids aleatorios. Según una búsqueda de usos, solo lo invocan sus propias pruebas. Queda registrado como deuda técnica **D-001** en [docs/deuda-tecnica.md](../deuda-tecnica.md).
+- La auditoría de cierre de la Entrega 10 sobre el árbol de dependencias está documentada en [docs/entrega-10-verificacion.md](../entrega-10-verificacion.md).
 
 
 Para verificar la regla de dependencia y los puertos desde la raíz:

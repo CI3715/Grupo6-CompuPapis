@@ -16,12 +16,12 @@ Módulos recientes verificados dentro de esta regla: `patrimonio`, `valoracion_p
 
 | Criterio | Requisito | Estado | Evidencia |
 | --- | --- | --- | --- |
-| Construcción automatizada `.msi`, `.deb` y `.apk` desde el mismo commit | `ESC-11`, `RNF-11`, `RES-03` | Configurado | `.github/workflows/release.yml` |
-| Verificación automática de versión única (`tauri.conf.json`, `Cargo.toml`, `package.json` y tag `v*`) | `ESC-11` | Configurado | Job `verificar-version` en `release.yml` |
-| Firma de `.apk` mediante GitHub Secrets sin llaves en el repositorio | Deuda `D-003` | Configurado | Job `build-android` (`zipalign` + `apksigner verify`) |
+| Construcción automatizada `.msi`, `.deb`, `.AppImage` y `.apk` desde el mismo commit (`v1.1.1`) | `ESC-11`, `RNF-11`, `RES-03` | Verificado en CI | `.github/workflows/release.yml` y [Release `v1.1.1`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1) |
+| Verificación automática de versión única (`tauri.conf.json`, `Cargo.toml`, `package.json` y tag `v1.1.1`) | `ESC-11` | Verificado en CI | Job `verificar-version` en `release.yml` |
+| Firma de `.apk` mediante GitHub Secrets sin llaves en el repositorio | Empaquetado Android | Verificado en CI | Job `build-android` (`zipalign` + `apksigner verify`) |
 | Licencia MIT y avisos de terceros compatibles | `RNF-22` | Verificado | `LICENSE` y `THIRD-PARTY-NOTICES` |
-| Sumas `SHA-256` generadas y adjuntas al Release | `ESC-11` | Configurado | `SHA256SUMS.txt` en job `publish-release` |
-| Manuales de instalación (incluido SmartScreen) y rutas de datos por SO | `RNF-12` | Verificado | `docs/instalacion.md` |
+| Sumas `SHA-256` generadas y adjuntas al Release | `ESC-11` | Verificado en CI | `SHA256SUMS.txt` en job `publish-release` |
+| Manuales de instalación (incluido SmartScreen y AppImage) y rutas de datos por SO | `RNF-12` | Verificado | `docs/instalacion.md` y [ADR 030](adr/030-empaquetado-distribucion-appimage.md) |
 
 ## 3. Protocolo de pruebas de instalación limpia y actualización
 
@@ -39,11 +39,12 @@ Al generar un candidato de instalación con la versión acordada, se ejecutan es
 
 ### 3.3. Registro de resultados por plataforma
 
-| Plataforma | Artefacto | Instalación limpia (`RNF-12`) | Actualización (conserva libro) | Versión en «Acerca de» | Responsable / Fecha |
+| Plataforma | Artefacto (`v1.1.1`) | Instalación limpia (`RNF-12`) | Actualización (conserva libro) | Versión en «Acerca de» | Responsable / Fecha |
 | --- | --- | --- | --- | --- | --- |
-| Windows (x64) | `.msi` | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Maikel |
-| Linux Debian/Ubuntu (amd64) | `.deb` | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Equipo (Linux) |
-| Android (arm64) | `.apk` firmado | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Equipo (Android) |
+| Windows (x64) | `.msi` | Sin registro de ejecución | Sin registro de ejecución | Pendiente | Maikel |
+| Linux Debian/Ubuntu (amd64) | `.deb` | Sin registro de ejecución | Sin registro de ejecución | Pendiente | Equipo (Linux) |
+| Linux portable (x86_64) | `.AppImage` | Sin registro de ejecución | N/A (ejecutable portable) | Pendiente | Equipo (Linux) |
+| Android (arm64) | `.apk` firmado | Sin registro de ejecución | Sin registro de ejecución | Pendiente | Equipo (Android) |
 
 ## 4. Estado del despliegue HTTPS
 
