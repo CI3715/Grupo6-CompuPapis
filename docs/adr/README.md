@@ -33,9 +33,14 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 027: índices de PostgreSQL](027-indices-postgresql.md)
 - [ADR 028: concurrencia en SQLite](028-concurrencia-sqlite.md)
 - [ADR 029: migraciones de SQLite](029-migraciones-sqlite.md)
+- [ADR 030: empaquetado multiplataforma, actualización de dependencias y distribución AppImage](030-empaquetado-distribucion-appimage.md)
 
 ## Documentación técnica complementaria
 
+- [Informe final del proyecto (PDF)](../informe-final.pdf).
+- [Manual de instalación y publicación](../instalacion.md).
+- [Registro de deuda técnica](../deuda-tecnica.md).
+- [Entrega 10: verificación de calidad, empaquetado e instalación](../entrega-10-verificacion.md).
 - [Entregas 2 y 3: verificación del libro local](../entregas-2-3-verificacion.md).
 - [Entrega 4: backend local de monedas, tasas y patrimonio](../entrega-4-backend.md).
 - [Formato de exportación y reconstrucción del libro](../formato-exportacion.md).

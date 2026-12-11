@@ -4,7 +4,20 @@
 
 Proyecto del laboratorio de Ingeniería de Software I (CI-3715) de la Universidad Simón Bolívar, desarrollado por **CompuPapis**.
 
+**Versión final publicada:** [`v1.1.1`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1) · [Informe final (PDF)](docs/informe-final.pdf) · [Manual de instalación](docs/instalacion.md) · [Deuda técnica](docs/deuda-tecnica.md)
+
 Cuentas Claras permite gestionar cuentas personales multimoneda, movimientos, tasas y patrimonio en el dispositivo sin registro ni conexión. También incorpora usuarios, grupos y gastos compartidos, cuyas partes pueden sincronizarse con el libro personal.
+
+## Descarga e instaladores (`v1.1.1`)
+
+La Release definitiva **[Cuentas Claras v1.1.1](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1)** incluye instaladores generados desde el mismo commit junto con `LICENSE`, `THIRD-PARTY-NOTICES` y `SHA256SUMS.txt`:
+
+- **Windows (x64):** `Cuentas-Claras-1.1.1-windows-x64.msi`
+- **Linux Debian/Ubuntu (amd64):** `Cuentas-Claras-1.1.1-linux-amd64.deb`
+- **Linux portable (x86_64 — alternativa para distribuciones no basadas en Debian como Arch Linux y CachyOS):** `Cuentas-Claras-1.1.1-linux-x86_64.AppImage`
+- **Android (ARM64, firmado):** `Cuentas-Claras-1.1.1-android-arm64.apk`
+
+Consulta los pasos de descarga, verificación SHA-256 e instalación por plataforma en [docs/instalacion.md](docs/instalacion.md).
 
 ## Arquitectura y entregas
 
@@ -18,7 +31,7 @@ Cuentas Claras permite gestionar cuentas personales multimoneda, movimientos, ta
 - **Entrega 7 (sincronización de gastos grupales):** descarga incremental de partes mediante `GET /cambios`, aplicación idempotente en cuentas personales elegidas por el usuario y conservación de partes pendientes. Los gastos registrados sin conexión se guardan en una cola y se reenvían con una clave de idempotencia; el libro personal permanece en el dispositivo. Ver [ADR 012](docs/adr/012-sincronizacion-libro-grupal.md) y [ADR 013](docs/adr/013-cola-gastos-idempotencia.md).
 - **Entrega 8 (respaldo y sincronización personal):** exportación e importación del libro por eventos, con cifrado opcional mediante frase de paso y fusión transaccional. La sincronización incremental usa Git o una carpeta compartida elegidos por el usuario, sin enviar el libro al servidor. Consulta la [guía de sincronización](docs/guia-sincronizacion-personal.md), el [formato de exportación](docs/formato-exportacion.md), la [ADR de cifrado](docs/adr/014-cifrado-respaldo-sincronizacion.md) y la [ADR de proyección y sincronización](docs/adr/015-libro-personal-sincronizado.md).
 - **Entrega 9 (categorías, presupuestos y sugerencias):** categorías jerárquicas compatibles con el historial, presupuestos mensuales, informes por categoría y sugerencias locales. La interfaz permite gestionar presupuestos, consultar informes y mostrar avisos al registrar gastos. Los cambios se conservan como eventos y participan en respaldos y sincronización. Ver [ADR 018](docs/adr/018-categorias-presupuestos-y-valoraciones.md), [ADR 021](docs/adr/021-sugerencias-y-avisos.md) y [verificación de la entrega 9](docs/entrega-9-verificacion.md).
-- **Entrega 10 (informes y distribución):** gráficas locales de patrimonio, gastos por categoría y evolución mensual, con filtros, detalle de tasas faltantes y datos decimales calculados en Rust. Incluye empaquetado para Windows, Linux y Android y configuración HTTPS del servidor. Consulta los [datos de las gráficas](docs/datos-graficas.md), la [verificación de la entrega 10](docs/entrega-10-verificacion.md), los [diagramas de arquitectura](docs/c4/README.md) y el [modelo de datos](docs/modelo-datos.md).
+- **Entrega 10 (informes, funcionalidades adicionales y distribución `v1.1.1`):** gráficas locales SVG de patrimonio, gastos por categoría y evolución mensual, con filtros, detalle de tasas faltantes y datos decimales calculados en Rust. Incluye funcionalidades adicionales fuera del alcance obligatorio —comparación entre períodos ([ADR 023](docs/adr/023-comparacion-periodos.md)), simplificación de deudas grupales ([ADR 024](docs/adr/024-simplificar-deudas.md)), gráfica histórica de tasas ([ADR 025](docs/adr/025-grafica-historial-tasas.md)), exportación CSV de informes y resúmenes de grupo, sugerencias de categorías personalizadas, endurecimiento de SQLite/PostgreSQL ([ADR 026](docs/adr/026-integridad-sqlite.md)–[ADR 029](docs/adr/029-migraciones-sqlite.md)) y distribución portable **AppImage** para distribuciones Linux no basadas en Debian ([ADR 030](docs/adr/030-empaquetado-distribucion-appimage.md))— además de empaquetado para Windows, Linux y Android y despliegue HTTPS del servidor ([ADR 022](docs/adr/022-despliegue-servidor-https.md)). Consulta los [datos de las gráficas](docs/datos-graficas.md), la [verificación de la entrega 10](docs/entrega-10-verificacion.md), los [diagramas de arquitectura](docs/c4/README.md), el [modelo de datos](docs/modelo-datos.md), la [deuda técnica](docs/deuda-tecnica.md) y el [informe final](docs/informe-final.pdf).
 - **Servidor:** PostgreSQL + Neon para funcionalidades sociales. Las cuentas, movimientos y saldos personales permanecen en SQLite local y no se envían al servidor.
 
 El libro personal sigue el flujo `Next.js → invoke() → Tauri/Rust → dominio → SQLite`. La sincronización de gastos grupales consulta la API Axum y aplica localmente las partes recibidas; no envía cuentas ni saldos personales. Las decisiones arquitectónicas están en [docs/adr](docs/adr/README.md).

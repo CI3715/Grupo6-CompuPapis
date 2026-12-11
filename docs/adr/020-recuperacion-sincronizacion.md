@@ -1,5 +1,9 @@
 # ADR 020: Recuperación de sincronizaciones interrumpidas
 
+## Estado
+
+Aceptada e implementada.
+
 ## Contexto
 
 Al sincronizar guardábamos los eventos y luego guardábamos por separado los lotes leídos y los ids de los eventos. El problema es que si la aplicación se cerraba entre esos pasos podía quedar una parte guardada y otra no. También podía quedar un lote propio escrito pero sin publicar.
@@ -18,4 +22,4 @@ Podíamos seguir guardando cada cosa por separado y volver a leer todos los lote
 
 Podemos volver a intentar la recepción y la publicación por separado. Si publicamos un lote pero falla SQLite, volvemos a revisar el lote que ya tenemos en vez de escribirlo de nuevo. Tampoco hace falta cambiar los eventos originales ni el formato de los respaldos y los lotes anteriores.
 
-Esta ADR amplia la ADR 015 y lo que hicimos con los conflictos en la ADR 019.
+Esta ADR amplía la [ADR 015](015-libro-personal-sincronizado.md) y lo que hicimos con los conflictos en la [ADR 019](019-estado-resoluciones-conflictos.md). Ver también [ADR 028](028-concurrencia-sqlite.md).

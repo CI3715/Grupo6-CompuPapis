@@ -10,7 +10,7 @@ El servidor necesita persistencia de identidad y, en etapas posteriores, de rela
 
 ## Decisión
 
-- Usar PostgreSQL en el servidor Rust. `DATABASE_URL` configura la conexión; el servidor ejecuta `server/migrations/001_usuarios.sql` al iniciar y necesita permisos para crear la tabla y el índice.
+- Usar PostgreSQL en el servidor Rust. `DATABASE_URL` configura la conexión; el servidor ejecuta automáticamente las migraciones versionadas en `server/migrations/` (`001_usuarios.sql` a `015_indices_consultas.sql`, ver [ADR 027](027-indices-postgresql.md)) al iniciar y necesita permisos para crear tablas e índices.
 - En desarrollo, `server/compose.yaml` arranca PostgreSQL 16 en `127.0.0.1:55432`, con volumen persistente y bases separadas para la aplicación y las pruebas de integración. Las credenciales de Compose son exclusivamente locales.
 - Usar Neon como proveedor administrado para el despliegue HTTPS documentado en la [ADR 022](022-despliegue-servidor-https.md). Neon respondió a una consulta HTTPS de prueba; la autenticación completa desde la aplicación instalada aún debe comprobarse.
 - Mantener cuentas financieras, movimientos, saldos y tasas personales en SQLite local; la autenticación del servidor no envía esos datos.

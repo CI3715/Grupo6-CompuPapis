@@ -1,5 +1,9 @@
 # ADR 019: Estado de las resoluciones de conflictos
 
+## Estado
+
+Aceptada e implementada.
+
 ## Contexto
 
 En la ADR 016 lo que hacíamos era marcar un conflicto de un gasto de grupo como resuelto con solo tener una resolución para ese gasto. El problema con esto es que podemos tener una resolución que apunta a una cuenta que no existe o que tiene una moneda distinta a la del gasto.
@@ -18,4 +22,4 @@ Podíamos seguir marcando los conflictos como resueltos con solo tener guardada 
 
 Podemos seguir leyendo los libros anteriores sin tener que cambiar sus eventos. Si recibimos una resolución válida y luego una que no se puede aplicar, nos quedamos con la última y el conflicto vuelve a quedar pendiente, ya si luego recibimos otra que sí se pueda aplicar, podemos resolver el conflicto sin tener que guardarlo otra vez.
 
-Con esta ADR cambiamos lo que teníamos en la sección 5 de la ADR 016 sobre cuándo damos un conflicto por resuelto.
+Con esta ADR cambiamos lo que teníamos en la sección 5 de la [ADR 016](016-gastos-de-grupo-en-cuentas-distintas.md) sobre cuándo damos un conflicto por resuelto. Ver también [ADR 020](020-recuperacion-sincronizacion.md).

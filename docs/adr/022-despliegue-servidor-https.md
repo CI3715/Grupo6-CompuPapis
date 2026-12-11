@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada. El servicio de Render está desplegado desde `integration/e10-final` y `GET /ping` respondió con estado `ok` por HTTPS. Neon respondió a `SELECT 1` por su interfaz HTTPS y la URL pública se configuró en GitHub Actions. Queda por comprobar el registro e inicio de sesión desde una aplicación instalada, y por decidir la rama definitiva de despliegue.
+Aceptada e implementada para el cierre del proyecto (`v1.1.1`). El servicio en Render respondió `ok` en `GET /ping` por HTTPS (desplegado inicialmente desde `integration/e10-final`, commit `41b4f0e`), Neon respondió `SELECT 1` por HTTPS, `CUENTAS_CLARAS_API_URL` se configuró en GitHub Actions y la aplicación Tauri en desarrollo verificó el ping HTTPS. Queda pendiente acreditar el registro e inicio de sesión contra Neon desde un instalador publicado. Ver también [ADR 030](030-empaquetado-distribucion-appimage.md).
 
 ## Contexto
 
