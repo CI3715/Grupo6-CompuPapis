@@ -24,6 +24,10 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 020: recuperación de sincronizaciones interrumpidas](020-recuperacion-sincronizacion.md)
 - [ADR 021: sugerencias locales y presentación de avisos](021-sugerencias-y-avisos.md)
 - [ADR 022: despliegue del servidor con HTTPS](022-despliegue-servidor-https.md)
+- [ADR 025: gráfica del historial de tasas](025-grafica-historial-tasas.md)
+- [ADR 023: comparación entre períodos](023-comparacion-periodos.md)
+- [ADR 024: simplificación de deudas](024-simplificar-deudas.md)
+
 
 ## Documentación técnica complementaria
 

@@ -19,6 +19,16 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
+      - name: Validar URL HTTPS del servidor
+        shell: bash
+        env:
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
+        run: |
+          case "$CUENTAS_CLARAS_API_URL" in
+            https://?*) ;;
+            *) echo "::error::Configura CUENTAS_CLARAS_API_URL con la URL HTTPS del servidor."; exit 1 ;;
+          esac
+
       - name: Validar versiones en Tauri, Cargo y package.json
         id: leer
         shell: bash
@@ -77,7 +87,7 @@ jobs:
       - name: Compilar paquete MSI
         working-directory: app
         env:
-          CUENTAS_CLARAS_API_URL: ${{ vars.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: npx tauri build --bundles msi
 
       - name: Preparar artefacto MSI
@@ -145,7 +155,7 @@ jobs:
       - name: Compilar paquete DEB
         working-directory: app
         env:
-          CUENTAS_CLARAS_API_URL: ${{ vars.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: npx tauri build --bundles deb
 
       - name: Preparar artefacto DEB
@@ -218,7 +228,7 @@ jobs:
       - name: Compilar APK de producción (ARM64)
         working-directory: app
         env:
-          CUENTAS_CLARAS_API_URL: ${{ vars.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: npx tauri android build --apk --target aarch64
 
       - name: Alinear, firmar y verificar APK con keystore del equipo

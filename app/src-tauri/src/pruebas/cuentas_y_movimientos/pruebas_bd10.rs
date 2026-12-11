@@ -15,6 +15,21 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::PathBuf;
 
+#[path = "pruebas_csv.rs"]
+mod pruebas_csv;
+
+#[path = "pruebas_comparacion.rs"]
+mod pruebas_comparacion;
+
+#[path = "pruebas_migraciones.rs"]
+mod pruebas_migraciones;
+
+#[path = "pruebas_integridad.rs"]
+mod pruebas_integridad;
+
+#[path = "pruebas_concurrencia.rs"]
+mod pruebas_concurrencia;
+
 struct LibroPrueba(PathBuf);
 
 impl LibroPrueba {

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/app/AppShell";
 import AvisosPresupuestoBanner from "@/app/AvisosPresupuestoBanner";
+import CompararPeriodos from "@/app/CompararPeriodos";
+import ExportarInformesCsv from "@/app/ExportarInformesCsv";
 import PantallaCategorias from "@/app/categorias";
 import PantallaInformeGastos from "@/app/informe-gastos";
 import PantallaPatrimonio from "@/app/patrimonio";
@@ -1544,6 +1546,18 @@ export default function MisCuentasPage() {
         />
       </div>
       {contenidoPantalla}
+      {["informe", "informes", "patrimonio"].includes(pantalla) && (
+        <ExportarInformesCsv
+          key={pantalla}
+          cuentas={resumen.cuentas}
+        />
+      )}
+      {["informe", "informes", "patrimonio"].includes(pantalla) && (
+        <CompararPeriodos
+          key={"comparacion-" + pantalla}
+          cuentas={resumen.cuentas}
+        />
+      )}
     </AppShell>
   );
 }

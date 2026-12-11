@@ -47,8 +47,8 @@ pub async fn son_amigos(
 
     let datos = sqlx::query(
         "SELECT id FROM amistades
-         WHERE (usuario1_id = $1 AND usuario2_id = $2)
-         OR (usuario1_id = $2 AND usuario2_id = $1)",
+         WHERE usuario1_id = LEAST($1::uuid, $2::uuid)
+         AND usuario2_id = GREATEST($1::uuid, $2::uuid)",
     )
     .bind(usuario1)
     .bind(usuario2)
@@ -88,8 +88,8 @@ pub async fn guardar_solicitud(
          SELECT $1::uuid, $2::uuid, $3::uuid, 'pendiente', $4::timestamptz
          WHERE NOT EXISTS (
              SELECT 1 FROM amistades
-             WHERE (usuario1_id = $2::uuid AND usuario2_id = $3::uuid)
-             OR (usuario1_id = $3::uuid AND usuario2_id = $2::uuid)
+             WHERE usuario1_id = LEAST($2::uuid, $3::uuid)
+             AND usuario2_id = GREATEST($2::uuid, $3::uuid)
          )
          ON CONFLICT DO NOTHING",
     )
@@ -223,15 +223,21 @@ pub async fn rechazar_solicitud(
     Ok(resultado.rows_affected() == 1)
 }
 
+// Buscamos al otro usuario de cada amistad
+pub(crate) const CONSULTA_AMIGOS: &str = "
+    SELECT a.id AS amistad_id, u.id, u.nombre_usuario, u.nombre_visible
+    FROM amistades a
+    JOIN usuarios u ON u.id = CASE
+        WHEN a.usuario1_id = $1 THEN a.usuario2_id
+        ELSE a.usuario1_id
+    END
+    WHERE a.usuario1_id = $1 OR a.usuario2_id = $1
+    ORDER BY u.nombre_usuario
+";
+
 pub async fn listar_amigos(pool: &PgPool, usuario: Uuid) -> Result<Vec<Amigo>, sqlx::Error> {
-    let filas = sqlx::query(
-        "SELECT a.id AS amistad_id, u.id, u.nombre_usuario, u.nombre_visible
-         FROM amistades a
-         JOIN usuarios u ON u.id = a.usuario1_id OR u.id = a.usuario2_id
-         WHERE (a.usuario1_id = $1 OR a.usuario2_id = $1)
-         AND u.id <> $1
-         ORDER BY u.nombre_usuario",
-    )
+
+    let filas = sqlx::query(CONSULTA_AMIGOS)
     .bind(usuario)
     .fetch_all(pool)
     .await?;
@@ -353,6 +359,20 @@ mod tests {
         assert_eq!(amigos.len(), 1);
         assert_eq!(amigos[0].id, beto);
         assert_eq!(amigos[0].amistad_id, amistad);
+        // Vemos si tambien podemos encontrar la amistad desde el otro usuario
+        let amigos = listar_amigos(&pool, beto).await?;
+
+        assert_eq!(amigos.len(), 1);
+        assert_eq!(amigos[0].id, ana);
+        assert_eq!(amigos[0].amistad_id, amistad);
+
+        assert!(son_amigos(&pool, beto, ana).await?);
+
+        // Carla aun no es amiga de ninguno
+        let amigos = listar_amigos(&pool, carla).await?;
+
+        assert!(amigos.is_empty());
+        assert!(!son_amigos(&pool, carla, ana).await?);
 
         // Carla rechaza la solicitud
         let solicitud2 = Uuid::new_v4();

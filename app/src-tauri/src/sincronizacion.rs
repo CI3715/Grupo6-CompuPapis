@@ -381,8 +381,16 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
             let mut repo = repo.lock().map_err(|_| {
                 ErrorDominio::nuevo("general", "Error de acceso al almacenamiento.")
             })?;
-            repo.aplicar_lote_cambios(lote.nuevo_cursor, eventos)
-                .map_err(|e| ErrorDominio::nuevo("general", &e))?
+            let mut fecha = None;
+
+            // Solo guardamos la fecha cuando recibimos el ultimo lote
+            if !lote.hay_mas {
+                fecha = Some(chrono::Utc::now().to_rfc3339());
+            }
+
+            repo.aplicar_lote_cambios_con_fecha(
+                lote.nuevo_cursor, eventos, fecha.as_deref(),
+            ).map_err(|e| ErrorDominio::nuevo("general", &e))?
         };
 
         total_aplicados += aplicados_lote;
@@ -396,8 +404,6 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
         let repo = repo
             .lock()
             .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-        repo.registrar_sincronizacion_exitosa()
-            .map_err(|e| ErrorDominio::nuevo("general", &e))?;
         repo.obtener_ultima_sincronizacion()
             .map_err(|e| ErrorDominio::nuevo("general", &e))?
     };

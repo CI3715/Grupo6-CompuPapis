@@ -16,6 +16,10 @@ pub async fn ejecutar_migraciones(pool: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 #[cfg(test)]
+#[path = "pruebas_indices.rs"]
+mod pruebas_indices;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use uuid::Uuid;

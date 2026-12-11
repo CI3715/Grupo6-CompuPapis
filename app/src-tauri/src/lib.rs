@@ -5,6 +5,8 @@ pub mod infraestructura {
     pub mod config_servidor;
 }
 mod diagnostico_libro;
+mod exportar_informes_csv;
+mod exportar_resumen_grupo;
 pub mod respaldo;
 pub mod sincronizacion;
 pub mod sincronizacion_personal;
@@ -284,6 +286,33 @@ fn listar_tasas(state: State<'_, AppState>) -> Result<Vec<TasaCambio>, ErrorDomi
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
     domain::ejecutar_listar_tasas(&*repo)
+}
+
+#[tauri::command]
+fn consultar_grafica_tasas(
+    state: State<'_, AppState>,
+    origen: String,
+    destino: String,
+    desde: Option<String>,
+    hasta: Option<String>,
+) -> Result<cuentas_claras_aplicacion::historial_graficas::GraficaHistorialTasas, ErrorDominio> {
+    let repo = match state.repo.lock() {
+        Ok(r) => r,
+        Err(_) => {
+            return Err(ErrorDominio::nuevo(
+                "general",
+                "No se pudieron cargar las tasas.",
+            ));
+        }
+    };
+
+    cuentas_claras_aplicacion::historial_graficas::consultar_grafica_tasas(
+        &*repo,
+        &origen,
+        &destino,
+        desde.as_deref(),
+        hasta.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -850,6 +879,45 @@ fn consultar_informe_evolucion(
 }
 
 #[tauri::command]
+async fn consultar_comparacion_periodos(
+    state: State<'_, AppState>,
+    desde1: String,
+    hasta1: String,
+    desde2: String,
+    hasta2: String,
+    cuenta_id: Option<String>,
+) -> Result<domain::DatosComparacion, ErrorDominio> {
+    // Buscamos el repositorio donde tenemos guardado el libro
+    let repo = match state.repo.lock() {
+        Ok(r) => r.clone(),
+        Err(_) => {
+            return Err(ErrorDominio::nuevo("general", "No se pudo leer el libro."));
+        }
+    };
+
+    // Sacamos la fecha actual con el reloj que ya usamos
+    let hoy = domain::Reloj::ahora(&RelojSistema)
+        .with_timezone(&chrono::Local)
+        .date_naive();
+
+    // Hacemos la consulta aparte para no dejar pegada la interfaz
+    tokio::task::spawn_blocking(move || {
+        // Mandamos las fechas y la cuenta que escogio el usuario
+        cuentas_claras_aplicacion::comparacion_periodos::consultar_comparacion_periodos(
+            &repo,
+            &desde1,
+            &hasta1,
+            &desde2,
+            &hasta2,
+            cuenta_id.as_deref(),
+            hoy,
+        )
+    })
+    .await
+    .map_err(|_| ErrorDominio::nuevo("general", "No se pudieron comparar los periodos."))?
+}
+
+#[tauri::command]
 fn sugerir_categoria(
     state: State<'_, AppState>,
     texto: String,
@@ -1217,6 +1285,7 @@ pub fn run() {
             crear_moneda,
             registrar_tasa,
             historial_tasas,
+            consultar_grafica_tasas,
             listar_tasas,
             consultar_patrimonio,
             eliminar_tasa,
@@ -1246,6 +1315,7 @@ pub fn run() {
             consultar_informe_gastos,
             consultar_informe_patrimonio,
             consultar_informe_evolucion,
+            consultar_comparacion_periodos,
             sugerir_categoria,
             registrar_movimiento,
             corregir_movimiento,
@@ -1262,6 +1332,7 @@ pub fn run() {
             sincronizacion::reiniciar_cursor,
             ruta_respaldo_sugerida,
             exportar_copia_seguridad,
+            exportar_informes_csv::exportar_informe_csv,
             verificar_archivo_cifrado,
             importar_copia_seguridad,
             resolver_conflicto_gasto_grupo,

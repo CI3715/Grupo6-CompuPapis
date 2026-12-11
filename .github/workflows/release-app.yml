@@ -24,10 +24,10 @@ jobs:
       - name: Validar URL HTTPS del servidor
         shell: bash
         env:
-          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: |
           if [ -z "$CUENTAS_CLARAS_API_URL" ]; then
-            echo "Error: falta el secreto CUENTAS_CLARAS_API_URL en GitHub Actions."
+            echo "Error: falta configurar CUENTAS_CLARAS_API_URL en GitHub Actions."
             exit 1
           fi
           case "$CUENTAS_CLARAS_API_URL" in
@@ -69,7 +69,7 @@ jobs:
       - name: Compilar aplicación e instaladores de Tauri
         working-directory: app
         env:
-          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: npm run tauri -- build
 
       # Publica los paquetes generados para coordinar la entrega de instaladores finales
