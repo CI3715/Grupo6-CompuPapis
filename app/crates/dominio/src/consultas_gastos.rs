@@ -78,7 +78,7 @@ fn fecha_filtro(fecha: Option<&str>, campo: &str) -> Result<Option<NaiveDate>, E
     }
 }
 
-pub(crate) fn datos_desde_libro(libro: ProyeccionLibro) -> Result<DatosConsultaGastos, ErrorDominio> {
+fn datos_desde_libro(libro: ProyeccionLibro) -> Result<DatosConsultaGastos, ErrorDominio> {
     let mut gastos = Vec::new();
     let mut ajustes = Vec::new();
 
@@ -134,15 +134,6 @@ pub(crate) fn datos_desde_libro(libro: ProyeccionLibro) -> Result<DatosConsultaG
         }
     }
 
-    Ok(datos_desde_partes(libro, gastos, ajustes))
-}
-
-pub(crate) fn datos_desde_partes(
-    libro: ProyeccionLibro,
-    mut gastos: Vec<GastoVigenteLibro>,
-    mut ajustes: Vec<AjusteGasto>,
-) -> DatosConsultaGastos {
-
     gastos.sort_by(|a, b| {
         a.fecha
             .cmp(&b.fecha)
@@ -155,7 +146,7 @@ pub(crate) fn datos_desde_partes(
             .then_with(|| a.ajuste_id.cmp(&b.ajuste_id))
     });
 
-    DatosConsultaGastos {
+    Ok(DatosConsultaGastos {
         gastos,
         ajustes,
         categorias: libro.arbol_categorias,
@@ -163,7 +154,7 @@ pub(crate) fn datos_desde_partes(
         tasas: libro.tasas,
         moneda_base: libro.moneda_base,
         historial_valoraciones: libro.historial_valoraciones,
-    }
+    })
 }
 
 pub fn reconstruir_datos_gastos(

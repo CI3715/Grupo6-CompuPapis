@@ -61,27 +61,6 @@ function IconoPatrimonio() {
   );
 }
 
-function IconoInformes() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 3v18h18" />
-      <rect x="7" y="12" width="3" height="6" />
-      <rect x="12" y="8" width="3" height="10" />
-      <rect x="17" y="5" width="3" height="13" />
-    </svg>
-  );
-}
-
 function IconoSocial() {
   return (
     <svg
@@ -260,12 +239,6 @@ const ITEMS_NAV: {
     etiquetaCorta: "Patrimonio",
     icono: IconoPatrimonio,
   },
-    {
-    id: "informes",
-    etiqueta: "Informes",
-    etiquetaCorta: "Informes",
-    icono: IconoInformes,
-  },
   {
     id: "social",
     etiqueta: "Amigos y grupos",
@@ -294,9 +267,7 @@ const TITULOS_PANTALLA: Record<Pantalla, string> = {
   patrimonio: "Patrimonio",
   social: "Amigos y grupos",
   tasas: "Tasas de cambio",
-  informes: "Informes",
   respaldo: "Respaldo y sincronización",
-  version: "Acerca de",
 };
 
 export default function AppShell({
@@ -381,18 +352,7 @@ export default function AppShell({
               )}
             </div>
           </details>
-                    <button
-            type="button"
-            className={`btn btn-ghost btn-sm sidebar-acerca-btn ${
-              pantallaActual === "version" && vistaAuth === "ninguna" ? "is-active" : ""
-            }`}
-            onClick={() => {
-              onCambiarVistaAuth("ninguna");
-              onCambiarPantalla("version");
-            }}
-          >
-            Acerca de
-          </button>
+
           {usuario ? (
             <div className="sidebar-user-card">
               <button
@@ -556,18 +516,6 @@ export default function AppShell({
         <div className="app-content-scroll">{children}</div>
 
         {/* BARRA DE NAVEGACIÓN INFERIOR EN MÓVIL (ESTILO CASHEA) */}
-        <div className="app-mobile-infobar">
-          <button
-            type="button"
-            className="btn-link"
-            onClick={() => {
-              onCambiarVistaAuth("ninguna");
-              onCambiarPantalla("version");
-            }}
-          >
-            Acerca de
-          </button>
-        </div>
         <nav className="app-bottom-nav" aria-label="Navegación móvil">
           {ITEMS_NAV.map((item) => {
             const activo =

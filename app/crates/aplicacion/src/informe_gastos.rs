@@ -1,7 +1,6 @@
 //! Caso de uso para consultar el informe jerárquico de gastos por categoría.
 
-use crate::gasto_mensual::RepositorioValoracionesGasto;
-use crate::consultas_informes::consultar_gastos_por_categoria;
+use crate::gasto_mensual::{RepositorioValoracionesGasto, SinPersistenciaValoraciones};
 use chrono::Local;
 use cuentas_claras_dominio::{
     Cuenta, ErrorDominio, ErrorGastoMensual, ErrorInformeGastos, EventoLibro, GastoVigenteLibro,
@@ -200,12 +199,15 @@ pub fn consultar_informe_gastos_por_categoria<R: RepositorioEventos>(
     cuenta_id_opt: Option<&str>,
     reloj: &impl Reloj,
 ) -> Result<InformeGastosPorCategoria, ErrorDominio> {
-    let hoy = reloj.ahora().with_timezone(&Local).date_naive();
-    let rango = RangoFechasInforme::desde_opciones(desde_opt, hasta_opt, hoy)?;
-
-    let datos = consultar_gastos_por_categoria(repo, rango, cuenta_id_opt)?;
-
-    Ok(datos.informe)
+    let mut sin_persistencia = SinPersistenciaValoraciones;
+    consultar_informe_gastos_por_categoria_con_valoraciones(
+        repo,
+        &mut sin_persistencia,
+        desde_opt,
+        hasta_opt,
+        cuenta_id_opt,
+        reloj,
+    )
 }
 
 #[cfg(test)]

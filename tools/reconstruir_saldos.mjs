@@ -147,7 +147,6 @@ export function reconstruirDesdeNdjson(contenido) {
           ingresos: 0n,
           gastos: 0n,
           ajustes: 0n,
-          transferencias: 0n,
           movimientos: 0,
         });
         break;
@@ -163,23 +162,6 @@ export function reconstruirDesdeNdjson(contenido) {
           cuenta.gastos += cantidad;
         }
         cuenta.movimientos += 1;
-        break;
-      }
-      case "TransferenciaRegistrada": {
-        const origen = cuentas.get(d.cuenta_origen);
-        const destino = cuentas.get(d.cuenta_destino);
-
-        if (!origen || !destino || origen === destino) {
-          throw new Error("Las cuentas de la transferencia no son validas");
-        }
-
-        // No lo contamos como ingreso ni gasto
-        origen.transferencias -= parseDecimal(d.monto_origen.cantidad);
-        destino.transferencias += parseDecimal(d.monto_destino.cantidad);
-
-        origen.movimientos += 1;
-        destino.movimientos += 1;
-
         break;
       }
       case "MovimientoCorregido": {
@@ -224,7 +206,6 @@ export function reconstruirDesdeNdjson(contenido) {
       case "PresupuestoCambiado":
       case "PresupuestoQuitado":
       case "ValoracionGastoFijada":
-      case "ValoracionIngresoFijada":
         break;
       default:
         break;
@@ -247,7 +228,7 @@ export function reconstruirDesdeNdjson(contenido) {
   }
   const resumenCuentas = [...cuentas.values()].map((c) => {
     const dec = decimalesMoneda.get(c.moneda) ?? 2;
-    const saldo = c.inicial + c.ingresos - c.gastos + c.ajustes + c.transferencias;
+    const saldo = c.inicial + c.ingresos - c.gastos + c.ajustes;
     return {
       id: c.id,
       nombre: c.nombre,

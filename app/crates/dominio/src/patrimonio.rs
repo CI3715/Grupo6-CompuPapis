@@ -310,15 +310,6 @@ pub fn convertir_monto_a_base(
     tasas: &[TasaCambio],
 ) -> Result<(Decimal, Option<TasaCambio>, bool), ErrorDominio> {
     let aplicable = buscar_tasa_aplicable(origen, base, fecha, tasas)?;
-    let convertido = convertir_con_tasa_aplicada(cantidad, &aplicable)?;
-    Ok((convertido, aplicable.tasa, aplicable.inversa))
-}
-
-// Usamos una tasa que ya encontramos sin buscarla de nuevo
-pub(crate) fn convertir_con_tasa_aplicada(
-    cantidad: Decimal,
-    aplicable: &TasaAplicable,
-) -> Result<Decimal, ErrorDominio> {
     let convertido = match &aplicable.tasa {
         None => Some(cantidad),
         Some(t) if aplicable.inversa => cantidad.checked_div(t.valor),
@@ -327,6 +318,5 @@ pub(crate) fn convertir_con_tasa_aplicada(
     .ok_or_else(|| {
         ErrorDominio::nuevo("valor", "La conversión excede el rango decimal permitido.")
     })?;
-
-    Ok(convertido)
+    Ok((convertido, aplicable.tasa, aplicable.inversa))
 }
