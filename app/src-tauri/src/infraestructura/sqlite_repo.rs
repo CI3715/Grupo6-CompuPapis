@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "sqlite_repo/sugerencias.rs"]
 mod sugerencias;
+#[path = "sqlite_repo/migraciones.rs"]
+mod migraciones;
 
 const CATEGORIA_GRUPO_POR_DEFECTO: &str =
     cuentas_claras_aplicacion::sugerencias::CATEGORIA_GRUPO_POR_DEFECTO;
@@ -104,150 +106,14 @@ impl RepositorioSqlite {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS eventos_libro (
-                id TEXT PRIMARY KEY,
-                tipo TEXT NOT NULL,
-                momento_registro TEXT NOT NULL,
-                dispositivo_origen TEXT NOT NULL,
-                datos_json TEXT NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.execute(
-            "CREATE INDEX IF NOT EXISTS idx_eventos_libro_tipo
-            ON eventos_libro(tipo)",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS cuentas_grupos (
-                grupo_id TEXT PRIMARY KEY,
-                cuenta_id TEXT NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
+        // Actualizamos la bd antes de leer los datos del libro
+        migraciones::actualizar_esquema(&tx)?;
 
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS monedas_grupos (
-                grupo_id TEXT PRIMARY KEY, moneda TEXT NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS categorias_grupos (
-                grupo_id TEXT PRIMARY KEY,
-                categoria TEXT NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS pendientes_aplicar (
-                id TEXT PRIMARY KEY,
-                gasto_id TEXT NOT NULL,
-                grupo_id TEXT NOT NULL,
-                grupo_nombre TEXT NOT NULL,
-                concepto TEXT NOT NULL,
-                fecha TEXT NOT NULL,
-                moneda TEXT NOT NULL,
-                monto_parte TEXT NOT NULL,
-                recibio_residuo INTEGER NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS cola_gastos (
-                clave TEXT PRIMARY KEY,
-                grupo_id TEXT NOT NULL,
-                concepto TEXT NOT NULL,
-                monto TEXT NOT NULL,
-                datos_json TEXT NOT NULL,
-                estado TEXT NOT NULL,
-                motivo TEXT,
-                creado_en TEXT NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS estado_sincronizacion (
-                clave TEXT PRIMARY KEY,
-                valor TEXT NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS config_local (
-                clave TEXT PRIMARY KEY,
-                valor TEXT NOT NULL
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-
-        // Cada instalación genera su identificador único de dispositivo la primera vez que se abre (Sección 2.1)
         let nuevo_dispositivo = uuid::Uuid::new_v4().to_string();
+
         tx.execute(
             "INSERT OR IGNORE INTO config_local (clave, valor) VALUES ('dispositivo_id', ?1)",
             params![nuevo_dispositivo],
-        )
-        .map_err(|e| e.to_string())?;
-
-        // Tablas de estado local para sincronización personal entre dispositivos propios (nunca guardan secretos)
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS sync_personal_lotes_leidos (
-                destino_clave TEXT NOT NULL,
-                lote_clave TEXT NOT NULL,
-                leido_en TEXT NOT NULL,
-                PRIMARY KEY (destino_clave, lote_clave)
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS sync_personal_eventos_enviados (
-                destino_clave TEXT NOT NULL,
-                evento_id TEXT NOT NULL,
-                PRIMARY KEY (destino_clave, evento_id)
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS sync_personal_conflictos (
-                evento_id TEXT NOT NULL,
-                tipo TEXT NOT NULL,
-                motivo TEXT NOT NULL,
-                servidor_id TEXT,
-                PRIMARY KEY (evento_id, tipo)
-            )",
-            [],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.execute_batch(
-            "CREATE TRIGGER IF NOT EXISTS impedir_modificar_eventos
-             BEFORE UPDATE ON eventos_libro
-             BEGIN
-                 SELECT RAISE(ABORT, 'Los eventos no pueden modificarse');
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS impedir_eliminar_eventos
-             BEFORE DELETE ON eventos_libro
-             BEGIN
-                 SELECT RAISE(ABORT, 'Los eventos no pueden eliminarse');
-             END;",
         )
         .map_err(|e| e.to_string())?;
 
