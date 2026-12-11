@@ -1,7 +1,7 @@
+use crate::GeneradorUuid;
 use crate::autenticacion::ErrorAuth;
 use crate::domain::{ErrorDominio, GeneradorId};
 use crate::exportar_informes_csv::{destino_csv, guardar_csv};
-use crate::GeneradorUuid;
 use cuentas_claras_aplicacion::exportar_resumen_grupo::{
     ArchivoResumenGrupo, exportar_resumen_grupo,
 };
@@ -24,10 +24,8 @@ pub(crate) async fn guardar_resumen_grupo(
     ruta: Option<String>,
     carpeta: PathBuf,
 ) -> Result<Value, ErrorAuth> {
-
     // Hacemos el guardado aparte para no dejar pegada la interfaz
     let resultado = tokio::task::spawn_blocking(move || -> Result<String, ErrorDominio> {
-
         // Usamos el id del grupo para saber a cual pertenece el archivo
         let nombre = format!("grupo-{}-{}.csv", grupo_id, GeneradorUuid.nuevo_id());
 
@@ -64,17 +62,12 @@ mod tests {
 
     #[test]
     fn contrato_archivo_en_disco() {
-        let ruta = std::env::temp_dir().join(
-            format!("grupo-prueba-{}.csv", GeneradorUuid.nuevo_id()),
-        );
+        let ruta =
+            std::env::temp_dir().join(format!("grupo-prueba-{}.csv", GeneradorUuid.nuevo_id()));
 
-        let archivo = ArchivoGrupo {
-            ruta: ruta.clone(),
-        };
+        let archivo = ArchivoGrupo { ruta: ruta.clone() };
 
-        contrato::comprobar_archivo(&archivo, || {
-            std::fs::read_to_string(&ruta).unwrap()
-        });
+        contrato::comprobar_archivo(&archivo, || std::fs::read_to_string(&ruta).unwrap());
 
         std::fs::remove_file(ruta).unwrap();
     }

@@ -21,10 +21,7 @@ pub struct GraficaHistorialTasas {
 }
 
 // Revisamos las fechas que puso el usuario
-fn leer_fecha(
-    texto: Option<&str>,
-    campo: &str,
-) -> Result<Option<NaiveDate>, ErrorDominio> {
+fn leer_fecha(texto: Option<&str>, campo: &str) -> Result<Option<NaiveDate>, ErrorDominio> {
     let texto = texto.unwrap_or("").trim();
 
     if texto.is_empty() {
@@ -48,7 +45,6 @@ pub fn consultar_grafica_tasas<R: RepositorioEventos>(
     desde: Option<&str>,
     hasta: Option<&str>,
 ) -> Result<GraficaHistorialTasas, ErrorDominio> {
-
     let inicio = leer_fecha(desde, "desde")?;
     let fin = leer_fecha(hasta, "hasta")?;
 
@@ -73,7 +69,10 @@ pub fn consultar_grafica_tasas<R: RepositorioEventos>(
         let fecha = match NaiveDate::parse_from_str(&t.fecha, "%Y-%m-%d") {
             Ok(f) => f,
             Err(_) => {
-                return Err(ErrorDominio::nuevo("fecha", "Hay una tasa con fecha invalida."));
+                return Err(ErrorDominio::nuevo(
+                    "fecha",
+                    "Hay una tasa con fecha invalida.",
+                ));
             }
         };
 
@@ -128,9 +127,9 @@ pub fn consultar_grafica_tasas<R: RepositorioEventos>(
     grafica.minimo = Some(minimo.to_string());
     grafica.maximo = Some(maximo.to_string());
 
-    let diferencia = maximo.checked_sub(minimo).ok_or_else(|| {
-        ErrorDominio::nuevo("valor", "No se pudo preparar la grafica.")
-    })?;
+    let diferencia = maximo
+        .checked_sub(minimo)
+        .ok_or_else(|| ErrorDominio::nuevo("valor", "No se pudo preparar la grafica."))?;
 
     // Sacamos la posicion de cada tasa dentro de la grafica
     for (t, fecha) in datos {
@@ -139,15 +138,16 @@ pub fn consultar_grafica_tasas<R: RepositorioEventos>(
         if minimo == maximo {
             // Si todas valen lo mismo las ponemos en el medio
             altura = "0.5".to_string();
-
         } else {
-            let distancia = t.valor.checked_sub(minimo).ok_or_else(|| {
-                ErrorDominio::nuevo("valor", "No se pudo preparar la grafica.")
-            })?;
+            let distancia = t
+                .valor
+                .checked_sub(minimo)
+                .ok_or_else(|| ErrorDominio::nuevo("valor", "No se pudo preparar la grafica."))?;
 
-            altura = distancia.checked_div(diferencia).ok_or_else(|| {
-                ErrorDominio::nuevo("valor", "No se pudo preparar la grafica.")
-            })?.to_string();
+            altura = distancia
+                .checked_div(diferencia)
+                .ok_or_else(|| ErrorDominio::nuevo("valor", "No se pudo preparar la grafica."))?
+                .to_string();
         }
 
         grafica.puntos.push(PuntoTasa {

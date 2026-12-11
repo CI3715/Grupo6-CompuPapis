@@ -388,9 +388,8 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
                 fecha = Some(chrono::Utc::now().to_rfc3339());
             }
 
-            repo.aplicar_lote_cambios_con_fecha(
-                lote.nuevo_cursor, eventos, fecha.as_deref(),
-            ).map_err(|e| ErrorDominio::nuevo("general", &e))?
+            repo.aplicar_lote_cambios_con_fecha(lote.nuevo_cursor, eventos, fecha.as_deref())
+                .map_err(|e| ErrorDominio::nuevo("general", &e))?
         };
 
         total_aplicados += aplicados_lote;

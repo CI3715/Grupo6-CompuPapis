@@ -29,39 +29,37 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         (
             estado,
             [(axum::http::header::CONNECTION, "close")],
-            Json(
-                json!({
-                    "id": "00000000-0000-0000-0000-000000000001",
-                    "nombre": "Grupo de prueba",
-                    "moneda": "USD",
-                    "miembros": [
-                        {"id": "00000000-0000-0000-0000-000000000002", "nombre_usuario": "ana", "nombre_visible": "Ana", "es_admin": true},
-                        {"id": "00000000-0000-0000-0000-000000000003", "nombre_usuario": "beto", "nombre_visible": "Beto", "es_admin": false}
-                    ],
-                    "gastos": [
-                        {
-                            "id": "00000000-0000-0000-0000-000000000004",
-                            "pagado_por": "00000000-0000-0000-0000-000000000002",
-                            "concepto": "Comida", "monto": "10.00", "fecha": "2026-11-20",
-                            "partes": [
-                                {"usuario_id": "00000000-0000-0000-0000-000000000002", "monto": "5.00"},
-                                {"usuario_id": "00000000-0000-0000-0000-000000000003", "monto": "5.00"}
-                            ]
-                        }
-                    ],
-                    "balances": [
-                        {"usuario_id": "00000000-0000-0000-0000-000000000002", "pagado": "10.00", "corresponde": "5.00", "balance": "5.00"},
-                        {"usuario_id": "00000000-0000-0000-0000-000000000003", "pagado": "0.00", "corresponde": "5.00", "balance": "-5.00"}
-                    ],
-                    "grupos": [
-                        {
-                            "id": "00000000-0000-0000-0000-000000000001",
-                            "moneda": "USD"
-                        }
-                    ],
-                    "mensaje": "rechazo"
-                }),
-            ),
+            Json(json!({
+                "id": "00000000-0000-0000-0000-000000000001",
+                "nombre": "Grupo de prueba",
+                "moneda": "USD",
+                "miembros": [
+                    {"id": "00000000-0000-0000-0000-000000000002", "nombre_usuario": "ana", "nombre_visible": "Ana", "es_admin": true},
+                    {"id": "00000000-0000-0000-0000-000000000003", "nombre_usuario": "beto", "nombre_visible": "Beto", "es_admin": false}
+                ],
+                "gastos": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000004",
+                        "pagado_por": "00000000-0000-0000-0000-000000000002",
+                        "concepto": "Comida", "monto": "10.00", "fecha": "2026-11-20",
+                        "partes": [
+                            {"usuario_id": "00000000-0000-0000-0000-000000000002", "monto": "5.00"},
+                            {"usuario_id": "00000000-0000-0000-0000-000000000003", "monto": "5.00"}
+                        ]
+                    }
+                ],
+                "balances": [
+                    {"usuario_id": "00000000-0000-0000-0000-000000000002", "pagado": "10.00", "corresponde": "5.00", "balance": "5.00"},
+                    {"usuario_id": "00000000-0000-0000-0000-000000000003", "pagado": "0.00", "corresponde": "5.00", "balance": "-5.00"}
+                ],
+                "grupos": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000001",
+                        "moneda": "USD"
+                    }
+                ],
+                "mensaje": "rechazo"
+            })),
         )
     }
     let modo = Arc::new(AtomicU16::new(200));
@@ -162,7 +160,9 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         app.state(),
         app.state(),
         app.state(),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
 
     assert_eq!(resp["grupo_id"], id);
     assert_eq!(resp["moneda"], "USD");
@@ -188,7 +188,8 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         app.state(),
         app.state(),
         app.state(),
-    ).await;
+    )
+    .await;
 
     assert!(resp.is_err());
 
@@ -201,7 +202,9 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         app.state(),
         app.state(),
         app.state(),
-    ).await.unwrap_err();
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(error.campo, "sesion");
 
@@ -214,15 +217,14 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         app.state(),
         app.state(),
         app.state(),
-    ).await;
+    )
+    .await;
 
     assert!(resp.is_err());
 
     modo.store(200, Ordering::SeqCst);
 
-    let ruta_csv = std::env::temp_dir().join(
-        format!("resumen-grupo-{}.csv", Uuid::new_v4()),
-    );
+    let ruta_csv = std::env::temp_dir().join(format!("resumen-grupo-{}.csv", Uuid::new_v4()));
 
     let datos_csv = json!({
         "id": id,
@@ -240,10 +242,7 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
     .await
     .unwrap();
 
-    assert_eq!(
-        resultado["ruta"].as_str(),
-        ruta_csv.to_str()
-    );
+    assert_eq!(resultado["ruta"].as_str(), ruta_csv.to_str());
 
     let contenido = std::fs::read_to_string(&ruta_csv).unwrap();
 
@@ -263,10 +262,7 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         .is_err()
     );
 
-    assert_eq!(
-        std::fs::read_to_string(&ruta_csv).unwrap(),
-        contenido
-    );
+    assert_eq!(std::fs::read_to_string(&ruta_csv).unwrap(), contenido);
 
     std::fs::remove_file(&ruta_csv).unwrap();
 

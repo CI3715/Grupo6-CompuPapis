@@ -3,14 +3,20 @@ use rusqlite::Connection;
 
 #[test]
 fn integridad_bd_sin_problemas() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
     let banco = cuenta(&mut repo, "Banco", "USD");
 
-    movimiento(&mut repo, &banco, "ingreso", "50.00",
-        "2026-10-15", "Salario", "Pago");
+    movimiento(
+        &mut repo,
+        &banco,
+        "ingreso",
+        "50.00",
+        "2026-10-15",
+        "Salario",
+        "Pago",
+    );
 
     let antes = repo.obtener_eventos().unwrap();
     let dispositivo = repo.dispositivo_id().unwrap();
@@ -20,13 +26,11 @@ fn integridad_bd_sin_problemas() {
 
     grupos.guardar_moneda_grupo("viaje", "USD").unwrap();
 
-    grupos.encolar_gasto(
-        "gasto1", "viaje", "Taxi", "10.00", "{}"
-    ).unwrap();
+    grupos
+        .encolar_gasto("gasto1", "viaje", "Taxi", "10.00", "{}")
+        .unwrap();
 
-    let cola = serde_json::to_value(
-        grupos.listar_cola_gastos().unwrap()
-    ).unwrap();
+    let cola = serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap();
 
     drop(grupos);
     drop(repo);
@@ -38,16 +42,13 @@ fn integridad_bd_sin_problemas() {
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
     assert_eq!(repo.dispositivo_id().unwrap(), dispositivo);
 
-    let otra = serde_json::to_value(
-        grupos.listar_cola_gastos().unwrap()
-    ).unwrap();
+    let otra = serde_json::to_value(grupos.listar_cola_gastos().unwrap()).unwrap();
 
     assert_eq!(cola, otra);
 }
 
 #[test]
 fn integridad_falta_tabla() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
@@ -73,18 +74,20 @@ fn integridad_falta_tabla() {
 
     let conn = Connection::open(&ruta).unwrap();
 
-    let n: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM sqlite_master
+    let n: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master
          WHERE type = 'table' AND name = 'monedas_grupos'",
-        [], |fila| fila.get(0),
-    ).unwrap();
+            [],
+            |fila| fila.get(0),
+        )
+        .unwrap();
 
     assert_eq!(n, 0);
 }
 
 #[test]
 fn integridad_tabla_con_otra_estructura() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -94,13 +97,16 @@ fn integridad_tabla_con_otra_estructura() {
     let conn = Connection::open(&ruta).unwrap();
 
     // Dejamos una tabla sin su clave primaria
-    conn.execute_batch("
+    conn.execute_batch(
+        "
         DROP TABLE cuentas_grupos;
         CREATE TABLE cuentas_grupos (
             grupo_id TEXT,
             cuenta_id TEXT NOT NULL
         );
-    ").unwrap();
+    ",
+    )
+    .unwrap();
 
     drop(conn);
 
@@ -112,7 +118,6 @@ fn integridad_tabla_con_otra_estructura() {
 
 #[test]
 fn integridad_falta_trigger() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
@@ -124,9 +129,8 @@ fn integridad_falta_trigger() {
     let conn = Connection::open(&ruta).unwrap();
 
     // Quitamos el trigger que protege los eventos
-    conn.execute_batch(
-        "DROP TRIGGER impedir_modificar_eventos;"
-    ).unwrap();
+    conn.execute_batch("DROP TRIGGER impedir_modificar_eventos;")
+        .unwrap();
 
     drop(conn);
 
@@ -140,7 +144,6 @@ fn integridad_falta_trigger() {
 
 #[test]
 fn integridad_trigger_modificado() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -150,7 +153,8 @@ fn integridad_trigger_modificado() {
     let conn = Connection::open(&ruta).unwrap();
 
     // El trigger sigue existiendo pero ya no protege los eventos
-    conn.execute_batch("
+    conn.execute_batch(
+        "
         DROP TRIGGER impedir_eliminar_eventos;
 
         CREATE TRIGGER impedir_eliminar_eventos
@@ -158,7 +162,9 @@ fn integridad_trigger_modificado() {
         BEGIN
             SELECT 1;
         END;
-    ").unwrap();
+    ",
+    )
+    .unwrap();
 
     drop(conn);
 
@@ -170,7 +176,6 @@ fn integridad_trigger_modificado() {
 
 #[test]
 fn integridad_faltan_tablas_del_usuario() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -179,18 +184,17 @@ fn integridad_faltan_tablas_del_usuario() {
 
     let mut grupos = repo.para_usuario(&usuario).unwrap();
 
-    grupos.encolar_gasto(
-        "gasto1", "viaje", "Taxi", "10.00", "{}"
-    ).unwrap();
+    grupos
+        .encolar_gasto("gasto1", "viaje", "Taxi", "10.00", "{}")
+        .unwrap();
 
     let ruta = dir.0.join("libro.sqlite");
     let conn = Connection::open(&ruta).unwrap();
 
     let tabla = format!("monedas_grupos_{}", id.simple());
 
-    conn.execute_batch(
-        &format!("DROP TABLE {};", tabla)
-    ).unwrap();
+    conn.execute_batch(&format!("DROP TABLE {};", tabla))
+        .unwrap();
 
     drop(conn);
 
@@ -212,7 +216,6 @@ fn integridad_faltan_tablas_del_usuario() {
 
 #[test]
 fn integridad_cursor_invalido() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -228,10 +231,14 @@ fn integridad_cursor_invalido() {
 
     // Ponemos un cursor que no deberiamos tener
     conn.execute(
-        &format!("INSERT INTO {} (clave, valor)
-                  VALUES ('ultimo_cursor', '-1')", tabla),
+        &format!(
+            "INSERT INTO {} (clave, valor)
+                  VALUES ('ultimo_cursor', '-1')",
+            tabla
+        ),
         [],
-    ).unwrap();
+    )
+    .unwrap();
 
     let resp = repo.para_usuario(&usuario);
     let error = resp.err().unwrap();
@@ -239,26 +246,32 @@ fn integridad_cursor_invalido() {
     assert!(error.contains("cursor"));
 
     // Vemos que la comprobacion no haya cambiado el valor
-    let valor: String = conn.query_row(
-        &format!("SELECT valor FROM {} WHERE clave = 'ultimo_cursor'", tabla),
-        [], |fila| fila.get(0),
-    ).unwrap();
+    let valor: String = conn
+        .query_row(
+            &format!("SELECT valor FROM {} WHERE clave = 'ultimo_cursor'", tabla),
+            [],
+            |fila| fila.get(0),
+        )
+        .unwrap();
 
     assert_eq!(valor, "-1");
 
     // Probamos tambien con un cursor que no sea un numero
     conn.execute(
-        &format!("UPDATE {} SET valor = 'texto'
-                  WHERE clave = 'ultimo_cursor'", tabla),
+        &format!(
+            "UPDATE {} SET valor = 'texto'
+                  WHERE clave = 'ultimo_cursor'",
+            tabla
+        ),
         [],
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!(repo.para_usuario(&usuario).is_err());
 }
 
 #[test]
 fn integridad_moneda_de_parte_pendiente() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -292,10 +305,14 @@ fn integridad_moneda_de_parte_pendiente() {
 
     // Cambiamos la moneda del grupo pero no la de la parte
     conn.execute(
-        &format!("UPDATE {} SET moneda = 'EUR'
-                  WHERE grupo_id = 'viaje'", tabla),
+        &format!(
+            "UPDATE {} SET moneda = 'EUR'
+                  WHERE grupo_id = 'viaje'",
+            tabla
+        ),
         [],
-    ).unwrap();
+    )
+    .unwrap();
 
     let resp = repo.para_usuario(&usuario);
     let error = resp.err().unwrap();
@@ -310,7 +327,6 @@ fn integridad_moneda_de_parte_pendiente() {
 
 #[test]
 fn integridad_gasto_en_cola_invalido() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -319,9 +335,9 @@ fn integridad_gasto_en_cola_invalido() {
 
     let mut grupos = repo.para_usuario(&usuario).unwrap();
 
-    grupos.encolar_gasto(
-        "gasto1", "viaje", "Taxi", "10.00", "{}"
-    ).unwrap();
+    grupos
+        .encolar_gasto("gasto1", "viaje", "Taxi", "10.00", "{}")
+        .unwrap();
 
     let ruta = dir.0.join("libro.sqlite");
     let conn = Connection::open(&ruta).unwrap();
@@ -330,10 +346,14 @@ fn integridad_gasto_en_cola_invalido() {
 
     // Ponemos un estado que no usamos en la cola
     conn.execute(
-        &format!("UPDATE {} SET estado = 'otro'
-                  WHERE clave = 'gasto1'", tabla),
+        &format!(
+            "UPDATE {} SET estado = 'otro'
+                  WHERE clave = 'gasto1'",
+            tabla
+        ),
         [],
-    ).unwrap();
+    )
+    .unwrap();
 
     let resp = repo.para_usuario(&usuario);
     let error = resp.err().unwrap();
@@ -342,11 +362,15 @@ fn integridad_gasto_en_cola_invalido() {
 
     // Ahora dejamos bien el estado pero dañamos los datos
     conn.execute(
-        &format!("UPDATE {} SET estado = 'pendiente',
+        &format!(
+            "UPDATE {} SET estado = 'pendiente',
                   datos_json = 'texto'
-                  WHERE clave = 'gasto1'", tabla),
+                  WHERE clave = 'gasto1'",
+            tabla
+        ),
         [],
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!(repo.para_usuario(&usuario).is_err());
 

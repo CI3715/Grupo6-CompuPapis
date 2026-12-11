@@ -1,6 +1,4 @@
-use cuentas_claras_dominio::{
-    BalanceDeuda, ErrorDominio, simplificar_deudas,
-};
+use cuentas_claras_dominio::{BalanceDeuda, ErrorDominio, simplificar_deudas};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -37,11 +35,7 @@ pub struct PropuestaGrupo {
     pub minimo_comprobado: bool,
 }
 
-pub fn consultar_propuesta(
-    grupo_id: &str,
-    datos: Value,
-) -> Result<PropuestaGrupo, ErrorDominio> {
-
+pub fn consultar_propuesta(grupo_id: &str, datos: Value) -> Result<PropuestaGrupo, ErrorDominio> {
     let grupo: Grupo = match serde_json::from_value(datos) {
         Ok(g) => g,
         Err(_) => return Err(ErrorDominio::nuevo("grupo", "No se pudo leer el grupo.")),
@@ -71,7 +65,6 @@ pub fn consultar_propuesta(
 
     // Guardamos el nombre de c/u
     for m in grupo.miembros {
-
         if m.id.trim().is_empty() {
             return Err(ErrorDominio::nuevo("grupo", "Miembro invalido."));
         }
@@ -88,7 +81,10 @@ pub fn consultar_propuesta(
     // Vemos que todos los balances sean de gente del grupo
     for b in &grupo.balances {
         if !nombres.contains_key(&b.usuario_id) {
-            return Err(ErrorDominio::nuevo("grupo", "El miembro no pertenece al grupo."));
+            return Err(ErrorDominio::nuevo(
+                "grupo",
+                "El miembro no pertenece al grupo.",
+            ));
         }
     }
 
@@ -98,13 +94,11 @@ pub fn consultar_propuesta(
     let mut pagos = Vec::new();
 
     for p in resp.pagos {
-
         let d = nombres.get(&p.deudor_id);
         let a = nombres.get(&p.acreedor_id);
 
         // Buscamos quien le paga a quien
         if let (Some(deudor), Some(acreedor)) = (d, a) {
-
             pagos.push(PagoGrupo {
                 deudor_id: p.deudor_id,
                 acreedor_id: p.acreedor_id,
@@ -112,7 +106,6 @@ pub fn consultar_propuesta(
                 acreedor: acreedor.clone(),
                 monto: p.monto,
             });
-
         } else {
             return Err(ErrorDominio::nuevo("grupo", "No se encontro el miembro."));
         }
@@ -133,7 +126,6 @@ mod tests {
     use serde_json::json;
 
     fn grupo() -> Value {
-
         json!({
             "id": "grupo1",
             "moneda": "USD",
@@ -166,7 +158,6 @@ mod tests {
 
     #[test]
     fn propuesta_con_nombres() {
-
         let datos = grupo();
         let resp = consultar_propuesta("grupo1", datos).unwrap();
 
@@ -193,7 +184,6 @@ mod tests {
 
     #[test]
     fn propuesta_con_grupo_incorrecto() {
-
         let datos = grupo();
         let resp = consultar_propuesta("grupo2", datos);
 
@@ -202,7 +192,6 @@ mod tests {
 
     #[test]
     fn propuesta_con_miembro_que_no_existe() {
-
         let mut datos = grupo();
 
         datos["balances"][0]["usuario_id"] = json!("otro");
@@ -214,7 +203,6 @@ mod tests {
 
     #[test]
     fn propuesta_con_balances_incompletos() {
-
         let mut datos = grupo();
 
         // Quitamos uno de los balances
@@ -227,7 +215,6 @@ mod tests {
 
     #[test]
     fn propuesta_con_balances_que_no_cuadran() {
-
         let mut datos = grupo();
 
         // Ahora los balances no suman 0
@@ -240,7 +227,6 @@ mod tests {
 
     #[test]
     fn propuesta_con_miembro_repetido() {
-
         let mut datos = grupo();
 
         datos["miembros"][1]["id"] = json!("1");

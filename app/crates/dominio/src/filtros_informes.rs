@@ -13,14 +13,19 @@ impl FiltroInforme {
         cuenta_id: Option<&str>,
         hoy: NaiveDate,
     ) -> Result<Self, ErrorDominio> {
-
         // Revisamos que las fechas sean validas
         if rango.desde > rango.hasta {
-            return Err(ErrorDominio::nuevo("desde", "La fecha inicial es mayor que la final."));
+            return Err(ErrorDominio::nuevo(
+                "desde",
+                "La fecha inicial es mayor que la final.",
+            ));
         }
 
         if rango.hasta > hoy {
-            return Err(ErrorDominio::nuevo("hasta", "La fecha no puede ser futura."));
+            return Err(ErrorDominio::nuevo(
+                "hasta",
+                "La fecha no puede ser futura.",
+            ));
         }
 
         if rango.desde.year() < 1 || rango.hasta.year() > 9999 {
@@ -50,7 +55,6 @@ impl FiltroInforme {
         cuenta_id: Option<&str>,
         hoy: NaiveDate,
     ) -> Result<Self, ErrorDominio> {
-
         let mut rango = RangoFechasInforme::desde_opciones(desde, hasta, hoy)?;
 
         // Si no nos dan fechas consultamos el mes hasta hoy
@@ -67,7 +71,6 @@ impl FiltroInforme {
         cuenta_id: Option<&str>,
         hoy: NaiveDate,
     ) -> Result<Self, ErrorDominio> {
-
         // Si nos pasan las fechas usamos esas
         if desde.is_some() || hasta.is_some() {
             return Self::desde_opciones(desde, hasta, cuenta_id, hoy);
@@ -126,7 +129,6 @@ impl FiltroInforme {
     }
 
     pub fn validar_cuenta(&self, datos: &DatosInformes) -> Result<(), ErrorDominio> {
-
         // Buscamos la cuenta que eligio el usuario
         if let Some(id) = self.cuenta_id() {
             for cta in &datos.cuentas {

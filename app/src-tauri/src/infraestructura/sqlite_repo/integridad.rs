@@ -4,34 +4,38 @@ use rusqlite::{Connection, OptionalExtension};
 type Columna = (String, String, i64, i64, Option<String>);
 
 pub(super) fn existe_tabla(conn: &Connection, tabla: &str) -> Result<bool, String> {
-
-    let existe = conn.query_row(
-        "SELECT EXISTS(
+    let existe = conn
+        .query_row(
+            "SELECT EXISTS(
             SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1
         )",
-        [tabla],
-        |fila| fila.get(0),
-    ).map_err(|e| e.to_string())?;
+            [tabla],
+            |fila| fila.get(0),
+        )
+        .map_err(|e| e.to_string())?;
 
     Ok(existe)
 }
 
 fn columnas(conn: &Connection, tabla: &str) -> Result<Vec<Columna>, String> {
+    let mut consulta = conn
+        .prepare(
+            "SELECT name, type, \"notnull\", pk, dflt_value
+         FROM pragma_table_info(?1) ORDER BY cid",
+        )
+        .map_err(|e| e.to_string())?;
 
-    let mut consulta = conn.prepare(
-        "SELECT name, type, \"notnull\", pk, dflt_value
-         FROM pragma_table_info(?1) ORDER BY cid"
-    ).map_err(|e| e.to_string())?;
-
-    let filas = consulta.query_map([tabla], |fila| {
-        Ok((
-            fila.get(0)?,
-            fila.get(1)?,
-            fila.get(2)?,
-            fila.get(3)?,
-            fila.get(4)?,
-        ))
-    }).map_err(|e| e.to_string())?;
+    let filas = consulta
+        .query_map([tabla], |fila| {
+            Ok((
+                fila.get(0)?,
+                fila.get(1)?,
+                fila.get(2)?,
+                fila.get(3)?,
+                fila.get(4)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
 
     let mut datos = Vec::new();
 
@@ -48,7 +52,6 @@ pub(super) fn revisar_tabla(
     modelo: &Connection,
     original: &str,
 ) -> Result<(), String> {
-
     // Primero vemos si tenemos la tabla
     if !existe_tabla(conn, tabla)? {
         return Err(format!("Falta la tabla {}.", tabla));
@@ -59,20 +62,25 @@ pub(super) fn revisar_tabla(
 
     // Comparamos las columnas con las que deberia tener
     if actual != esperado {
-        return Err(format!("La estructura de la tabla {} no es correcta.", tabla));
+        return Err(format!(
+            "La estructura de la tabla {} no es correcta.",
+            tabla
+        ));
     }
 
     Ok(())
 }
 
 fn definicion(conn: &Connection, nombre: &str) -> Result<String, String> {
-
-    let sql: Option<String> = conn.query_row(
-        "SELECT sql FROM sqlite_master
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master
          WHERE name = ?1 AND type IN ('trigger', 'index')",
-        [nombre],
-        |fila| fila.get(0),
-    ).optional().map_err(|e| e.to_string())?;
+            [nombre],
+            |fila| fila.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
 
     let texto = match sql {
         Some(s) => s,
@@ -86,20 +94,16 @@ fn definicion(conn: &Connection, nombre: &str) -> Result<String, String> {
 }
 
 pub(super) fn revisar_bd(conn: &Connection) -> Result<(), String> {
-
-    let resp: String = conn.query_row(
-        "PRAGMA integrity_check(1)",
-        [],
-        |fila| fila.get(0),
-    ).map_err(|e| e.to_string())?;
+    let resp: String = conn
+        .query_row("PRAGMA integrity_check(1)", [], |fila| fila.get(0))
+        .map_err(|e| e.to_string())?;
 
     if resp != "ok" {
         return Err("La base de datos tiene problemas de integridad.".into());
     }
 
     // Armamos una bd en memoria con las tablas que deberiamos tener
-    let mut modelo = Connection::open_in_memory()
-        .map_err(|e| e.to_string())?;
+    let mut modelo = Connection::open_in_memory().map_err(|e| e.to_string())?;
 
     let tx = modelo.transaction().map_err(|e| e.to_string())?;
 
@@ -130,7 +134,6 @@ pub(super) fn revisar_bd(conn: &Connection) -> Result<(), String> {
 
     // Vemos que sigamos teniendo el indice y los triggers
     for nombre in objetos {
-
         let actual = definicion(conn, nombre)?;
         let esperado = definicion(&modelo, nombre)?;
 
@@ -146,17 +149,20 @@ pub(super) fn revisar_datos_sociales(
     conn: &Connection,
     repo: &RepositorioSqlite,
 ) -> Result<(), String> {
-
-    let cursor: Option<String> = conn.query_row(
-        &repo.sql("SELECT valor FROM estado_sincronizacion
-                   WHERE clave = 'ultimo_cursor'"),
-        [],
-        |fila| fila.get(0),
-    ).optional().map_err(|e| e.to_string())?;
+    let cursor: Option<String> = conn
+        .query_row(
+            &repo.sql(
+                "SELECT valor FROM estado_sincronizacion
+                   WHERE clave = 'ultimo_cursor'",
+            ),
+            [],
+            |fila| fila.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
 
     // Si ya hemos sincronizado, el cursor debe ser valido
     if let Some(texto) = cursor {
-
         let n = match texto.parse::<i64>() {
             Ok(n) => n,
             Err(_) => return Err("El cursor de sincronizacion no es valido.".into()),
@@ -167,17 +173,18 @@ pub(super) fn revisar_datos_sociales(
         }
     }
 
-    let mut consulta = conn.prepare(
-        &repo.sql("SELECT id, grupo_id, gasto_id, concepto, fecha,
+    let mut consulta = conn
+        .prepare(&repo.sql(
+            "SELECT id, grupo_id, gasto_id, concepto, fecha,
                          monto_parte, moneda, recibio_residuo
-                   FROM pendientes_aplicar")
-    ).map_err(|e| e.to_string())?;
+                   FROM pendientes_aplicar",
+        ))
+        .map_err(|e| e.to_string())?;
 
     let mut filas = consulta.query([]).map_err(|e| e.to_string())?;
 
     // Revisamos las partes que aun no se han aplicado
     while let Some(fila) = filas.next().map_err(|e| e.to_string())? {
-
         let id: String = fila.get(0).map_err(|e| e.to_string())?;
         let grupo: String = fila.get(1).map_err(|e| e.to_string())?;
         let gasto: String = fila.get(2).map_err(|e| e.to_string())?;
@@ -198,31 +205,39 @@ pub(super) fn revisar_datos_sociales(
     drop(consulta);
 
     // La moneda de una parte debe coincidir con la del grupo
-    let monedas: bool = conn.query_row(
-        &repo.sql("SELECT EXISTS(
+    let monedas: bool = conn
+        .query_row(
+            &repo.sql(
+                "SELECT EXISTS(
             SELECT 1 FROM pendientes_aplicar p
             JOIN monedas_grupos m ON p.grupo_id = m.grupo_id
             WHERE p.moneda != m.moneda
-        )"),
-        [],
-        |fila| fila.get(0),
-    ).map_err(|e| e.to_string())?;
+        )",
+            ),
+            [],
+            |fila| fila.get(0),
+        )
+        .map_err(|e| e.to_string())?;
 
     if monedas {
         return Err("Hay gastos pendientes con una moneda distinta a la del grupo.".into());
     }
 
     // Vemos si hay gastos en la cola que no podamos leer
-    let cola: bool = conn.query_row(
-        &repo.sql("SELECT EXISTS(
+    let cola: bool = conn
+        .query_row(
+            &repo.sql(
+                "SELECT EXISTS(
             SELECT 1 FROM cola_gastos
             WHERE clave IS NULL OR TRIM(clave) = ''
                OR estado NOT IN ('pendiente', 'rechazado')
                OR json_valid(datos_json) = 0
-        )"),
-        [],
-        |fila| fila.get(0),
-    ).map_err(|e| e.to_string())?;
+        )",
+            ),
+            [],
+            |fila| fila.get(0),
+        )
+        .map_err(|e| e.to_string())?;
 
     if cola {
         return Err("Hay datos invalidos en la cola de gastos.".into());

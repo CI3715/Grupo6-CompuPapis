@@ -272,7 +272,9 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
         "CategoriaCreada" => serde_json::from_str::<DatosCategoriaCreada>(datos).is_ok(),
         "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
         "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
-        "TransferenciaRegistrada" => serde_json::from_str::<DatosTransferenciaRegistrada>(datos).is_ok(),
+        "TransferenciaRegistrada" => {
+            serde_json::from_str::<DatosTransferenciaRegistrada>(datos).is_ok()
+        }
         "GastoDeGrupoAplicado" => serde_json::from_str::<DatosGastoDeGrupoAplicado>(datos).is_ok(),
         "GastoDeGrupoCuentaResuelta" => {
             serde_json::from_str::<DatosGastoDeGrupoCuentaResuelta>(datos)
@@ -547,7 +549,10 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
             }
             "TransferenciaRegistrada" => {
                 crate::transferencias::aplicar_transferencia(
-                    ev, &mut cuentas, &monedas, &mut ids_movimientos,
+                    ev,
+                    &mut cuentas,
+                    &monedas,
+                    &mut ids_movimientos,
                 )?;
             }
             "MovimientoCorregido" => {
@@ -621,7 +626,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 cta.ajustes = sumar_exacto(cta.ajustes, d.diferencia)?;
 
                 // Buscamos el original sin recorrer todos los movimientos
-                let pos = posiciones.get(&d.movimiento_original_id).ok_or_else(error_libro)?;
+                let pos = posiciones
+                    .get(&d.movimiento_original_id)
+                    .ok_or_else(error_libro)?;
                 let mov = cta.movimientos.get_mut(*pos).ok_or_else(error_libro)?;
 
                 if mov.id != d.movimiento_original_id {

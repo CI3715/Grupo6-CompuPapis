@@ -1,7 +1,6 @@
 use crate::{
-    DatosEvolucionMensual, DatosPatrimonioMensual, ErrorDominio,
-    InformeGastosPorCategoria, PresupuestoEnInforme, ResultadoAvancePresupuesto,
-    TasaFaltanteGasto, error_libro,
+    DatosEvolucionMensual, DatosPatrimonioMensual, ErrorDominio, InformeGastosPorCategoria,
+    PresupuestoEnInforme, ResultadoAvancePresupuesto, TasaFaltanteGasto, error_libro,
 };
 use chrono::NaiveDate;
 use std::collections::BTreeMap;
@@ -41,7 +40,10 @@ fn agrupar_tasas(tasas: Vec<TasaFaltanteInforme>) -> Vec<TasasFaltantesMes> {
     for (mes, mut tasas) in meses {
         tasas.sort();
         tasas.dedup();
-        resp.push(TasasFaltantesMes { mes, tasas_faltantes: tasas });
+        resp.push(TasasFaltantesMes {
+            mes,
+            tasas_faltantes: tasas,
+        });
     }
 
     resp
@@ -54,8 +56,7 @@ pub(crate) fn agrupar_avisos_gastos(
 
     // Pasamos las fechas del informe de gastos al mismo formato
     for t in faltantes {
-        let fecha = NaiveDate::parse_from_str(&t.fecha, "%Y-%m-%d")
-            .map_err(|_| error_libro())?;
+        let fecha = NaiveDate::parse_from_str(&t.fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
 
         tasas.push(TasaFaltanteInforme {
             origen: t.origen.clone(),
@@ -74,7 +75,10 @@ fn agregar_aviso_presupuesto(
     resp: &mut Vec<TasasFaltantesPresupuesto>,
 ) -> Result<(), ErrorDominio> {
     if let Some(p) = presupuesto {
-        if let ResultadoAvancePresupuesto::PendientePorTasasFaltantes { tasas_faltantes, .. } = &p.resultado {
+        if let ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+            tasas_faltantes, ..
+        } = &p.resultado
+        {
             let meses = agrupar_avisos_gastos(tasas_faltantes)?;
             resp.push(TasasFaltantesPresupuesto {
                 categoria_id: id.to_string(),

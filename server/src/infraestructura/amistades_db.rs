@@ -236,11 +236,10 @@ pub(crate) const CONSULTA_AMIGOS: &str = "
 ";
 
 pub async fn listar_amigos(pool: &PgPool, usuario: Uuid) -> Result<Vec<Amigo>, sqlx::Error> {
-
     let filas = sqlx::query(CONSULTA_AMIGOS)
-    .bind(usuario)
-    .fetch_all(pool)
-    .await?;
+        .bind(usuario)
+        .fetch_all(pool)
+        .await?;
 
     let mut amigos = Vec::new();
 

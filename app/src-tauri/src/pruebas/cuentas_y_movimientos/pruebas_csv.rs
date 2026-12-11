@@ -1,4 +1,3 @@
-
 use super::{LibroPrueba, cuenta, movimiento};
 use crate::domain::RepositorioEventos;
 use chrono::NaiveDate;
@@ -7,7 +6,8 @@ use rust_decimal::Decimal;
 
 fn buscar_fila(csv: &str, tipo: &str) -> Vec<String> {
     for linea in csv.lines().skip(1) {
-        let campos: Vec<String> = linea.split(';')
+        let campos: Vec<String> = linea
+            .split(';')
             .map(|s| s.trim_matches('"').to_string())
             .collect();
 
@@ -32,18 +32,33 @@ fn exportar_los_tres_informes_csv() {
     let euros = cuenta(&mut repo, "Euros CSV", "EUR");
 
     movimiento(
-        &mut repo, &banco, "ingreso", "30.00",
-        "2026-10-15", "Salario", "Pago",
+        &mut repo,
+        &banco,
+        "ingreso",
+        "30.00",
+        "2026-10-15",
+        "Salario",
+        "Pago",
     );
 
     movimiento(
-        &mut repo, &banco, "gasto", "10.00",
-        "2026-10-20", "Alimentación", "Comida",
+        &mut repo,
+        &banco,
+        "gasto",
+        "10.00",
+        "2026-10-20",
+        "Alimentación",
+        "Comida",
     );
 
     movimiento(
-        &mut repo, &euros, "gasto", "5.00",
-        "2026-10-21", "Alimentación", "Otra comida",
+        &mut repo,
+        &euros,
+        "gasto",
+        "5.00",
+        "2026-10-21",
+        "Alimentación",
+        "Otra comida",
     );
 
     let antes = repo.obtener_eventos().unwrap();
@@ -53,9 +68,7 @@ fn exportar_los_tres_informes_csv() {
     let hoy = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
 
     // Primero exportamos solo la cuenta en dolares
-    let patrimonio = generar_csv(
-        &repo, "patrimonio", desde, hasta, Some(&banco), hoy,
-    ).unwrap();
+    let patrimonio = generar_csv(&repo, "patrimonio", desde, hasta, Some(&banco), hoy).unwrap();
 
     let fila = buscar_fila(&patrimonio, "total");
 
@@ -64,18 +77,14 @@ fn exportar_los_tres_informes_csv() {
     assert!(patrimonio.contains("Banco CSV"));
     assert!(!patrimonio.contains("Euros CSV"));
 
-    let gastos = generar_csv(
-        &repo, "gastos", desde, hasta, Some(&banco), hoy,
-    ).unwrap();
+    let gastos = generar_csv(&repo, "gastos", desde, hasta, Some(&banco), hoy).unwrap();
 
     let fila = buscar_fila(&gastos, "total");
 
     assert_eq!(monto(&fila[11]), Decimal::from(10));
     assert!(gastos.contains("Alimentación"));
 
-    let evolucion = generar_csv(
-        &repo, "evolucion", desde, hasta, Some(&banco), hoy,
-    ).unwrap();
+    let evolucion = generar_csv(&repo, "evolucion", desde, hasta, Some(&banco), hoy).unwrap();
 
     let fila = buscar_fila(&evolucion, "total");
 
@@ -89,9 +98,7 @@ fn exportar_los_tres_informes_csv() {
         ("gastos", 11, 16),
         ("evolucion", 11, 13),
     ] {
-        let csv = generar_csv(
-            &repo, tipo, desde, hasta, None, hoy,
-        ).unwrap();
+        let csv = generar_csv(&repo, tipo, desde, hasta, None, hoy).unwrap();
 
         let fila = buscar_fila(&csv, "total");
 
@@ -112,26 +119,12 @@ fn exportar_csv_sin_datos_y_con_fechas_invalidas() {
     let hoy = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
 
     for tipo in ["patrimonio", "gastos", "evolucion"] {
-        let csv = generar_csv(
-            &repo,
-            tipo,
-            "2026-10-01",
-            "2026-10-31",
-            None,
-            hoy,
-        ).unwrap();
+        let csv = generar_csv(&repo, tipo, "2026-10-01", "2026-10-31", None, hoy).unwrap();
 
         // Un libro vacio tambien se puede exportar
         assert!(csv.contains("sin_datos"));
 
-        assert!(generar_csv(
-            &repo,
-            tipo,
-            "2026-10-31",
-            "2026-10-01",
-            None,
-            hoy,
-        ).is_err());
+        assert!(generar_csv(&repo, tipo, "2026-10-31", "2026-10-01", None, hoy,).is_err());
     }
 
     assert!(repo.obtener_eventos().unwrap().is_empty());

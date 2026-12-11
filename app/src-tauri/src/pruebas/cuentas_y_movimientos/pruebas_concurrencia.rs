@@ -5,7 +5,6 @@ use std::thread;
 use std::time::Duration;
 
 fn parte(id: &str, cursor: i64) -> EventoCambioRecibido {
-
     EventoCambioRecibido {
         id: id.into(),
         cursor,
@@ -23,7 +22,6 @@ fn parte(id: &str, cursor: i64) -> EventoCambioRecibido {
 
 #[test]
 fn leer_mientras_guardamos() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
@@ -32,9 +30,9 @@ fn leer_mientras_guardamos() {
     let ruta = dir.0.join("libro.sqlite");
     let mut conn = Connection::open(&ruta).unwrap();
 
-    let modo: String = conn.query_row(
-        "PRAGMA journal_mode", [], |fila| fila.get(0),
-    ).unwrap();
+    let modo: String = conn
+        .query_row("PRAGMA journal_mode", [], |fila| fila.get(0))
+        .unwrap();
 
     assert_eq!(modo, "wal");
 
@@ -49,8 +47,15 @@ fn leer_mientras_guardamos() {
     assert_eq!(antes, 0);
 
     // Guardamos un movimiento desde otra conexion
-    movimiento(&mut repo, &banco, "ingreso", "30.00",
-        "2026-10-15", "Salario", "Pago");
+    movimiento(
+        &mut repo,
+        &banco,
+        "ingreso",
+        "30.00",
+        "2026-10-15",
+        "Salario",
+        "Pago",
+    );
 
     let n: i64 = tx.query_row(sql, [], |fila| fila.get(0)).unwrap();
 
@@ -70,7 +75,6 @@ fn leer_mientras_guardamos() {
 
 #[test]
 fn esperar_otra_escritura() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -86,10 +90,7 @@ fn esperar_otra_escritura() {
 
     // Tratamos de guardar desde otro hilo mientras la bd esta ocupada
     let hilo = thread::spawn(move || {
-
-        let resp = grupos.aplicar_lote_cambios(
-            1, vec![parte("parte1", 1)]
-        );
+        let resp = grupos.aplicar_lote_cambios(1, vec![parte("parte1", 1)]);
 
         envio.send(resp).unwrap();
     });
@@ -115,7 +116,6 @@ fn esperar_otra_escritura() {
 
 #[test]
 fn bd_ocupada_por_mucho_tiempo() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -151,7 +151,6 @@ fn bd_ocupada_por_mucho_tiempo() {
 
 #[test]
 fn guardar_movimiento_y_sincronizar() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
@@ -161,7 +160,9 @@ fn guardar_movimiento_y_sincronizar() {
     let mut grupos = repo.para_usuario(&usuario).unwrap();
 
     grupos.guardar_moneda_grupo("viaje", "USD").unwrap();
-    grupos.elegir_cuenta_grupo_verificada("viaje", &banco).unwrap();
+    grupos
+        .elegir_cuenta_grupo_verificada("viaje", &banco)
+        .unwrap();
 
     let barrera = Arc::new(Barrier::new(3));
 
@@ -171,11 +172,17 @@ fn guardar_movimiento_y_sincronizar() {
 
     // En este hilo registramos un ingreso
     let hilo1 = thread::spawn(move || {
-
         b.wait();
 
-        movimiento(&mut otro, &cuenta_id, "ingreso", "30.00",
-            "2026-10-15", "Salario", "Pago");
+        movimiento(
+            &mut otro,
+            &cuenta_id,
+            "ingreso",
+            "30.00",
+            "2026-10-15",
+            "Salario",
+            "Pago",
+        );
     });
 
     let mut grupo1 = grupos.clone();
@@ -183,24 +190,22 @@ fn guardar_movimiento_y_sincronizar() {
 
     // Los otros 2 hilos reciben el mismo gasto
     let hilo2 = thread::spawn(move || {
-
         b.wait();
 
-        grupo1.aplicar_lote_cambios(
-            1, vec![parte("parte1", 1)]
-        ).unwrap()
+        grupo1
+            .aplicar_lote_cambios(1, vec![parte("parte1", 1)])
+            .unwrap()
     });
 
     let mut grupo2 = grupos.clone();
     let b = barrera.clone();
 
     let hilo3 = thread::spawn(move || {
-
         b.wait();
 
-        grupo2.aplicar_lote_cambios(
-            1, vec![parte("parte1", 1)]
-        ).unwrap()
+        grupo2
+            .aplicar_lote_cambios(1, vec![parte("parte1", 1)])
+            .unwrap()
     });
 
     hilo1.join().unwrap();
@@ -217,7 +222,6 @@ fn guardar_movimiento_y_sincronizar() {
     let mut movimientos = 0;
 
     for e in eventos {
-
         if e.tipo == "GastoDeGrupoAplicado" {
             gastos += 1;
         }
@@ -240,7 +244,6 @@ fn guardar_movimiento_y_sincronizar() {
 
 #[test]
 fn no_retroceder_cursor() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -250,9 +253,9 @@ fn no_retroceder_cursor() {
     let p1 = parte("parte1", 1);
     let p2 = parte("parte2", 2);
 
-    grupos.aplicar_lote_cambios(
-        2, vec![p1.clone(), p2]
-    ).unwrap();
+    grupos
+        .aplicar_lote_cambios(2, vec![p1.clone(), p2])
+        .unwrap();
 
     assert_eq!(grupos.obtener_cursor_sincronizacion().unwrap(), 2);
 
@@ -276,31 +279,32 @@ fn no_retroceder_cursor() {
 
 #[test]
 fn guardar_cursor_y_fecha_juntos() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
     let fecha1 = "2026-11-01T12:00:00Z";
     let fecha2 = "2026-11-02T12:00:00Z";
 
-    repo.aplicar_lote_cambios_con_fecha(1, vec![parte("parte1", 1)], Some(fecha1)).unwrap();
+    repo.aplicar_lote_cambios_con_fecha(1, vec![parte("parte1", 1)], Some(fecha1))
+        .unwrap();
 
     let ruta = dir.0.join("libro.sqlite");
     let conn = Connection::open(&ruta).unwrap();
 
     // Hacemos que falle al tratar de guardar la fecha
-    conn.execute_batch("
+    conn.execute_batch(
+        "
         CREATE TRIGGER error_fecha
         BEFORE INSERT ON estado_sincronizacion
         WHEN NEW.clave = 'ultima_sincronizacion'
         BEGIN
             SELECT RAISE(ABORT, 'Error de prueba');
         END;
-    ").unwrap();
+    ",
+    )
+    .unwrap();
 
-    let resp = repo.aplicar_lote_cambios_con_fecha(
-        2, vec![parte("parte2", 2)], Some(fecha2)
-    );
+    let resp = repo.aplicar_lote_cambios_con_fecha(2, vec![parte("parte2", 2)], Some(fecha2));
 
     assert!(resp.is_err());
 
@@ -308,20 +312,31 @@ fn guardar_cursor_y_fecha_juntos() {
 
     // Tampoco deberia haberse guardado el cursor nuevo
     assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 1);
-    assert_eq!(repo.obtener_ultima_sincronizacion().unwrap().as_deref(), Some(fecha1));
+    assert_eq!(
+        repo.obtener_ultima_sincronizacion().unwrap().as_deref(),
+        Some(fecha1)
+    );
 
     conn.execute_batch("DROP TRIGGER error_fecha;").unwrap();
 
-    repo.aplicar_lote_cambios_con_fecha(2, vec![parte("parte2", 2)], Some(fecha2)).unwrap();
+    repo.aplicar_lote_cambios_con_fecha(2, vec![parte("parte2", 2)], Some(fecha2))
+        .unwrap();
 
     assert_eq!(repo.listar_pendientes_aplicar().unwrap().len(), 2);
 
     assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 2);
-    assert_eq!(repo.obtener_ultima_sincronizacion().unwrap().as_deref(), Some(fecha2));
+    assert_eq!(
+        repo.obtener_ultima_sincronizacion().unwrap().as_deref(),
+        Some(fecha2)
+    );
 
     // No queremos que se vuelvan a guardar los datos anteriores
-    repo.aplicar_lote_cambios_con_fecha(1, vec![parte("parte1", 1)], Some(fecha1)).unwrap();
+    repo.aplicar_lote_cambios_con_fecha(1, vec![parte("parte1", 1)], Some(fecha1))
+        .unwrap();
 
     assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 2);
-    assert_eq!(repo.obtener_ultima_sincronizacion().unwrap().as_deref(), Some(fecha2));
+    assert_eq!(
+        repo.obtener_ultima_sincronizacion().unwrap().as_deref(),
+        Some(fecha2)
+    );
 }

@@ -1,9 +1,8 @@
 use crate::{
-    DatosInformes, ErrorDominio, FiltroInforme, RangoFechasInforme,
-    DatosEvolucionMensual, TotalesEvolucion, CierreSaldosMensual,
-    InformeGastosPorCategoria, calcular_evolucion_mensual_filtrada,
-    calcular_saldos_mensuales_filtrados, calcular_gastos_por_categoria_filtrada,
-    sumar_exacto,
+    CierreSaldosMensual, DatosEvolucionMensual, DatosInformes, ErrorDominio, FiltroInforme,
+    InformeGastosPorCategoria, RangoFechasInforme, TotalesEvolucion,
+    calcular_evolucion_mensual_filtrada, calcular_gastos_por_categoria_filtrada,
+    calcular_saldos_mensuales_filtrados, sumar_exacto,
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -67,11 +66,7 @@ struct Periodo {
     por_moneda: BTreeMap<String, TotalesEvolucion>,
 }
 
-fn diferencia(
-    a: Option<Decimal>,
-    b: Option<Decimal>,
-) -> Result<Option<Decimal>, ErrorDominio> {
-
+fn diferencia(a: Option<Decimal>, b: Option<Decimal>) -> Result<Option<Decimal>, ErrorDominio> {
     if let (Some(a), Some(b)) = (a, b) {
         return Ok(Some(sumar_exacto(b, -a)?));
     }
@@ -85,14 +80,14 @@ fn fila(
     a: Option<Decimal>,
     b: Option<Decimal>,
 ) -> Result<FilaComparacion, ErrorDominio> {
-
     let dif = diferencia(a, b)?;
     let mut porcentaje = None;
 
     // Solo sacamos el porcentaje si tenemos un valor con el cual comparar
     if let (Some(a), Some(dif)) = (a, dif) {
         if a != Decimal::ZERO {
-            porcentaje = dif.checked_div(a.abs())
+            porcentaje = dif
+                .checked_div(a.abs())
                 .and_then(|v| v.checked_mul(Decimal::from(100)))
                 .map(|v| v.round_dp(2).to_string());
         }
@@ -113,7 +108,6 @@ fn sacar_periodo(
     filtro: &FiltroInforme,
     hoy: NaiveDate,
 ) -> Result<Periodo, ErrorDominio> {
-
     let rango = filtro.rango();
 
     // Sacamos los ingresos y gastos del periodo
@@ -132,9 +126,7 @@ fn sacar_periodo(
     let patrimonio = calcular_saldos_mensuales_filtrados(datos, &filtro_cierre)?;
     let cierre = patrimonio.saldo_al_final;
 
-    let gastos = calcular_gastos_por_categoria_filtrada(
-        datos, filtro, hoy,
-    )?.informe;
+    let gastos = calcular_gastos_por_categoria_filtrada(datos, filtro, hoy)?.informe;
 
     let mut movimientos = 0;
     let mut faltantes = Vec::new();
@@ -219,25 +211,17 @@ fn saldo_moneda(p: &Periodo, moneda: &str) -> Option<Decimal> {
     }
 }
 
-fn promedio(
-    valor: Option<Decimal>,
-    n: usize,
-    decimales: u32,
-) -> Option<Decimal> {
-
+fn promedio(valor: Option<Decimal>, n: usize, decimales: u32) -> Option<Decimal> {
     if n == 0 {
         return None;
     }
 
-    valor.and_then(|v| v.checked_div(Decimal::from(n as u64)))
+    valor
+        .and_then(|v| v.checked_div(Decimal::from(n as u64)))
         .map(|v| v.round_dp(decimales))
 }
 
-fn comparar_monedas(
-    a: &Periodo,
-    b: &Periodo,
-) -> Result<Vec<FilaComparacion>, ErrorDominio> {
-
+fn comparar_monedas(a: &Periodo, b: &Periodo) -> Result<Vec<FilaComparacion>, ErrorDominio> {
     let mut monedas = BTreeSet::new();
     let mut filas = Vec::new();
 
@@ -252,19 +236,19 @@ fn comparar_monedas(
         let t2 = b.por_moneda.get(&moneda).cloned().unwrap_or_default();
 
         filas.push(fila(
-            "Ingresos", &moneda, Some(t1.ingresos), Some(t2.ingresos),
+            "Ingresos",
+            &moneda,
+            Some(t1.ingresos),
+            Some(t2.ingresos),
         )?);
 
-        filas.push(fila(
-            "Gastos", &moneda, Some(t1.gastos), Some(t2.gastos),
-        )?);
+        filas.push(fila("Gastos", &moneda, Some(t1.gastos), Some(t2.gastos))?);
+
+        filas.push(fila("Neto", &moneda, Some(t1.neto), Some(t2.neto))?);
 
         filas.push(fila(
-            "Neto", &moneda, Some(t1.neto), Some(t2.neto),
-        )?);
-
-        filas.push(fila(
-            "Patrimonio", &moneda,
+            "Patrimonio",
+            &moneda,
             saldo_moneda(a, &moneda),
             saldo_moneda(b, &moneda),
         )?);
@@ -278,7 +262,6 @@ fn comparar_categorias(
     b: &Periodo,
     moneda: &str,
 ) -> Result<Vec<FilaComparacion>, ErrorDominio> {
-
     let mut categorias = BTreeMap::new();
 
     // Guardamos los gastos por categoria del primer periodo
@@ -323,9 +306,7 @@ fn comparar_categorias(
     }
 
     // Ponemos primero las categorias donde mas aumentaron los gastos
-    filas.sort_by(|a, b| {
-        b.0.cmp(&a.0).then_with(|| a.1.nombre.cmp(&b.1.nombre))
-    });
+    filas.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.nombre.cmp(&b.1.nombre)));
 
     Ok(filas.into_iter().map(|(_, dato)| dato).collect())
 }
@@ -335,11 +316,11 @@ fn ancho(valor: Decimal, maximo: Decimal) -> Result<String, ErrorDominio> {
         return Ok("0".to_string());
     }
 
-    let resp = valor.abs().checked_div(maximo)
+    let resp = valor
+        .abs()
+        .checked_div(maximo)
         .and_then(|v| v.checked_mul(Decimal::from(100)))
-        .ok_or_else(|| {
-            ErrorDominio::nuevo("monto", "No se pudo preparar la grafica.")
-        })?;
+        .ok_or_else(|| ErrorDominio::nuevo("monto", "No se pudo preparar la grafica."))?;
 
     Ok(resp.round_dp(2).to_string())
 }
@@ -348,12 +329,10 @@ fn preparar_barras(
     a: Option<&TotalesEvolucion>,
     b: Option<&TotalesEvolucion>,
 ) -> Result<Vec<BarraComparacion>, ErrorDominio> {
-
     let mut barras = Vec::new();
 
     // Si falta una tasa no dibujamos una comparacion con montos incompletos
     if let (Some(a), Some(b)) = (a, b) {
-
         let mut maximo = Decimal::ZERO;
 
         for valor in [a.ingresos, b.ingresos, a.gastos, b.gastos] {
@@ -387,10 +366,10 @@ pub fn calcular_comparacion_periodos(
     filtro2: &FiltroInforme,
     hoy: NaiveDate,
 ) -> Result<DatosComparacion, ErrorDominio> {
-
     if filtro1.cuenta_id() != filtro2.cuenta_id() {
         return Err(ErrorDominio::nuevo(
-            "cuenta", "Los periodos deben usar la misma cuenta.",
+            "cuenta",
+            "Los periodos deben usar la misma cuenta.",
         ));
     }
 
@@ -417,7 +396,12 @@ pub fn calcular_comparacion_periodos(
         fila("Ingresos", &moneda, ingresos1, ingresos2)?,
         fila("Gastos", &moneda, gastos1, gastos2)?,
         fila("Neto", &moneda, neto1, neto2)?,
-        fila("Patrimonio al cierre", &moneda, patrimonio(&a), patrimonio(&b))?,
+        fila(
+            "Patrimonio al cierre",
+            &moneda,
+            patrimonio(&a),
+            patrimonio(&b),
+        )?,
     ];
 
     let meses1 = a.resumen.meses;
@@ -426,17 +410,20 @@ pub fn calcular_comparacion_periodos(
     // Sacamos el promedio por mes dentro de cada periodo
     let promedios = vec![
         fila(
-            "Ingresos", &moneda,
+            "Ingresos",
+            &moneda,
             promedio(ingresos1, meses1, decimales),
             promedio(ingresos2, meses2, decimales),
         )?,
         fila(
-            "Gastos", &moneda,
+            "Gastos",
+            &moneda,
             promedio(gastos1, meses1, decimales),
             promedio(gastos2, meses2, decimales),
         )?,
         fila(
-            "Neto", &moneda,
+            "Neto",
+            &moneda,
             promedio(neto1, meses1, decimales),
             promedio(neto2, meses2, decimales),
         )?,

@@ -101,13 +101,10 @@ const MIGRACION_3: &str = "
 ";
 
 pub(super) fn actualizar_esquema(tx: &Transaction<'_>) -> Result<(), String> {
-
     // Buscamos la version que tiene la bd
-    let version: i64 = tx.query_row(
-        "PRAGMA user_version",
-        [],
-        |fila| fila.get(0),
-    ).map_err(|e| e.to_string())?;
+    let version: i64 = tx
+        .query_row("PRAGMA user_version", [], |fila| fila.get(0))
+        .map_err(|e| e.to_string())?;
 
     // No queremos abrir una bd de una version mas nueva
     if !(0..=VERSION_ACTUAL).contains(&version) {
@@ -120,7 +117,6 @@ pub(super) fn actualizar_esquema(tx: &Transaction<'_>) -> Result<(), String> {
 
     // Vamos aplicando las migraciones que nos faltan
     while v < VERSION_ACTUAL {
-
         let sql = migraciones[v as usize];
 
         if let Err(e) = tx.execute_batch(sql) {

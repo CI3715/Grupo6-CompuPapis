@@ -4,39 +4,71 @@ use cuentas_claras_aplicacion::comparacion_periodos::consultar_comparacion_perio
 fn valor(dato: &Option<String>) -> Decimal {
     let texto = dato.as_ref().unwrap();
 
-
     texto.parse::<Decimal>().unwrap()
 }
 
 #[test]
 fn comparar_ingresos_gastos_y_patrimonio() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
     let banco = cuenta(&mut repo, "Banco", "USD");
 
     // Movimientos de Octubre
-    movimiento(&mut repo, &banco, "ingreso", "100.00",
-        "2026-10-10", "Salario", "Pago octubre");
+    movimiento(
+        &mut repo,
+        &banco,
+        "ingreso",
+        "100.00",
+        "2026-10-10",
+        "Salario",
+        "Pago octubre",
+    );
 
-    movimiento(&mut repo, &banco, "gasto", "20.00",
-        "2026-10-15", "Alimentación", "Comida octubre");
+    movimiento(
+        &mut repo,
+        &banco,
+        "gasto",
+        "20.00",
+        "2026-10-15",
+        "Alimentación",
+        "Comida octubre",
+    );
 
     // Movimientos de Noviembre
-    movimiento(&mut repo, &banco, "ingreso", "150.00",
-        "2026-11-10", "Salario", "Pago noviembre");
+    movimiento(
+        &mut repo,
+        &banco,
+        "ingreso",
+        "150.00",
+        "2026-11-10",
+        "Salario",
+        "Pago noviembre",
+    );
 
-    movimiento(&mut repo, &banco, "gasto", "50.00",
-        "2026-11-15", "Alimentación", "Comida noviembre");
+    movimiento(
+        &mut repo,
+        &banco,
+        "gasto",
+        "50.00",
+        "2026-11-15",
+        "Alimentación",
+        "Comida noviembre",
+    );
 
     let antes = repo.obtener_eventos().unwrap();
     let hoy = dia_cierre("2026-12-01");
 
     let resp = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30", Some(&banco), hoy
-    ).unwrap();
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        Some(&banco),
+        hoy,
+    )
+    .unwrap();
 
     let ing = &resp.resumen[0];
     let gas = &resp.resumen[1];
@@ -68,9 +100,15 @@ fn comparar_ingresos_gastos_y_patrimonio() {
 
     // Hacemos lo mismo pero con el repo en memoria
     let otra = consultar_comparacion_periodos(
-        &memoria, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30", Some(&banco), hoy
-    ).unwrap();
+        &memoria,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        Some(&banco),
+        hoy,
+    )
+    .unwrap();
 
     assert_eq!(resp, otra);
     assert_eq!(memoria.lecturas.get(), 1);
@@ -78,25 +116,44 @@ fn comparar_ingresos_gastos_y_patrimonio() {
 
 #[test]
 fn comparar_periodos_con_tasas_faltantes() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
     let euros = cuenta(&mut repo, "Euros", "EUR");
     let banco = cuenta(&mut repo, "Banco", "USD");
 
-    movimiento(&mut repo, &euros, "gasto", "5.00",
-        "2026-10-15", "Alimentación", "Comida");
+    movimiento(
+        &mut repo,
+        &euros,
+        "gasto",
+        "5.00",
+        "2026-10-15",
+        "Alimentación",
+        "Comida",
+    );
 
-    movimiento(&mut repo, &banco, "gasto", "10.00",
-        "2026-11-15", "Alimentación", "Comida");
+    movimiento(
+        &mut repo,
+        &banco,
+        "gasto",
+        "10.00",
+        "2026-11-15",
+        "Alimentación",
+        "Comida",
+    );
 
     let hoy = dia_cierre("2026-12-01");
 
     let resp = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30", None, hoy
-    ).unwrap();
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        None,
+        hoy,
+    )
+    .unwrap();
 
     let gasto = &resp.resumen[1];
 
@@ -109,7 +166,9 @@ fn comparar_periodos_con_tasas_faltantes() {
     assert!(!resp.periodo1.faltantes.is_empty());
 
     // Buscamos donde quedo el gasto en euros
-    let gasto = resp.por_moneda.iter()
+    let gasto = resp
+        .por_moneda
+        .iter()
         .find(|f| f.moneda == "EUR" && f.nombre == "Gastos")
         .unwrap();
 
@@ -117,9 +176,15 @@ fn comparar_periodos_con_tasas_faltantes() {
 
     // Ahora probamos solo con la cuenta en dolares
     let resp = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30", Some(&banco), hoy
-    ).unwrap();
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        Some(&banco),
+        hoy,
+    )
+    .unwrap();
 
     assert!(resp.periodo1.faltantes.is_empty());
     assert!(resp.periodo2.faltantes.is_empty());
@@ -131,24 +196,43 @@ fn comparar_periodos_con_tasas_faltantes() {
 
 #[test]
 fn comparar_periodos_con_promedios() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
     let banco = cuenta(&mut repo, "Banco", "USD");
 
-    movimiento(&mut repo, &banco, "ingreso", "90.00",
-        "2026-10-15", "Salario", "Pago octubre");
+    movimiento(
+        &mut repo,
+        &banco,
+        "ingreso",
+        "90.00",
+        "2026-10-15",
+        "Salario",
+        "Pago octubre",
+    );
 
-    movimiento(&mut repo, &banco, "ingreso", "110.00",
-        "2026-11-15", "Salario", "Pago noviembre");
+    movimiento(
+        &mut repo,
+        &banco,
+        "ingreso",
+        "110.00",
+        "2026-11-15",
+        "Salario",
+        "Pago noviembre",
+    );
 
     let hoy = dia_cierre("2026-12-01");
 
     let resp = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-11-30",
-        "2026-11-01", "2026-11-30", Some(&banco), hoy
-    ).unwrap();
+        &repo,
+        "2026-10-01",
+        "2026-11-30",
+        "2026-11-01",
+        "2026-11-30",
+        Some(&banco),
+        hoy,
+    )
+    .unwrap();
 
     assert_eq!(resp.periodo1.meses, 2);
     assert_eq!(resp.periodo2.meses, 1);
@@ -162,41 +246,88 @@ fn comparar_periodos_con_promedios() {
 
 #[test]
 fn comparar_categorias_por_aumento() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
     let banco = cuenta(&mut repo, "Banco", "USD");
 
     let comida = crear_categoria_jerarquica(
-        &mut repo, "Comida prueba", "gasto", None,
-        "prueba", &INICIO, &GeneradorUuid
-    ).unwrap().id;
+        &mut repo,
+        "Comida prueba",
+        "gasto",
+        None,
+        "prueba",
+        &INICIO,
+        &GeneradorUuid,
+    )
+    .unwrap()
+    .id;
 
     let transporte = crear_categoria_jerarquica(
-        &mut repo, "Transporte prueba", "gasto", None,
-        "prueba", &INICIO, &GeneradorUuid
-    ).unwrap().id;
+        &mut repo,
+        "Transporte prueba",
+        "gasto",
+        None,
+        "prueba",
+        &INICIO,
+        &GeneradorUuid,
+    )
+    .unwrap()
+    .id;
 
     // Ponemos 2 gastos en cada categoria
-    movimiento(&mut repo, &banco, "gasto", "10.00",
-        "2026-10-10", &comida, "Comida 1");
+    movimiento(
+        &mut repo,
+        &banco,
+        "gasto",
+        "10.00",
+        "2026-10-10",
+        &comida,
+        "Comida 1",
+    );
 
-    movimiento(&mut repo, &banco, "gasto", "30.00",
-        "2026-11-10", &comida, "Comida 2");
+    movimiento(
+        &mut repo,
+        &banco,
+        "gasto",
+        "30.00",
+        "2026-11-10",
+        &comida,
+        "Comida 2",
+    );
 
-    movimiento(&mut repo, &banco, "gasto", "5.00",
-        "2026-10-15", &transporte, "Transporte 1");
+    movimiento(
+        &mut repo,
+        &banco,
+        "gasto",
+        "5.00",
+        "2026-10-15",
+        &transporte,
+        "Transporte 1",
+    );
 
-    movimiento(&mut repo, &banco, "gasto", "8.00",
-        "2026-11-15", &transporte, "Transporte 2");
+    movimiento(
+        &mut repo,
+        &banco,
+        "gasto",
+        "8.00",
+        "2026-11-15",
+        &transporte,
+        "Transporte 2",
+    );
 
     let hoy = dia_cierre("2026-12-01");
 
     let resp = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30", None, hoy
-    ).unwrap();
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        None,
+        hoy,
+    )
+    .unwrap();
 
     let n = resp.categorias.len();
 
@@ -215,7 +346,6 @@ fn comparar_categorias_por_aumento() {
 
 #[test]
 fn comparar_periodos_sin_movimientos() {
-
     let dir = LibroPrueba::nuevo();
     let mut repo = dir.abrir();
 
@@ -223,9 +353,15 @@ fn comparar_periodos_sin_movimientos() {
     let hoy = dia_cierre("2026-12-01");
 
     let resp = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30", Some(&banco), hoy
-    ).unwrap();
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        Some(&banco),
+        hoy,
+    )
+    .unwrap();
 
     assert_eq!(resp.periodo1.movimientos, 0);
     assert_eq!(resp.periodo2.movimientos, 0);
@@ -244,7 +380,6 @@ fn comparar_periodos_sin_movimientos() {
 
 #[test]
 fn comparar_periodos_con_fechas_invalidas() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
@@ -252,33 +387,52 @@ fn comparar_periodos_con_fechas_invalidas() {
 
     // Fechas al reves
     let r1 = consultar_comparacion_periodos(
-        &repo, "2026-10-31", "2026-10-01",
-        "2026-11-01", "2026-11-30", None, hoy
+        &repo,
+        "2026-10-31",
+        "2026-10-01",
+        "2026-11-01",
+        "2026-11-30",
+        None,
+        hoy,
     );
 
     assert!(r1.is_err());
 
     // Fechas que todavia no han pasado
     let r2 = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-12-01", "2026-12-31", None, hoy
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-12-01",
+        "2026-12-31",
+        None,
+        hoy,
     );
 
     assert!(r2.is_err());
 
     // El 30 de febrero no existe
     let r3 = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-02-30", "2026-03-01", None, hoy
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-02-30",
+        "2026-03-01",
+        None,
+        hoy,
     );
 
     assert!(r3.is_err());
 
     // Probamos con una cuenta que no existe
     let r4 = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30",
-        Some("cuenta-inexistente"), hoy
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        Some("cuenta-inexistente"),
+        hoy,
     );
 
     assert!(r4.is_err());
@@ -286,16 +440,21 @@ fn comparar_periodos_con_fechas_invalidas() {
 
 #[test]
 fn comparar_periodos_sin_cuentas() {
-
     let dir = LibroPrueba::nuevo();
     let repo = dir.abrir();
 
     let hoy = dia_cierre("2026-12-01");
 
     let resp = consultar_comparacion_periodos(
-        &repo, "2026-10-01", "2026-10-31",
-        "2026-11-01", "2026-11-30", None, hoy
-    ).unwrap();
+        &repo,
+        "2026-10-01",
+        "2026-10-31",
+        "2026-11-01",
+        "2026-11-30",
+        None,
+        hoy,
+    )
+    .unwrap();
 
     assert_eq!(resp.periodo1.cuentas, 0);
     assert_eq!(resp.periodo2.cuentas, 0);

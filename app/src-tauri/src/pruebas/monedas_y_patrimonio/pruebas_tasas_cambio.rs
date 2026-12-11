@@ -363,25 +363,17 @@ fn grafica_tasas_orden_y_precision() {
     let mut repo = RepositorioEnMemoria::default();
 
     // Ponemos las tasas en un orden distinto al de sus fechas
-    let alta = registrar(
-        &mut repo, "USD", "VES", "30.12345678", "2026-10-22",
-    );
+    let alta = registrar(&mut repo, "USD", "VES", "30.12345678", "2026-10-22");
 
-    let baja = registrar(
-        &mut repo, "USD", "VES", "10.12345678", "2026-10-20",
-    );
+    let baja = registrar(&mut repo, "USD", "VES", "10.12345678", "2026-10-20");
 
-    let media = registrar(
-        &mut repo, "USD", "VES", "20.12345678", "2026-10-22",
-    );
+    let media = registrar(&mut repo, "USD", "VES", "20.12345678", "2026-10-22");
 
     registrar(&mut repo, "VES", "USD", "0.03", "2026-10-21");
 
     let eventos = repo.obtener_eventos().unwrap();
 
-    let g = consultar_grafica_tasas(
-        &repo, "USD", "VES", None, None,
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "VES", None, None).unwrap();
 
     // Revisamos que solo esten las tasas del par que consultamos
     assert_eq!(g.puntos.len(), 3);
@@ -399,10 +391,7 @@ fn grafica_tasas_orden_y_precision() {
     assert_eq!(g.minimo.as_deref(), Some("10.12345678"));
     assert_eq!(g.maximo.as_deref(), Some("30.12345678"));
 
-    assert_eq!(
-        g.puntos[0].tasa.valor.to_string(),
-        "10.12345678"
-    );
+    assert_eq!(g.puntos[0].tasa.valor.to_string(), "10.12345678");
 
     assert_eq!(g.puntos[0].tasa.fuente, "BCV");
 
@@ -412,10 +401,7 @@ fn grafica_tasas_orden_y_precision() {
         Decimal::ZERO
     );
 
-    assert_eq!(
-        g.puntos[1].altura.parse::<Decimal>().unwrap(),
-        Decimal::ONE
-    );
+    assert_eq!(g.puntos[1].altura.parse::<Decimal>().unwrap(), Decimal::ONE);
 
     assert_eq!(
         g.puntos[2].altura.parse::<Decimal>().unwrap(),
@@ -435,13 +421,8 @@ fn grafica_tasas_con_fechas() {
     registrar(&mut repo, "USD", "VES", "15", "2026-10-20");
     registrar(&mut repo, "USD", "VES", "16", "2026-10-25");
 
-    let g = consultar_grafica_tasas(
-        &repo,
-        "USD",
-        "VES",
-        Some("2026-10-15"),
-        Some("2026-10-20"),
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "VES", Some("2026-10-15"), Some("2026-10-20"))
+        .unwrap();
 
     // Las tasas de los 2 extremos tambien se deben incluir
     assert_eq!(g.puntos.len(), 2);
@@ -450,26 +431,17 @@ fn grafica_tasas_con_fechas() {
     assert_eq!(g.dias, 5);
 
     // Probamos dejando una de las fechas vacia
-    let g = consultar_grafica_tasas(
-        &repo, "USD", "VES", Some("2026-10-20"), None,
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "VES", Some("2026-10-20"), None).unwrap();
 
     assert_eq!(g.puntos.len(), 2);
 
-    let g = consultar_grafica_tasas(
-        &repo, "USD", "VES", None, Some("2026-10-15"),
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "VES", None, Some("2026-10-15")).unwrap();
 
     assert_eq!(g.puntos.len(), 2);
 
     // Ahora consultamos un rango donde no hay tasas
-    let g = consultar_grafica_tasas(
-        &repo,
-        "USD",
-        "VES",
-        Some("2026-10-01"),
-        Some("2026-10-05"),
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "VES", Some("2026-10-01"), Some("2026-10-05"))
+        .unwrap();
 
     assert!(g.puntos.is_empty());
     assert!(g.minimo.is_none());
@@ -483,9 +455,7 @@ fn grafica_tasas_con_valores_iguales() {
     registrar(&mut repo, "USD", "EUR", "0.9", "2026-10-10");
     registrar(&mut repo, "USD", "EUR", "0.9", "2026-10-15");
 
-    let g = consultar_grafica_tasas(
-        &repo, "USD", "EUR", None, None,
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "EUR", None, None).unwrap();
 
     assert_eq!(g.puntos.len(), 2);
     assert_eq!(g.minimo, g.maximo);
@@ -503,9 +473,7 @@ fn grafica_tasas_de_una_misma_fecha() {
     registrar(&mut repo, "USD", "VES", "10", "2026-10-15");
     registrar(&mut repo, "USD", "VES", "12", "2026-10-15");
 
-    let g = consultar_grafica_tasas(
-        &repo, "USD", "VES", None, None,
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "VES", None, None).unwrap();
 
     assert_eq!(g.puntos.len(), 2);
     assert_eq!(g.dias, 0);
@@ -518,76 +486,45 @@ fn grafica_tasas_con_datos_invalidos() {
     let repo = RepositorioEnMemoria::default();
 
     // La fecha inicial no puede ser mayor que la final
-    let error = consultar_grafica_tasas(
-        &repo,
-        "USD",
-        "VES",
-        Some("2026-10-20"),
-        Some("2026-10-10"),
-    ).unwrap_err();
+    let error =
+        consultar_grafica_tasas(&repo, "USD", "VES", Some("2026-10-20"), Some("2026-10-10"))
+            .unwrap_err();
 
     assert_eq!(error.campo, "hasta");
 
     // Revisamos una fecha que no existe
-    let error = consultar_grafica_tasas(
-        &repo,
-        "USD",
-        "VES",
-        Some("2026-02-30"),
-        None,
-    ).unwrap_err();
+    let error = consultar_grafica_tasas(&repo, "USD", "VES", Some("2026-02-30"), None).unwrap_err();
 
     assert_eq!(error.campo, "desde");
 
     // Tampoco se puede consultar una moneda contra ella misma
-    assert!(
-        consultar_grafica_tasas(
-            &repo, "USD", "USD", None, None,
-        ).is_err()
-    );
+    assert!(consultar_grafica_tasas(&repo, "USD", "USD", None, None,).is_err());
 
-    assert!(
-        consultar_grafica_tasas(
-            &repo, "USD", "XYZ", None, None,
-        ).is_err()
-    );
+    assert!(consultar_grafica_tasas(&repo, "USD", "XYZ", None, None,).is_err());
 }
 
 #[test]
 fn grafica_tasas_sqlite_y_memoria() {
-    let ruta = std::env::temp_dir().join(
-        format!("grafica-tasas-{}.sqlite", uuid::Uuid::new_v4()),
-    );
+    let ruta = std::env::temp_dir().join(format!("grafica-tasas-{}.sqlite", uuid::Uuid::new_v4()));
 
     let mut memoria = RepositorioEnMemoria::default();
 
-    let t1 = registrar(
-        &mut memoria, "USD", "VES", "10.12345678", "2026-10-10",
-    );
+    let t1 = registrar(&mut memoria, "USD", "VES", "10.12345678", "2026-10-10");
 
-    registrar(
-        &mut memoria, "USD", "VES", "12.12345678", "2026-10-15",
-    );
+    registrar(&mut memoria, "USD", "VES", "12.12345678", "2026-10-15");
 
-    registrar(
-        &mut memoria, "USD", "VES", "15.12345678", "2026-10-20",
-    );
+    registrar(&mut memoria, "USD", "VES", "15.12345678", "2026-10-20");
 
-    let mut sqlite =
-        crate::sqlite_repo::RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+    let mut sqlite = crate::sqlite_repo::RepositorioSqlite::inicializar(ruta.clone()).unwrap();
 
     // Guardamos los mismos eventos en los 2 repositorios
     for ev in memoria.obtener_eventos().unwrap() {
         sqlite.guardar_evento(&ev).unwrap();
     }
 
-    let g_memoria = consultar_grafica_tasas(
-        &memoria, "USD", "VES", None, None,
-    ).unwrap();
+    let g_memoria = consultar_grafica_tasas(&memoria, "USD", "VES", None, None).unwrap();
 
-    let g_sqlite = consultar_grafica_tasas(
-        &sqlite, "USD", "VES", None, None,
-    ).unwrap();
+    let g_sqlite = consultar_grafica_tasas(&sqlite, "USD", "VES", None, None).unwrap();
 
     // Los datos de la grafica deben ser iguales
     assert_eq!(g_memoria, g_sqlite);
@@ -601,21 +538,16 @@ fn grafica_tasas_sqlite_y_memoria() {
     drop(sqlite);
 
     // Volvemos a abrir la base despues de eliminar una tasa
-    let sqlite =
-        crate::sqlite_repo::RepositorioSqlite::inicializar(ruta.clone()).unwrap();
+    let sqlite = crate::sqlite_repo::RepositorioSqlite::inicializar(ruta.clone()).unwrap();
 
-    let g = consultar_grafica_tasas(
-        &sqlite, "USD", "VES", None, None,
-    ).unwrap();
+    let g = consultar_grafica_tasas(&sqlite, "USD", "VES", None, None).unwrap();
 
     assert_eq!(g.puntos.len(), 2);
     assert_eq!(g.minimo.as_deref(), Some("12.12345678"));
 
     assert_eq!(
         g,
-        consultar_grafica_tasas(
-            &memoria, "USD", "VES", None, None,
-        ).unwrap()
+        consultar_grafica_tasas(&memoria, "USD", "VES", None, None,).unwrap()
     );
 
     assert_eq!(sqlite.obtener_eventos().unwrap().len(), 4);
@@ -629,13 +561,9 @@ fn grafica_tasas_sqlite_y_memoria() {
 fn grafica_con_una_sola_tasa() {
     let mut repo = RepositorioEnMemoria::default();
 
-    let t = registrar(
-        &mut repo, "USD", "VES", "10.12345678", "2026-10-15",
-    );
+    let t = registrar(&mut repo, "USD", "VES", "10.12345678", "2026-10-15");
 
-    let g = consultar_grafica_tasas(
-        &repo, "USD", "VES", None, None,
-    ).unwrap();
+    let g = consultar_grafica_tasas(&repo, "USD", "VES", None, None).unwrap();
 
     assert_eq!(g.puntos.len(), 1);
     assert_eq!(g.puntos[0].tasa, t);

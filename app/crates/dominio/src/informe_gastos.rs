@@ -1,14 +1,13 @@
 //! Modelos, validaciones y cálculo puro del informe jerárquico de gastos por categoría.
 
+use crate::patrimonio::convertir_con_tasa_aplicada;
 use crate::{
-    CategoriaJerarquica, DatosConsultaGastos, ErrorDominio, ErrorGastoMensual,
-    GastoVigenteLibro, MesPresupuesto, Moneda, Monto, PresupuestoMensual,
-    ResultadoAvancePresupuesto, ResumenGastoMensual,
-    SubtotalMoneda, TasaAplicadaGasto, TasaCambio, TasaFaltanteGasto, TipoMovimiento,
-    buscar_moneda_en, evaluar_avance_presupuesto, formatear_aviso_tasa_faltante,
+    CategoriaJerarquica, DatosConsultaGastos, ErrorDominio, ErrorGastoMensual, GastoVigenteLibro,
+    MesPresupuesto, Moneda, Monto, PresupuestoMensual, ResultadoAvancePresupuesto,
+    ResumenGastoMensual, SubtotalMoneda, TasaAplicadaGasto, TasaCambio, TasaFaltanteGasto,
+    TipoMovimiento, buscar_moneda_en, evaluar_avance_presupuesto, formatear_aviso_tasa_faltante,
     tasa_para_gasto, valorar_gasto_en_fecha,
 };
-use crate::patrimonio::convertir_con_tasa_aplicada;
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -389,8 +388,13 @@ fn evaluar_presupuesto_categoria(
     } else {
         let moneda_p = buscar_moneda_en(presupuesto.monto.moneda(), monedas)
             .map_err(|_| ErrorInformeGastos::DesbordamientoDecimal)?;
-        let recalculo =
-            valorar_gastos(gastos_categoria, &moneda_p.codigo, tasas, tasas_conservadas, historial)?;
+        let recalculo = valorar_gastos(
+            gastos_categoria,
+            &moneda_p.codigo,
+            tasas,
+            tasas_conservadas,
+            historial,
+        )?;
         (moneda_p, Some(recalculo))
     };
 
@@ -471,8 +475,17 @@ pub fn construir_informe_gastos_por_categoria(
     presupuestos_mes: &[PresupuestoMensual],
 ) -> Result<InformeGastosPorCategoria, ErrorInformeGastos> {
     construir_informe_gastos(
-        rango, cuenta_id, cuenta_nombre, moneda_base, monedas,
-        categorias, gastos_libro, tasas, tasas_conservadas, None, presupuestos_mes,
+        rango,
+        cuenta_id,
+        cuenta_nombre,
+        moneda_base,
+        monedas,
+        categorias,
+        gastos_libro,
+        tasas,
+        tasas_conservadas,
+        None,
+        presupuestos_mes,
         rango.mes_calendario_completo(),
     )
 }
@@ -490,9 +503,18 @@ pub(crate) fn construir_informe_gastos_historico(
 
     // Usamos el mismo informe que ya teniamos en la entrega anterior
     Ok(construir_informe_gastos(
-        rango, cuenta_id, cuenta_nombre, &base, &datos.monedas,
-        &datos.categorias, &datos.gastos, &datos.tasas, &conservadas,
-        Some(datos), presupuestos_mes, mes_presupuesto,
+        rango,
+        cuenta_id,
+        cuenta_nombre,
+        &base,
+        &datos.monedas,
+        &datos.categorias,
+        &datos.gastos,
+        &datos.tasas,
+        &conservadas,
+        Some(datos),
+        presupuestos_mes,
+        mes_presupuesto,
     )?)
 }
 
@@ -594,8 +616,13 @@ fn construir_informe_gastos(
                     .get(&sub.id)
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
-                let acum_sub =
-                    valorar_gastos(gastos_sub, &moneda_base.codigo, tasas, tasas_conservadas, historial)?;
+                let acum_sub = valorar_gastos(
+                    gastos_sub,
+                    &moneda_base.codigo,
+                    tasas,
+                    tasas_conservadas,
+                    historial,
+                )?;
                 fusionar_acumulado(&mut acum_padre, &acum_sub)?;
                 todos_gastos_padre.extend_from_slice(gastos_sub);
 

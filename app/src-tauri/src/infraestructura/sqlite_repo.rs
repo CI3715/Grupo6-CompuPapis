@@ -12,10 +12,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-#[path = "sqlite_repo/sugerencias.rs"]
-mod sugerencias;
 #[path = "sqlite_repo/migraciones.rs"]
 mod migraciones;
+#[path = "sqlite_repo/sugerencias.rs"]
+mod sugerencias;
 
 #[path = "sqlite_repo/integridad.rs"]
 mod integridad;
@@ -100,21 +100,18 @@ pub struct RepositorioSqlite {
 }
 
 fn error_sqlite(e: rusqlite::Error) -> String {
-
     // Vemos si el error fue porque la bd estaba ocupada
     if let rusqlite::Error::SqliteFailure(ref fallo, _) = e
-
         && (fallo.code == rusqlite::ErrorCode::DatabaseBusy
             || fallo.code == rusqlite::ErrorCode::DatabaseLocked)
-        {
-            return "La base de datos esta ocupada. Intenta de nuevo.".into();
-        }
+    {
+        return "La base de datos esta ocupada. Intenta de nuevo.".into();
+    }
 
     e.to_string()
 }
 
 fn abrir_conexion(ruta: &std::path::Path) -> Result<Connection, String> {
-
     let conn = Connection::open(ruta).map_err(error_sqlite)?;
 
     // Si alguien esta escribiendo esperamos hasta 5 segundos
@@ -129,11 +126,10 @@ fn abrir_conexion(ruta: &std::path::Path) -> Result<Connection, String> {
 }
 
 fn iniciar_escritura(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
-
     // Pedimos el permiso de escritura antes de comenzar
-    let tx = conn.transaction_with_behavior(
-        rusqlite::TransactionBehavior::Immediate
-    ).map_err(error_sqlite)?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(error_sqlite)?;
 
     Ok(tx)
 }
@@ -168,9 +164,9 @@ impl RepositorioSqlite {
 
         tx.commit().map_err(|e| e.to_string())?;
         // Activamos WAL para poder leer mientras se guardan otros datos
-        let modo: String = conn.query_row(
-            "PRAGMA journal_mode = WAL", [], |fila| fila.get(0),
-        ).map_err(error_sqlite)?;
+        let modo: String = conn
+            .query_row("PRAGMA journal_mode = WAL", [], |fila| fila.get(0))
+            .map_err(error_sqlite)?;
 
         if modo != "wal" {
             return Err("No se pudo activar WAL en la base de datos.".into());
@@ -343,7 +339,6 @@ impl RepositorioSqlite {
     }
 
     pub fn listar_conflictos_sync(&self) -> Result<Vec<EventoRechazado>, String> {
-
         let mut conn = self.abrir()?;
 
         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -494,17 +489,15 @@ impl RepositorioSqlite {
     }
 
     fn preparar_usuario(&self, usuario_id: &str, permitir_legado: bool) -> Result<Self, String> {
-
-        let id = uuid::Uuid::parse_str(usuario_id)
-            .map_err(|_| "Usuario inválido.".to_string())?;
+        let id = uuid::Uuid::parse_str(usuario_id).map_err(|_| "Usuario inválido.".to_string())?;
 
         let usuario = id.simple().to_string();
 
         let mut conn = self.abrir()?;
 
-        let tx = conn.transaction_with_behavior(
-            rusqlite::TransactionBehavior::Immediate
-        ).map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
 
         let legado: i64 = tx.query_row(
             "SELECT (SELECT COUNT(*) FROM cuentas_grupos) + (SELECT COUNT(*) FROM monedas_grupos) + (SELECT COUNT(*) FROM pendientes_aplicar) + (SELECT COUNT(*) FROM cola_gastos) + (SELECT COUNT(*) FROM estado_sincronizacion) + (SELECT COUNT(*) FROM categorias_grupos)",
@@ -525,7 +518,6 @@ impl RepositorioSqlite {
 
         // Contamos cuantas tablas tenemos de este usuario
         for tabla in TABLAS_POR_USUARIO {
-
             let nombre = repo.sql(tabla);
 
             if integridad::existe_tabla(&tx, &nombre)? {
@@ -535,34 +527,33 @@ impl RepositorioSqlite {
 
         let clave_tablas = format!("tablas_usuario_{}", id.simple());
 
-        let registrado: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM config_local WHERE clave = ?1)",
-            params![&clave_tablas], |fila| fila.get(0),
-        ).map_err(error_sqlite)?;
+        let registrado: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM config_local WHERE clave = ?1)",
+                params![&clave_tablas],
+                |fila| fila.get(0),
+            )
+            .map_err(error_sqlite)?;
 
         // Las versiones anteriores aun no tenian la tabla de categorias
-        let anterior = n == 5 && !integridad::existe_tabla(
-            &tx, &repo.sql("categorias_grupos")
-        )?;
+        let anterior = n == 5 && !integridad::existe_tabla(&tx, &repo.sql("categorias_grupos"))?;
 
-        if n != TABLAS_POR_USUARIO.len()
-            && (registrado || (n != 0 && !anterior)) {
-                return Err("Faltan tablas de sincronizacion del usuario.".into());
-            }
+        if n != TABLAS_POR_USUARIO.len() && (registrado || (n != 0 && !anterior)) {
+            return Err("Faltan tablas de sincronizacion del usuario.".into());
+        }
 
         if n != TABLAS_POR_USUARIO.len() {
-
             for tabla in TABLAS_POR_USUARIO {
+                let original: String = tx
+                    .query_row(
+                        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1",
+                        [tabla],
+                        |fila| fila.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
 
-                let original: String = tx.query_row(
-                    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1",
-                    [tabla],
-                    |fila| fila.get(0),
-                ).map_err(|e| e.to_string())?;
-
-                let definicion = repo.sql(
-                    &original.replacen("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
-                );
+                let definicion =
+                    repo.sql(&original.replacen("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1));
 
                 tx.execute_batch(&definicion).map_err(|e| e.to_string())?;
             }
@@ -570,18 +561,18 @@ impl RepositorioSqlite {
 
         // Vemos que las tablas tengan la estructura que necesitamos
         for tabla in TABLAS_POR_USUARIO {
-
             let nombre = repo.sql(tabla);
 
             integridad::revisar_tabla(&tx, &nombre, &tx, tabla)?;
         }
 
         integridad::revisar_datos_sociales(&tx, &repo)?;
-         // Dejamos guardado que el usuario ya tiene todas sus tablas
+        // Dejamos guardado que el usuario ya tiene todas sus tablas
         tx.execute(
             "INSERT OR IGNORE INTO config_local (clave, valor) VALUES (?1, '1')",
             params![&clave_tablas],
-        ).map_err(error_sqlite)?;
+        )
+        .map_err(error_sqlite)?;
 
         tx.commit().map_err(|e| e.to_string())?;
 
@@ -1096,7 +1087,6 @@ impl RepositorioSqlite {
     }
 
     fn cursor_en(&self, conn: &Connection) -> Result<i64, String> {
-
         let sql = self.sql("SELECT valor FROM estado_sincronizacion WHERE clave = 'ultimo_cursor'");
         let mut stmt = conn.prepare(&sql).map_err(error_sqlite)?;
         let mut filas = stmt.query([]).map_err(error_sqlite)?;
@@ -1105,7 +1095,6 @@ impl RepositorioSqlite {
         let mut cursor = 0;
 
         if let Some(f) = filas.next().map_err(error_sqlite)? {
-
             let valor: String = f.get(0).map_err(error_sqlite)?;
 
             cursor = match valor.parse::<i64>() {
@@ -1127,7 +1116,6 @@ impl RepositorioSqlite {
         nuevo_cursor: i64,
         fecha: Option<&str>,
     ) -> Result<(), String> {
-
         if nuevo_cursor < 0 {
             return Err("El cursor no puede ser negativo.".into());
         }
@@ -1140,11 +1128,11 @@ impl RepositorioSqlite {
         }
 
         let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultimo_cursor', ?1)");
-        tx.execute(&sql, params![nuevo_cursor.to_string()]).map_err(error_sqlite)?;
+        tx.execute(&sql, params![nuevo_cursor.to_string()])
+            .map_err(error_sqlite)?;
 
         // Guardamos la fecha si ya terminamos de sincronizar
         if let Some(f) = fecha {
-
             let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultima_sincronizacion', ?1)");
             tx.execute(&sql, params![f]).map_err(error_sqlite)?;
         }

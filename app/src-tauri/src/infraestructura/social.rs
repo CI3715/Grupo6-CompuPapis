@@ -265,14 +265,11 @@ pub async fn operacion_social(
     }
     // Buscamos los pagos del grupo
     if accion == "simplificar_deudas" {
-
         let grupo_id = id()?.to_string();
 
         // Hacemos esto aparte para no dejar pegada la interfaz
         let tarea = tokio::task::spawn_blocking(move || {
-            cuentas_claras_aplicacion::simplificar_deudas::consultar_propuesta(
-                &grupo_id, body
-            )
+            cuentas_claras_aplicacion::simplificar_deudas::consultar_propuesta(&grupo_id, body)
         });
 
         let resp = match tarea.await {

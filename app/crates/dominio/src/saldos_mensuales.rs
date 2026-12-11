@@ -1,8 +1,8 @@
-use crate::{
-    DatosInformes, ErrorDominio, FiltroInforme, Moneda, RangoFechasInforme, TasaCambio,
-    TipoCuenta, ValoracionCierre, buscar_moneda_en, sumar_exacto,
-};
 use crate::valoracion_patrimonio::valorar_cierre;
+use crate::{
+    DatosInformes, ErrorDominio, FiltroInforme, Moneda, RangoFechasInforme, TasaCambio, TipoCuenta,
+    ValoracionCierre, buscar_moneda_en, sumar_exacto,
+};
 use chrono::{Duration, NaiveDate};
 use rust_decimal::Decimal;
 
@@ -37,7 +37,6 @@ pub fn calcular_saldos_mensuales(
     hasta: NaiveDate,
     hoy: NaiveDate,
 ) -> Result<DatosPatrimonioMensual, ErrorDominio> {
-
     let filtro = FiltroInforme::nuevo(RangoFechasInforme { desde, hasta }, None, hoy)?;
 
     calcular_saldos_mensuales_filtrados(datos, &filtro)

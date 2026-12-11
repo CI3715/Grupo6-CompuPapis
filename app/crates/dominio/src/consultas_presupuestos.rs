@@ -81,7 +81,6 @@ pub(crate) fn leer_historial_con_categorias(
     crate::eventos::ordenar_referencias_eventos(&mut ordenados);
 
     for ev in ordenados {
-
         // La proyeccion de categorias ya revisa los ids repetidos
         if !vistos.insert(ev.id.as_str()) {
             continue;

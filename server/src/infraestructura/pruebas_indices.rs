@@ -1,13 +1,12 @@
+use crate::amistades_db::CONSULTA_AMIGOS;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
-use crate::amistades_db::CONSULTA_AMIGOS;
 
 async fn medir(
     tx: &mut Transaction<'_, Postgres>,
     consulta: &str,
     id: Uuid,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
-
     let sql = format!("EXPLAIN (ANALYZE, BUFFERS) {}", consulta);
 
     let filas: Vec<String> = sqlx::query_scalar(&sql)
@@ -31,9 +30,7 @@ async fn medir(
 #[tokio::test]
 #[ignore = "requiere PostgreSQL de pruebas"]
 async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
-
-    let url = std::env::var("E5_TEST_DATABASE_URL")
-        .expect("Falta E5_TEST_DATABASE_URL");
+    let url = std::env::var("E5_TEST_DATABASE_URL").expect("Falta E5_TEST_DATABASE_URL");
 
     let pool = PgPool::connect(&url).await?;
 
@@ -69,7 +66,8 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
     }
 
     // Creamos varios usuarios para tener suficientes datos
-    sqlx::query("
+    sqlx::query(
+        "
         INSERT INTO usuarios
         (id, nombre_usuario, nombre_visible, correo, password_hash)
         SELECT lpad(n::text, 32, '0')::uuid,
@@ -78,9 +76,13 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
                'usuario' || n || '@ejemplo.com',
                'hash_prueba'
         FROM generate_series(1, 5002) AS datos(n)
-    ").execute(&mut *tx).await?;
+    ",
+    )
+    .execute(&mut *tx)
+    .await?;
 
-    sqlx::query("
+    sqlx::query(
+        "
         INSERT INTO amistades
         (id, usuario1_id, usuario2_id, creada_en)
         SELECT md5('amistad' || n)::uuid,
@@ -88,10 +90,14 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
                lpad((n + 1)::text, 32, '0')::uuid,
                now()
         FROM generate_series(1, 5000) AS datos(n)
-    ").execute(&mut *tx).await?;
+    ",
+    )
+    .execute(&mut *tx)
+    .await?;
 
     // Dejamos algunas solicitudes pendientes y otras rechazadas
-    sqlx::query("
+    sqlx::query(
+        "
         INSERT INTO solicitudes_amistad
         (id, emisor_id, destinatario_id, estado, creada_en, respondida_en)
         SELECT md5('solicitud' || n)::uuid,
@@ -103,10 +109,14 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
                CASE WHEN n % 3 = 0 THEN now()
                     ELSE NULL END
         FROM generate_series(1, 5000) AS datos(n)
-    ").execute(&mut *tx).await?;
+    ",
+    )
+    .execute(&mut *tx)
+    .await?;
 
     // Creamos los grupos y repartimos los gastos entre ellos
-    sqlx::query("
+    sqlx::query(
+        "
         INSERT INTO grupos
         (id, nombre, moneda, creador_id)
         SELECT md5('grupo' || n)::uuid,
@@ -114,9 +124,13 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
                'USD',
                lpad('1', 32, '0')::uuid
         FROM generate_series(1, 100) AS datos(n)
-    ").execute(&mut *tx).await?;
+    ",
+    )
+    .execute(&mut *tx)
+    .await?;
 
-    sqlx::query("
+    sqlx::query(
+        "
         INSERT INTO gastos
         (id, grupo_id, pagado_por, concepto, monto, fecha_gasto)
         SELECT md5('gasto' || n)::uuid,
@@ -127,22 +141,27 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
                TIMESTAMPTZ '2026-01-01 00:00:00+00'
                    + n * INTERVAL '1 day'
         FROM generate_series(1, 5000) AS datos(n)
-    ").execute(&mut *tx).await?;
+    ",
+    )
+    .execute(&mut *tx)
+    .await?;
 
-    sqlx::raw_sql("
+    sqlx::raw_sql(
+        "
         ANALYZE usuarios;
         ANALYZE amistades;
         ANALYZE solicitudes_amistad;
         ANALYZE gastos;
-    ").execute(&mut *tx).await?;
+    ",
+    )
+    .execute(&mut *tx)
+    .await?;
 
-    let usuario = Uuid::parse_str(
-        "00000000-0000-0000-0000-000000002500"
-    ).unwrap();
+    let usuario = Uuid::parse_str("00000000-0000-0000-0000-000000002500").unwrap();
 
-    let grupo: Uuid = sqlx::query_scalar(
-        "SELECT md5('grupo50')::uuid"
-    ).fetch_one(&mut *tx).await?;
+    let grupo: Uuid = sqlx::query_scalar("SELECT md5('grupo50')::uuid")
+        .fetch_one(&mut *tx)
+        .await?;
 
     let amigos_antes = "
         SELECT a.id AS amistad_id, u.id, u.nombre_usuario, u.nombre_visible
@@ -198,15 +217,19 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
     assert_eq!(g1.len(), 50);
 
     // Ahora agregamos los indices nuevos
-    sqlx::raw_sql(
-        include_str!("../../migrations/015_indices_consultas.sql")
-    ).execute(&mut *tx).await?;
+    sqlx::raw_sql(include_str!("../../migrations/015_indices_consultas.sql"))
+        .execute(&mut *tx)
+        .await?;
 
-    sqlx::raw_sql("
+    sqlx::raw_sql(
+        "
         ANALYZE amistades;
         ANALYZE solicitudes_amistad;
         ANALYZE gastos;
-    ").execute(&mut *tx).await?;
+    ",
+    )
+    .execute(&mut *tx)
+    .await?;
 
     println!("\nAmigos despues:");
     let a2 = medir(&mut tx, CONSULTA_AMIGOS, usuario).await?;
@@ -234,16 +257,18 @@ async fn comparar_consultas_con_indices() -> Result<(), sqlx::Error> {
     ];
 
     for nombre in indices {
-
-        let existe: bool = sqlx::query_scalar("
+        let existe: bool = sqlx::query_scalar(
+            "
             SELECT EXISTS(
                 SELECT 1 FROM pg_indexes
                 WHERE schemaname = current_schema()
                 AND indexname = $1
             )
-        ").bind(nombre)
-          .fetch_one(&mut *tx)
-          .await?;
+        ",
+        )
+        .bind(nombre)
+        .fetch_one(&mut *tx)
+        .await?;
 
         assert!(existe);
     }

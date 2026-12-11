@@ -88,7 +88,6 @@ fn revisar_monto(monto: &str, admite_negativo: bool) -> Result<(), ErrorDominio>
     // Los montos de los grupos tienen como maximo 2 decimales
     if partes.len() > 2 {
         valido = false;
-
     } else if partes.len() == 2 {
         let decimales = partes[1];
 
@@ -110,22 +109,12 @@ fn revisar_monto(monto: &str, admite_negativo: bool) -> Result<(), ErrorDominio>
     Ok(())
 }
 
-fn fila(
-    csv: &mut String,
-    grupo: &Grupo,
-    tipo: &str,
-    datos: [&str; 10],
-) {
+fn fila(csv: &mut String, grupo: &Grupo, tipo: &str, datos: [&str; 10]) {
     let nombre = texto_seguro(&grupo.nombre);
     let id = texto_seguro(&grupo.id);
 
     // Ponemos los datos del grupo al principio de cada fila
-    let mut campos = vec![
-        tipo,
-        id.as_str(),
-        nombre.as_str(),
-        grupo.moneda.as_str(),
-    ];
+    let mut campos = vec![tipo, id.as_str(), nombre.as_str(), grupo.moneda.as_str()];
 
     campos.extend_from_slice(&datos);
 
@@ -133,10 +122,8 @@ fn fila(
 }
 
 fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio> {
-
-    let grupo: Grupo = serde_json::from_value(datos).map_err(|_| {
-        ErrorDominio::nuevo("grupo", "No se pudieron leer los datos del grupo.")
-    })?;
+    let grupo: Grupo = serde_json::from_value(datos)
+        .map_err(|_| ErrorDominio::nuevo("grupo", "No se pudieron leer los datos del grupo."))?;
 
     if grupo.id != grupo_id {
         return Err(ErrorDominio::nuevo(
@@ -145,9 +132,7 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
         ));
     }
 
-    if grupo.moneda.len() != 3
-        || !grupo.moneda.chars().all(|c| c.is_ascii_uppercase())
-    {
+    if grupo.moneda.len() != 3 || !grupo.moneda.chars().all(|c| c.is_ascii_uppercase()) {
         return Err(ErrorDominio::nuevo(
             "moneda",
             "La moneda del grupo no es valida.",
@@ -178,13 +163,20 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
     );
 
     // Guardamos los datos del grupo asi no tenga ningun gasto
-    fila(&mut csv, &grupo, "grupo", ["", "", "", "", "", "", "", "", "", ""]);
+    fila(
+        &mut csv,
+        &grupo,
+        "grupo",
+        ["", "", "", "", "", "", "", "", "", ""],
+    );
 
     if let Some(desc) = &grupo.descripcion {
         let desc = texto_seguro(desc);
 
         fila(
-            &mut csv, &grupo, "descripcion",
+            &mut csv,
+            &grupo,
+            "descripcion",
             ["", "", &desc, "", "", "", "", "", "", ""],
         );
     }
@@ -193,7 +185,9 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
         let act = texto_seguro(act);
 
         fila(
-            &mut csv, &grupo, "actividad",
+            &mut csv,
+            &grupo,
+            "actividad",
             ["", "", &act, "", "", "", "", "", "", ""],
         );
     }
@@ -210,7 +204,9 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
         }
 
         fila(
-            &mut csv, &grupo, "miembro",
+            &mut csv,
+            &grupo,
+            "miembro",
             ["", "", rol, &usuario, &nombre, "", "", "", "", ""],
         );
     }
@@ -226,10 +222,11 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
         let (usuario, nombre) = nombres(&grupo, &g.pagado_por)?;
 
         fila(
-            &mut csv, &grupo, "gasto",
+            &mut csv,
+            &grupo,
+            "gasto",
             [
-                &id, &fecha, &concepto, &usuario, &nombre,
-                "", &g.monto, "", "", "",
+                &id, &fecha, &concepto, &usuario, &nombre, "", &g.monto, "", "", "",
             ],
         );
 
@@ -255,10 +252,20 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
             }
 
             fila(
-                &mut csv, &grupo, tipo,
+                &mut csv,
+                &grupo,
+                tipo,
                 [
-                    &id, &fecha, &concepto, &participante, &nombre,
-                    pagar_a, &p.monto, "", "", "",
+                    &id,
+                    &fecha,
+                    &concepto,
+                    &participante,
+                    &nombre,
+                    pagar_a,
+                    &p.monto,
+                    "",
+                    "",
+                    "",
                 ],
             );
         }
@@ -273,10 +280,20 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
         let (usuario, nombre) = nombres(&grupo, &b.usuario_id)?;
 
         fila(
-            &mut csv, &grupo, "balance",
+            &mut csv,
+            &grupo,
+            "balance",
             [
-                "", "", "", &usuario, &nombre, "", "",
-                &b.pagado, &b.corresponde, &b.balance,
+                "",
+                "",
+                "",
+                &usuario,
+                &nombre,
+                "",
+                "",
+                &b.pagado,
+                &b.corresponde,
+                &b.balance,
             ],
         );
     }
@@ -432,8 +449,6 @@ mod tests {
     fn contrato_archivo_en_memoria() {
         let archivo = ArchivoPrueba::default();
 
-        contrato::comprobar_archivo(&archivo, || {
-            archivo.contenido.borrow().clone().unwrap()
-        });
+        contrato::comprobar_archivo(&archivo, || archivo.contenido.borrow().clone().unwrap());
     }
 }

@@ -1,8 +1,8 @@
 use crate::consultas_informes::consultar_datos_informes_locales;
 use chrono::NaiveDate;
 use cuentas_claras_dominio::{
-    DatosComparacion, ErrorDominio, FiltroInforme,
-    RepositorioEventos, calcular_comparacion_periodos,
+    DatosComparacion, ErrorDominio, FiltroInforme, RepositorioEventos,
+    calcular_comparacion_periodos,
 };
 
 pub fn consultar_comparacion_periodos<R: RepositorioEventos>(
@@ -14,7 +14,6 @@ pub fn consultar_comparacion_periodos<R: RepositorioEventos>(
     cuenta_id: Option<&str>,
     hoy: NaiveDate,
 ) -> Result<DatosComparacion, ErrorDominio> {
-
     let f1 = FiltroInforme::desde_opciones(Some(desde1), Some(hasta1), cuenta_id, hoy)?;
     let f2 = FiltroInforme::desde_opciones(Some(desde2), Some(hasta2), cuenta_id, hoy)?;
 

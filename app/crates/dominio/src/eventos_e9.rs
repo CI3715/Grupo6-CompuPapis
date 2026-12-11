@@ -133,7 +133,10 @@ pub(crate) fn leer_cambio(tipo: &str, datos: &str) -> Result<Option<CambioE9>, E
 }
 
 pub fn validar_datos_evento_e9(ev: &EventoLibro) -> Result<(), ErrorDominio> {
-    if matches!(ev.tipo.as_str(), "ValoracionGastoFijada" | "ValoracionIngresoFijada") {
+    if matches!(
+        ev.tipo.as_str(),
+        "ValoracionGastoFijada" | "ValoracionIngresoFijada"
+    ) {
         return crate::valoraciones_gastos::validar_evento_fijacion(ev);
     }
     if leer_cambio(&ev.tipo, &ev.datos_json)?.is_some()

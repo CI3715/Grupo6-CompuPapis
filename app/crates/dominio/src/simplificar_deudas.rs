@@ -39,7 +39,6 @@ fn centavos(monto: Decimal) -> i128 {
 }
 
 fn sumar(a: Decimal, b: Decimal) -> Result<Decimal, ErrorDominio> {
-
     if a.scale() > 2 || b.scale() > 2 {
         return Err(error_balance());
     }
@@ -61,7 +60,6 @@ fn sumar(a: Decimal, b: Decimal) -> Result<Decimal, ErrorDominio> {
 }
 
 fn sacar_saldos(balances: &[BalanceDeuda]) -> Result<Vec<Saldo>, ErrorDominio> {
-
     let mut saldos = Vec::new();
     let mut ids = HashSet::new();
 
@@ -70,7 +68,6 @@ fn sacar_saldos(balances: &[BalanceDeuda]) -> Result<Vec<Saldo>, ErrorDominio> {
 
     // Revisamos los balances que tenemos
     for b in balances {
-
         if b.usuario_id.trim().is_empty() || ids.contains(&b.usuario_id) {
             return Err(error_balance());
         }
@@ -114,23 +111,17 @@ fn sacar_saldos(balances: &[BalanceDeuda]) -> Result<Vec<Saldo>, ErrorDominio> {
     Ok(saldos)
 }
 
-fn repartir_pagos(
-    saldos: &[Saldo],
-    pagos: &mut Vec<PagoSugerido>,
-) -> Result<(), ErrorDominio> {
-
+fn repartir_pagos(saldos: &[Saldo], pagos: &mut Vec<PagoSugerido>) -> Result<(), ErrorDominio> {
     let mut deben = Vec::new();
     let mut reciben = Vec::new();
 
     // Separamos a los que deben de los que reciben
     for s in saldos {
-
         if s.monto < Decimal::ZERO {
             deben.push(Saldo {
                 id: s.id.clone(),
                 monto: -s.monto,
             });
-
         } else if s.monto > Decimal::ZERO {
             reciben.push(s.clone());
         }
@@ -143,7 +134,6 @@ fn repartir_pagos(
     let mut j = 0;
 
     while i < deben.len() && j < reciben.len() {
-
         let mut monto = deben[i].monto;
 
         // Tomamos el menor de los 2 montos
@@ -178,7 +168,6 @@ fn repartir_pagos(
 }
 
 fn orden_minimo(saldos: &[Saldo]) -> Result<Vec<usize>, ErrorDominio> {
-
     let n = saldos.len();
     let total = 1_usize << n;
 
@@ -188,12 +177,10 @@ fn orden_minimo(saldos: &[Saldo]) -> Result<Vec<usize>, ErrorDominio> {
 
     // Buscamos los grupos de miembros que sumen 0
     for m in 1..total {
-
         let mut pos = n;
         let mut cant = 0;
 
         for i in 0..n {
-
             let bit = 1_usize << i;
 
             if m & bit == 0 {
@@ -225,7 +212,6 @@ fn orden_minimo(saldos: &[Saldo]) -> Result<Vec<usize>, ErrorDominio> {
 
     // Recuperamos el orden que conseguimos
     while m > 0 {
-
         let pos = ultimo[m];
 
         orden.push(pos);
@@ -244,7 +230,6 @@ fn buscar_pagos(
     mejor: &mut Vec<PagoSugerido>,
     vistos: &mut std::collections::HashMap<Vec<i128>, usize>,
 ) -> Result<(), ErrorDominio> {
-
     let n = saldos.len();
     let mut deben = Vec::new();
     let mut reciben = Vec::new();
@@ -343,10 +328,7 @@ fn buscar_pagos(
     Ok(())
 }
 
-pub fn simplificar_deudas(
-    balances: &[BalanceDeuda],
-) -> Result<PropuestaDeudas, ErrorDominio> {
-
+pub fn simplificar_deudas(balances: &[BalanceDeuda]) -> Result<PropuestaDeudas, ErrorDominio> {
     let saldos = sacar_saldos(balances)?;
     let n = saldos.len();
 
@@ -354,7 +336,6 @@ pub fn simplificar_deudas(
 
     // Para los grupos grandes vemos si podemos hacer menos pagos
     if n > 16 {
-
         repartir_pagos(&saldos, &mut pagos)?;
 
         let mut restantes = saldos.clone();
@@ -376,14 +357,12 @@ pub fn simplificar_deudas(
 
     // Armamos los grupos y resolvemos los pagos de cada uno
     for i in orden {
-
         let s = &saldos[i];
 
         suma = sumar(suma, s.monto)?;
         grupo.push(s.clone());
 
         if suma == Decimal::ZERO {
-
             repartir_pagos(&grupo, &mut pagos)?;
 
             grupo.clear();

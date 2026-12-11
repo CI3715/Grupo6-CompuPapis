@@ -1,4 +1,3 @@
-
 use crate::consultas_informes::{
     consultar_evolucion_mensual_filtrada, consultar_gastos_por_categoria_filtrados,
     consultar_saldos_mensuales_filtrados,
@@ -49,7 +48,6 @@ impl Csv {
         base: &str,
         columnas: &[&str],
     ) -> Self {
-
         // Guardamos las fechas y la cuenta en cada fila del archivo
         let mut texto = String::from("\u{feff}");
         let mut cabecera = vec!["desde", "hasta", "cuenta_filtro", "moneda_base"];
@@ -77,7 +75,6 @@ impl Csv {
 }
 
 fn valor(monto: Option<impl ToString>) -> String {
-
     // Si falta una tasa no ponemos un 0 en su lugar
     monto.map(|m| m.to_string()).unwrap_or_default()
 }
@@ -93,14 +90,16 @@ fn estado(hay_datos: bool, calculado: bool) -> &'static str {
 }
 
 fn avisos(tasas: &[TasaFaltanteInforme]) -> String {
-    tasas.iter()
+    tasas
+        .iter()
         .map(|t| format!("{} -> {} ({})", t.origen, t.destino, t.fecha))
         .collect::<Vec<_>>()
         .join(" | ")
 }
 
 fn avisos_gastos(tasas: &[TasaFaltanteGasto]) -> String {
-    tasas.iter()
+    tasas
+        .iter()
         .map(|t| format!("{} -> {} ({})", t.origen, t.destino, t.fecha))
         .collect::<Vec<_>>()
         .join(" | ")
@@ -111,8 +110,16 @@ fn agregar_cierre(csv: &mut Csv, cierre: &CierreSaldosMensual) {
     let v = &cierre.valoracion;
 
     csv.fila(&[
-        "total", &fecha, "", "", "", "",
-        &valor(v.total_en_base), "", "", "",
+        "total",
+        &fecha,
+        "",
+        "",
+        "",
+        "",
+        &valor(v.total_en_base),
+        "",
+        "",
+        "",
         estado(!cierre.cuentas.is_empty(), v.total_en_base.is_some()),
         &avisos(&v.tasas_faltantes),
     ]);
@@ -129,7 +136,9 @@ fn agregar_cierre(csv: &mut Csv, cierre: &CierreSaldosMensual) {
             &cta.moneda,
             &cta.saldo.to_string(),
             &valor(convertido),
-            "", "", "",
+            "",
+            "",
+            "",
             estado(true, convertido.is_some()),
             "",
         ]);
@@ -148,7 +157,10 @@ fn agregar_cierre(csv: &mut Csv, cierre: &CierreSaldosMensual) {
         };
 
         csv.fila(&[
-            "moneda", &fecha, "", "",
+            "moneda",
+            &fecha,
+            "",
+            "",
             moneda,
             &dato.saldo.to_string(),
             &valor(dato.en_base),
@@ -187,10 +199,18 @@ fn agregar_gasto(
     let subcategoria = texto_seguro(subcategoria);
 
     csv.fila(&[
-        tipo, "", &id, &categoria, &subcategoria, "", "",
+        tipo,
+        "",
+        &id,
+        &categoria,
+        &subcategoria,
+        "",
+        "",
         &valor(total.map(|m| m.cantidad())),
         &cantidad.to_string(),
-        "", "", "",
+        "",
+        "",
+        "",
         estado(cantidad > 0, total.is_some()),
         &avisos_gastos(faltantes),
     ]);
@@ -198,20 +218,25 @@ fn agregar_gasto(
     // Aunque falte una tasa podemos guardar los gastos en su moneda original
     for dato in subtotales {
         csv.fila(&[
-            "subtotal_moneda", "", &id, &categoria, &subcategoria,
+            "subtotal_moneda",
+            "",
+            &id,
+            &categoria,
+            &subcategoria,
             &dato.codigo,
             &dato.subtotal,
-            "", "", "", "", "",
-            "original", "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "original",
+            "",
         ]);
     }
 }
 
-fn agregar_avance(
-    csv: &mut Csv,
-    etiqueta: [&str; 3],
-    presupuesto: Option<&PresupuestoEnInforme>,
-) {
+fn agregar_avance(csv: &mut Csv, etiqueta: [&str; 3], presupuesto: Option<&PresupuestoEnInforme>) {
     let Some(p) = presupuesto else {
         return;
     };
@@ -220,7 +245,9 @@ fn agregar_avance(
 
     let (estado, gastado, moneda, faltantes) = match &p.resultado {
         ResultadoAvancePresupuesto::Calculado {
-            estado, gastado_en_base, ..
+            estado,
+            gastado_en_base,
+            ..
         } => {
             let estado = match estado {
                 EstadoPresupuesto::EnOrden => "normal",
@@ -238,14 +265,12 @@ fn agregar_avance(
 
         ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
             tasas_faltantes, ..
-        } => {
-            (
-                "tasa_faltante",
-                String::new(),
-                "",
-                avisos_gastos(tasas_faltantes),
-            )
-        }
+        } => (
+            "tasa_faltante",
+            String::new(),
+            "",
+            avisos_gastos(tasas_faltantes),
+        ),
     };
 
     csv.fila(&[
@@ -256,7 +281,8 @@ fn agregar_avance(
         &texto_seguro(subcategoria),
         moneda,
         &gastado,
-        "", "",
+        "",
+        "",
         &p.limite.cantidad().to_string(),
         p.limite.moneda(),
         &p.umbral_aviso.to_string(),
@@ -278,16 +304,27 @@ pub fn generar_csv<R: RepositorioEventos>(
     // Usamos las consultas de los informes sin volver a calcular los montos
     let csv = match tipo {
         "patrimonio" => {
-            let datos = consultar_saldos_mensuales_filtrados(
-                repo, Some(desde), Some(hasta), cuenta, hoy,
-            )?;
+            let datos =
+                consultar_saldos_mensuales_filtrados(repo, Some(desde), Some(hasta), cuenta, hoy)?;
 
             let mut csv = Csv::nuevo(
-                desde, hasta, cuenta, &datos.moneda_base,
+                desde,
+                hasta,
+                cuenta,
+                &datos.moneda_base,
                 &[
-                    "tipo", "fecha", "cuenta_id", "cuenta", "moneda",
-                    "saldo", "valor_en_base", "tasa", "fecha_tasa",
-                    "sentido_tasa", "estado", "avisos",
+                    "tipo",
+                    "fecha",
+                    "cuenta_id",
+                    "cuenta",
+                    "moneda",
+                    "saldo",
+                    "valor_en_base",
+                    "tasa",
+                    "fecha_tasa",
+                    "sentido_tasa",
+                    "estado",
+                    "avisos",
                 ],
             );
 
@@ -304,34 +341,50 @@ pub fn generar_csv<R: RepositorioEventos>(
         }
 
         "evolucion" => {
-            let datos = consultar_evolucion_mensual_filtrada(
-                repo, Some(desde), Some(hasta), cuenta, hoy,
-            )?;
+            let datos =
+                consultar_evolucion_mensual_filtrada(repo, Some(desde), Some(hasta), cuenta, hoy)?;
 
             let mut csv = Csv::nuevo(
-                desde, hasta, cuenta, &datos.moneda_base,
+                desde,
+                hasta,
+                cuenta,
+                &datos.moneda_base,
                 &[
-                    "tipo", "mes", "desde_mes", "hasta_mes", "moneda",
-                    "ingresos", "gastos", "neto", "movimientos",
-                    "estado", "avisos",
+                    "tipo",
+                    "mes",
+                    "desde_mes",
+                    "hasta_mes",
+                    "moneda",
+                    "ingresos",
+                    "gastos",
+                    "neto",
+                    "movimientos",
+                    "estado",
+                    "avisos",
                 ],
             );
 
             let [ing, gas, neto] = montos(datos.totales_en_base.as_ref());
 
-            let cantidad: usize = datos.meses.iter()
-                .map(|m| m.cantidad_movimientos)
-                .sum();
+            let cantidad: usize = datos.meses.iter().map(|m| m.cantidad_movimientos).sum();
 
-            let faltantes = datos.meses.iter()
+            let faltantes = datos
+                .meses
+                .iter()
                 .map(|m| avisos(&m.tasas_faltantes))
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join(" | ");
 
             csv.fila(&[
-                "total", "", "", "",
-                &datos.moneda_base, &ing, &gas, &neto,
+                "total",
+                "",
+                "",
+                "",
+                &datos.moneda_base,
+                &ing,
+                &gas,
+                &neto,
                 &cantidad.to_string(),
                 estado(cantidad > 0, datos.totales_en_base.is_some()),
                 &faltantes,
@@ -343,8 +396,14 @@ pub fn generar_csv<R: RepositorioEventos>(
                 let h = mes.hasta.to_string();
 
                 csv.fila(&[
-                    "mes", &mes.mes, &d, &h,
-                    &datos.moneda_base, &ing, &gas, &neto,
+                    "mes",
+                    &mes.mes,
+                    &d,
+                    &h,
+                    &datos.moneda_base,
+                    &ing,
+                    &gas,
+                    &neto,
                     &mes.cantidad_movimientos.to_string(),
                     estado(mes.cantidad_movimientos > 0, mes.totales_en_base.is_some()),
                     &avisos(&mes.tasas_faltantes),
@@ -353,11 +412,17 @@ pub fn generar_csv<R: RepositorioEventos>(
                 // Mostramos por separado los montos que aun estan en su moneda original
                 for (moneda, t) in &mes.por_moneda {
                     csv.fila(&[
-                        "moneda", &mes.mes, &d, &h, moneda,
+                        "moneda",
+                        &mes.mes,
+                        &d,
+                        &h,
+                        moneda,
                         &t.ingresos.to_string(),
                         &t.gastos.to_string(),
                         &t.neto.to_string(),
-                        "", "original", "",
+                        "",
+                        "original",
+                        "",
                     ]);
                 }
             }
@@ -367,17 +432,35 @@ pub fn generar_csv<R: RepositorioEventos>(
 
         "gastos" => {
             let datos = consultar_gastos_por_categoria_filtrados(
-                repo, Some(desde), Some(hasta), cuenta, hoy,
+                repo,
+                Some(desde),
+                Some(hasta),
+                cuenta,
+                hoy,
             )?;
 
             let informe = &datos.informe;
 
             let mut csv = Csv::nuevo(
-                desde, hasta, cuenta, &informe.moneda_base,
+                desde,
+                hasta,
+                cuenta,
+                &informe.moneda_base,
                 &[
-                    "tipo", "mes", "categoria_id", "categoria", "subcategoria",
-                    "moneda", "gasto_original", "gasto_en_base", "cantidad_gastos",
-                    "limite", "moneda_limite", "umbral_aviso", "estado", "avisos",
+                    "tipo",
+                    "mes",
+                    "categoria_id",
+                    "categoria",
+                    "subcategoria",
+                    "moneda",
+                    "gasto_original",
+                    "gasto_en_base",
+                    "cantidad_gastos",
+                    "limite",
+                    "moneda_limite",
+                    "umbral_aviso",
+                    "estado",
+                    "avisos",
                 ],
             );
 
@@ -424,7 +507,11 @@ pub fn generar_csv<R: RepositorioEventos>(
 
                     agregar_avance(
                         &mut csv,
-                        [&sub.categoria_id, &cat.categoria_nombre, &sub.categoria_nombre],
+                        [
+                            &sub.categoria_id,
+                            &cat.categoria_nombre,
+                            &sub.categoria_nombre,
+                        ],
                         sub.presupuesto.as_ref(),
                     );
                 }
@@ -438,7 +525,11 @@ pub fn generar_csv<R: RepositorioEventos>(
                         &mes.mes,
                         &texto_seguro(&p.categoria_id),
                         &texto_seguro(&p.categoria_nombre),
-                        "", "", "", "", "",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "",
                         &p.monto.cantidad().to_string(),
                         p.monto.moneda(),
                         &p.umbral_aviso.to_string(),
@@ -451,7 +542,12 @@ pub fn generar_csv<R: RepositorioEventos>(
             csv
         }
 
-        _ => return Err(ErrorDominio::nuevo("informe", "Selecciona un informe valido.")),
+        _ => {
+            return Err(ErrorDominio::nuevo(
+                "informe",
+                "Selecciona un informe valido.",
+            ));
+        }
     };
 
     Ok(csv.texto)

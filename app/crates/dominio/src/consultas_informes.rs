@@ -2,8 +2,7 @@ use crate::consultas_gastos::datos_desde_partes;
 use crate::consultas_presupuestos::leer_historial_con_categorias;
 use crate::{
     AjusteGasto, CambioPresupuesto, DatosConsultaGastos, ErrorDominio, EventoLibro,
-    GastoVigenteLibro, TipoCuenta,
-    TipoMovimiento, error_libro, proyectar_libro,
+    GastoVigenteLibro, TipoCuenta, TipoMovimiento, error_libro, proyectar_libro,
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -48,10 +47,7 @@ fn leer_monto(monto: &str) -> Result<Decimal, ErrorDominio> {
     Decimal::from_str_exact(monto).map_err(|_| error_libro())
 }
 
-pub fn reconstruir_datos_informes(
-    eventos: &[EventoLibro],
-) -> Result<DatosInformes, ErrorDominio> {
-
+pub fn reconstruir_datos_informes(eventos: &[EventoLibro]) -> Result<DatosInformes, ErrorDominio> {
     let libro = proyectar_libro(eventos)?;
     let mut cuentas = Vec::with_capacity(libro.cuentas_orden.len());
     let mut gastos = Vec::new();

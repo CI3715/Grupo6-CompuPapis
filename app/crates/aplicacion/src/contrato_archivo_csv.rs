@@ -1,9 +1,6 @@
 use super::ArchivoResumenGrupo;
 
-pub fn comprobar_archivo(
-    archivo: &impl ArchivoResumenGrupo,
-    leer: impl FnOnce() -> String,
-) {
+pub fn comprobar_archivo(archivo: &impl ArchivoResumenGrupo, leer: impl FnOnce() -> String) {
     let texto = "\u{feff}\"concepto\";\"monto\"\r\n\"Comida\";\"10.00\"\r\n";
 
     // Guardamos el archivo por primera vez
