@@ -38,6 +38,7 @@ pub enum OrigenSugerencia {
     HistorialExacto,
     HistorialPalabras,
     DiccionarioFabrica,
+    CatalogoUsuario,
 }
 
 /// Resultado determinista del motor local de sugerencias.
@@ -428,6 +429,45 @@ impl<'a> CatalogoActivo<'a> {
         Some(padre_id)
     }
 
+    fn resolver_por_nombre_categoria(&self, consulta: &str, palabras: &[&str]) -> Option<&'a str> {
+        use std::cmp::Reverse;
+        let mut mejor = None;
+        for info in self.por_id.values() {
+            let nombre_norm = normalizar_texto_compra(info.nombre);
+            if nombre_norm.is_empty() || nombre_norm == "otros gastos" {
+                continue;
+            }
+            let es_sub = u8::from(info.ruta.contains(" › "));
+            let puntaje = if consulta == nombre_norm {
+                usize::MAX
+            } else {
+                let palabras_cat = palabras_significativas(&nombre_norm);
+                palabras
+                    .iter()
+                    .filter(|&&p| {
+                        palabras_cat.iter().any(|&c| {
+                            p == c
+                                || p.strip_suffix('s') == Some(c)
+                                || c.strip_suffix('s') == Some(p)
+                        })
+                    })
+                    .count()
+            };
+            if puntaje > 0 {
+                let clave = (
+                    puntaje,
+                    es_sub,
+                    Reverse(nombre_norm.len()),
+                    Reverse(info.id),
+                );
+                if mejor.is_none_or(|(mejor_clave, _)| clave > mejor_clave) {
+                    mejor = Some((clave, info.id));
+                }
+            }
+        }
+        mejor.map(|(_, id)| id)
+    }
+
     fn construir_sugerencia(
         &self,
         id: &str,
@@ -594,9 +634,9 @@ impl IndiceHistorialSugerencias {
             );
         }
 
-        for palabra in palabras {
+        for palabra in &palabras {
             if let Some(&(_, padre, sub)) =
-                DICCIONARIO_FABRICA.iter().find(|&&(k, _, _)| k == palabra)
+                DICCIONARIO_FABRICA.iter().find(|&&(k, _, _)| k == *palabra)
                 && let Some(cat_id) = catalogo.resolver_diccionario(padre, sub)
             {
                 return catalogo.construir_sugerencia(
@@ -605,6 +645,16 @@ impl IndiceHistorialSugerencias {
                     "Diccionario de fábrica".to_string(),
                 );
             }
+        }
+
+        if let Some(cat_id) = catalogo.resolver_por_nombre_categoria(&consulta, &palabras)
+            && let Some(info) = catalogo.por_id.get(cat_id)
+        {
+            return catalogo.construir_sugerencia(
+                cat_id,
+                OrigenSugerencia::CatalogoUsuario,
+                format!("Coincide con la categoría '{}'", info.nombre),
+            );
         }
 
         None
