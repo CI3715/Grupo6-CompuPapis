@@ -1,0 +1,77 @@
+THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
+
+Cuentas Claras (licencia MIT) incorpora y distribuye componentes de software
+de terceros con licencias permisivas compatibles con MIT. A continuación se
+detallan las dependencias directas del cliente (escritorio/móvil) y del
+servidor, junto con sus licencias correspondientes.
+
+================================================================================
+1. CLIENTE — INTERFAZ WEB (Next.js / React / Tauri)
+   Origen: app/package.json
+================================================================================
+
+- next (16.4.1) — MIT License
+- react (19.3.0) — MIT License
+- react-dom (19.3.0) — MIT License
+- @tauri-apps/api (2.12.1) — Apache-2.0 OR MIT
+
+Herramientas de compilación y desarrollo (no distribuidas en el binario final):
+- @tauri-apps/cli (2.12.1) — Apache-2.0 OR MIT
+- @tailwindcss/turbopack (4.x) — MIT License
+- typescript (5.x) — Apache-2.0 License
+- eslint (9.x) / eslint-config-next (16.4.1) — MIT License
+- prettier (3.9.9) — MIT License
+
+================================================================================
+2. CLIENTE — NÚCLEO RUST Y ADAPTADOR TAURI
+   Origen: app/src-tauri/Cargo.toml, app/crates/dominio/Cargo.toml,
+           app/crates/aplicacion/Cargo.toml
+================================================================================
+
+- tauri (2.12.1) / tauri-build (2.7.1) — Apache-2.0 OR MIT
+- rusqlite (0.32, con SQLite embebido) — MIT License (SQLite: Dominio Público)
+- rust_decimal (1.36) — MIT License
+- serde (1.0) / serde_json (1.0) — MIT OR Apache-2.0
+- chrono (0.4) — MIT OR Apache-2.0
+- uuid (1.10) — Apache-2.0 OR MIT
+- tokio (1.x) — MIT License
+- reqwest (0.12, con rustls-tls) — MIT OR Apache-2.0
+- argon2 (0.5) — MIT OR Apache-2.0
+- ring (0.17) — Apache-2.0 AND ISC (licencia estilo BoringSSL/ISC)
+- sha2 (0.10) — MIT OR Apache-2.0
+- base64 (0.22) — MIT OR Apache-2.0
+- zeroize (1.x) — Apache-2.0 OR MIT
+- thiserror (2.x) — MIT OR Apache-2.0
+- log (0.4) — MIT OR Apache-2.0
+- unicode-normalization (0.1) — MIT OR Apache-2.0
+- keyring (3.6, solo escritorio Windows/Linux/macOS) — MIT OR Apache-2.0
+
+================================================================================
+3. SERVIDOR HTTP (Rust / Axum / PostgreSQL)
+   Origen: server/Cargo.toml
+================================================================================
+
+- axum (0.8.9) — MIT License
+- sqlx (0.8) — MIT OR Apache-2.0
+- jsonwebtoken (9.x) — MIT License
+- dotenvy (0.15.7) — MIT License
+- tokio (1.53.2) — MIT License
+- serde (1.0.229) / serde_json (1.0.151) — MIT OR Apache-2.0
+- chrono (0.4.45) — MIT OR Apache-2.0
+- uuid (1.x) — Apache-2.0 OR MIT
+- argon2 (0.5) — MIT OR Apache-2.0
+- tower (0.5, solo pruebas) — MIT License
+
+================================================================================
+NOTA SOBRE DEPENDENCIAS TRANSITIVAS
+================================================================================
+
+El árbol completo de dependencias transitivas con versiones fijadas se encuentra
+en los archivos de bloqueo del repositorio:
+- app/src-tauri/Cargo.lock
+- app/package-lock.json
+- server/Cargo.lock
+
+Todas las dependencias distribuidas en los instaladores (.msi, .deb y .apk)
+cuentan con licencias permisivas (MIT, Apache-2.0, ISC, BSD o Dominio Público),
+compatibles con la licencia MIT de Cuentas Claras (ver archivo LICENSE).
