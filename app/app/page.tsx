@@ -621,7 +621,7 @@ export default function MisCuentasPage() {
 
   if (vistaAuth !== "ninguna") {
     contenidoPantalla = (
-      <div className="page-view">
+      <div className="page-view page-view-auth">
         <AuthScreens
           vista={vistaAuth}
           usuario={usuarioSesion}
@@ -746,7 +746,6 @@ export default function MisCuentasPage() {
             Revisa el campo «{errorMovimiento.campo}»: {errorMovimiento.mensaje}
           </div>
         )}
-
 
         {/* Composición del saldo (Sección 2.3) */}
         <section className="section-block">
