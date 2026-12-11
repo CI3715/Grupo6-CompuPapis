@@ -81,16 +81,16 @@ pub fn ids_de_categoria(
 }
 
 fn cumple_fecha(fecha: NaiveDate, desde: Option<NaiveDate>, hasta: Option<NaiveDate>) -> bool {
-    if let Some(d) = desde {
-        if fecha < d {
-            return false;
-        }
+    if let Some(d) = desde
+        && fecha < d
+    {
+        return false;
     }
 
-    if let Some(h) = hasta {
-        if fecha > h {
-            return false;
-        }
+    if let Some(h) = hasta
+        && fecha > h
+    {
+        return false;
     }
 
     true
@@ -108,10 +108,10 @@ fn cumple_categoria(
         }
     }
 
-    if let Some(id) = subcategoria {
-        if mov.categoria_id.as_deref() != Some(id) {
-            return false;
-        }
+    if let Some(id) = subcategoria
+        && mov.categoria_id.as_deref() != Some(id)
+    {
+        return false;
     }
 
     true
@@ -140,22 +140,22 @@ pub fn filtrar_movimientos(
     let desde = leer_fecha(filtro.desde.as_deref(), "desde")?;
     let hasta = leer_fecha(filtro.hasta.as_deref(), "hasta")?;
 
-    if let (Some(d), Some(h)) = (desde, hasta) {
-        if d > h {
-            return Err(ErrorDominio::nuevo(
-                "hasta",
-                "La fecha final es menor que la inicial.",
-            ));
-        }
+    if let (Some(d), Some(h)) = (desde, hasta)
+        && d > h
+    {
+        return Err(ErrorDominio::nuevo(
+            "hasta",
+            "La fecha final es menor que la inicial.",
+        ));
     }
 
     // Reconstruimos el libro una vez
     let libro = proyectar_libro(eventos)?;
 
-    if let Some(id) = &filtro.cuenta_id {
-        if !libro.cuentas.contains_key(id) {
-            return Err(ErrorDominio::nuevo("cuenta", "La cuenta no existe."));
-        }
+    if let Some(id) = &filtro.cuenta_id
+        && !libro.cuentas.contains_key(id)
+    {
+        return Err(ErrorDominio::nuevo("cuenta", "La cuenta no existe."));
     }
 
     let moneda = match &filtro.moneda {
@@ -186,13 +186,13 @@ pub fn filtrar_movimientos(
             ));
         }
 
-        if let Some(ids) = &ids {
-            if !ids.contains(id) {
-                return Err(ErrorDominio::nuevo(
-                    "subcategoria",
-                    "La subcategoria no pertenece a la categoria elegida.",
-                ));
-            }
+        if let Some(ids) = &ids
+            && !ids.contains(id)
+        {
+            return Err(ErrorDominio::nuevo(
+                "subcategoria",
+                "La subcategoria no pertenece a la categoria elegida.",
+            ));
         }
     }
 
@@ -202,18 +202,18 @@ pub fn filtrar_movimientos(
     let mut sumas: BTreeMap<String, Decimal> = BTreeMap::new();
 
     for id in &libro.cuentas_orden {
-        if let Some(cid) = &filtro.cuenta_id {
-            if cid != id {
-                continue;
-            }
+        if let Some(cid) = &filtro.cuenta_id
+            && cid != id
+        {
+            continue;
         }
 
         let cta = libro.cuentas.get(id).ok_or_else(error_libro)?;
 
-        if let Some(m) = &moneda {
-            if m != &cta.moneda {
-                continue;
-            }
+        if let Some(m) = &moneda
+            && m != &cta.moneda
+        {
+            continue;
         }
 
         // Revisamos los movimientos de la cuenta

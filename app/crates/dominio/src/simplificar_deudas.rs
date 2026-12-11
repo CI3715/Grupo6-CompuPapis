@@ -236,8 +236,8 @@ fn buscar_pagos(
     let mut montos = Vec::new();
 
     // Separamos a los miembros segun su balance
-    for i in 0..n {
-        let m = saldos[i].monto;
+    for (i, saldo) in saldos.iter().enumerate() {
+        let m = saldo.monto;
 
         if m == Decimal::ZERO {
             continue;

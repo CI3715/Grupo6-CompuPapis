@@ -136,10 +136,10 @@ impl HistorialValoraciones {
 
                 if r.alta <= pos {
                     // Vemos si la tasa ya se habia quitado
-                    if let Some(baja) = r.baja {
-                        if baja <= pos {
-                            continue;
-                        }
+                    if let Some(baja) = r.baja
+                        && baja <= pos
+                    {
+                        continue;
                     }
 
                     // Nos quedamos con la tasa mas reciente

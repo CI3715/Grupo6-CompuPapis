@@ -74,17 +74,16 @@ fn agregar_aviso_presupuesto(
     presupuesto: Option<&PresupuestoEnInforme>,
     resp: &mut Vec<TasasFaltantesPresupuesto>,
 ) -> Result<(), ErrorDominio> {
-    if let Some(p) = presupuesto {
-        if let ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+    if let Some(p) = presupuesto
+        && let ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
             tasas_faltantes, ..
         } = &p.resultado
-        {
-            let meses = agrupar_avisos_gastos(tasas_faltantes)?;
-            resp.push(TasasFaltantesPresupuesto {
-                categoria_id: id.to_string(),
-                meses,
-            });
-        }
+    {
+        let meses = agrupar_avisos_gastos(tasas_faltantes)?;
+        resp.push(TasasFaltantesPresupuesto {
+            categoria_id: id.to_string(),
+            meses,
+        });
     }
 
     Ok(())

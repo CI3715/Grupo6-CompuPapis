@@ -126,7 +126,7 @@ pub fn calcular_saldos_mensuales_filtrados(
 
             while i < movs.len() && movs[i].fecha <= mes.fecha {
                 saldo = sumar_exacto(saldo, movs[i].monto)?;
-                i = i + 1;
+                i += 1;
             }
 
             let dato = SaldoCuentaMensual {
@@ -153,5 +153,5 @@ pub fn calcular_saldos_mensuales_filtrados(
     } else if let Some(cierre) = resp.cierres.last() {
         resp.saldo_al_final = cierre.clone();
     }
-    return Ok(resp);
+    Ok(resp)
 }

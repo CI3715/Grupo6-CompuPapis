@@ -143,10 +143,10 @@ fn vigentes(
             continue;
         }
 
-        if let Some(id) = categoria_id {
-            if c.categoria_id != id {
-                continue;
-            }
+        if let Some(id) = categoria_id
+            && c.categoria_id != id
+        {
+            continue;
         }
 
         if !vistos.insert(c.categoria_id.clone()) {
@@ -206,13 +206,13 @@ pub fn cambios_de_presupuestos(
     let desde = desde.map(validar_mes).transpose()?;
     let hasta = hasta.map(validar_mes).transpose()?;
 
-    if let (Some(d), Some(h)) = (desde, hasta) {
-        if d > h {
-            return Err(ErrorDominio::nuevo(
-                "hasta",
-                "El mes final es menor que el inicial.",
-            ));
-        }
+    if let (Some(d), Some(h)) = (desde, hasta)
+        && d > h
+    {
+        return Err(ErrorDominio::nuevo(
+            "hasta",
+            "El mes final es menor que el inicial.",
+        ));
     }
 
     let categoria_id = categoria_id.map(str::trim);
@@ -228,10 +228,10 @@ pub fn cambios_de_presupuestos(
     let mut resp = Vec::new();
 
     for c in cambios {
-        if let Some(id) = categoria_id {
-            if c.categoria_id != id {
-                continue;
-            }
+        if let Some(id) = categoria_id
+            && c.categoria_id != id
+        {
+            continue;
         }
 
         if desde.is_some_and(|d| c.mes_vigencia.as_str() < d) {
