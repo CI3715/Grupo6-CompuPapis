@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Descargar código del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # Comprueba que la URL pública exista y use HTTPS antes de iniciar la compilación
       - name: Validar URL HTTPS del servidor
@@ -52,9 +52,9 @@ jobs:
             pkg-config
 
       - name: Configurar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
           cache-dependency-path: app/package-lock.json
 
@@ -74,7 +74,7 @@ jobs:
 
       # Publica los paquetes generados para coordinar la entrega de instaladores finales
       - name: Subir artefactos de instalación
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: cuentas-claras-linux-bundle
           path: app/src-tauri/target/release/bundle/

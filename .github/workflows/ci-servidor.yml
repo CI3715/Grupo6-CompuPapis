@@ -38,7 +38,7 @@ jobs:
 
     steps:
       - name: Descargar código del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Instalar toolchain de Rust estable
         uses: dtolnay/rust-toolchain@stable
