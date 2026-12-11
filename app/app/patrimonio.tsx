@@ -378,12 +378,6 @@ export default function PantallaPatrimonio({
         )}
       </section>
 
-<<<<<<< HEAD
-      {patrimonio && !consolidado && (!filtrada || filas.length > 0) && (
-        <div className="warning-alert" role="alert">
-          <strong>No se puede mostrar el total consolidado.</strong>
-          {faltantes.map((f) => (
-=======
       {patrimonio && !consolidado && (
         <div
           className="warning-alert"
@@ -401,7 +395,6 @@ export default function PantallaPatrimonio({
             </button>
           </div>
           {patrimonio.faltantes.map((f) => (
->>>>>>> 6928384 ( alinear selector de presupuestos y mejorar informes con valores exactos accesibles)
             <p key={`${f.origen}-${f.destino}`}>
               Falta una tasa de {f.origen} a {f.destino} con fecha igual o
               anterior al {formatearFecha(patrimonio.fecha)}.
