@@ -18,6 +18,10 @@ Para cifrar tus copias de seguridad y tus lotes de sincronización elegirás una
 
 ## Opción 1: Sincronizar con una carpeta compartida (Syncthing, Dropbox, Google Drive)
 
+El destino debe ser una **ruta local** accesible desde la aplicación en cada dispositivo; un enlace web de Google Drive no es una ruta y no sirve en este campo. Un programa externo debe mantener sincronizadas las carpetas locales con la misma carpeta compartida. La aplicación no se conecta directamente a Google Drive ni puede comprobar cuándo otro servicio termina de publicar los archivos.
+
+En Android, la versión actual no permite guardar la frase de paso en el almacén de secretos, por lo que esta opción todavía no permite sincronizar con el teléfono. No se ha verificado el comportamiento de todos los montajes o servicios de nube.
+
 Es la forma más sencilla si ya sincronizas una carpeta entre tus equipos.
 
 ### En tu primer dispositivo
@@ -35,7 +39,7 @@ Es la forma más sencilla si ya sincronizas una carpeta entre tus equipos.
 3. Configura **Carpeta compartida** con la ruta de esa misma carpeta en el segundo equipo y escribe **la misma frase de paso**.
 4. Pulsa **Sincronizar ahora**: la aplicación descargará y restaurará todos tus eventos, cuentas, movimientos y tasas automáticamente.
 
-> Cada dispositivo escribe únicamente dentro de su propia subcarpeta (`dispositivos/<id-dispositivo>/`), usando archivos inmutables escritos de forma atómica, por lo que los servicios de nube nunca generan "copias en conflicto".
+> Cada dispositivo escribe únicamente dentro de su propia subcarpeta (`dispositivos/<id-dispositivo>/`), usando archivos inmutables escritos de forma atómica, lo que reduce el riesgo de conflictos; el comportamiento depende del servicio que sincronice la carpeta.
 
 ---
 

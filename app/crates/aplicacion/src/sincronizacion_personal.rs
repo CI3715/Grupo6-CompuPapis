@@ -252,6 +252,21 @@ pub fn guardar_configuracion_sync(
 
     if config.tipo == TipoDestinoSync::Git {
         validar_url_sin_credenciales(&config.destino)?;
+    } else if config
+        .destino
+        .trim()
+        .to_ascii_lowercase()
+        .starts_with("https://")
+        || config
+            .destino
+            .trim()
+            .to_ascii_lowercase()
+            .starts_with("http://")
+    {
+        return Err(ErrorDominio::nuevo(
+            "destino",
+            "Indica una ruta local a la carpeta sincronizada; los enlaces web de Google Drive no son rutas de carpeta.",
+        ));
     }
 
     // Validar y guardar frase de paso en el almacén de secretos del SO
@@ -849,6 +864,27 @@ mod tests {
                 r#"{{"cuenta_id":"cta-{id}","nombre":"{nombre}","tipo":"efectivo","saldo_inicial":{{"cantidad":"50.00","moneda":"USD"}}}}"#
             ),
         }
+    }
+
+    #[test]
+    fn carpeta_rechaza_enlace_web_antes_de_guardar_secretos() {
+        let repo = RepoSyncMemoria::nuevo("laptop-1");
+        let secretos = SecretosMemoria::default();
+        let config = ConfigSyncPersonal {
+            tipo: TipoDestinoSync::Carpeta,
+            destino: "https://drive.google.com/drive/folders/123".into(),
+            rama: None,
+            usuario_git: None,
+        };
+        let error =
+            guardar_configuracion_sync(&repo, &secretos, &config, Some("frase-segura-123"), None)
+                .unwrap_err();
+        assert_eq!(error.campo, "destino");
+        assert!(
+            !obtener_estado_config_sync(&repo, &secretos)
+                .unwrap()
+                .configurado
+        );
     }
 
     #[test]
