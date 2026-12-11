@@ -4,6 +4,13 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Cuentas Claras",
   description: "Cuentas y movimientos personales en este dispositivo",
+  icons: {
+    icon: [
+      { url: "/logo-cuentas-claras.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    shortcut: "/favicon.ico",
+  },
 };
 
 export const viewport: Viewport = {
