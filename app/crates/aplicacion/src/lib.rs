@@ -11,6 +11,7 @@ pub mod exportar_informes_csv;
 pub mod exportar_resumen_grupo;
 pub mod fusion_eventos;
 pub mod gasto_mensual;
+pub mod historial_graficas;
 pub mod informe_gastos;
 pub mod presupuestos;
 pub mod respaldo;

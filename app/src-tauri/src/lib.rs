@@ -273,6 +273,36 @@ fn listar_tasas(state: State<'_, AppState>) -> Result<Vec<TasaCambio>, ErrorDomi
 }
 
 #[tauri::command]
+fn consultar_grafica_tasas(
+    state: State<'_, AppState>,
+    origen: String,
+    destino: String,
+    desde: Option<String>,
+    hasta: Option<String>,
+) -> Result<
+    cuentas_claras_aplicacion::historial_graficas::GraficaHistorialTasas,
+    ErrorDominio,
+> {
+    let repo = match state.repo.lock() {
+        Ok(r) => r,
+        Err(_) => {
+            return Err(ErrorDominio::nuevo(
+                "general",
+                "No se pudieron cargar las tasas.",
+            ));
+        }
+    };
+
+    cuentas_claras_aplicacion::historial_graficas::consultar_grafica_tasas(
+        &*repo,
+        &origen,
+        &destino,
+        desde.as_deref(),
+        hasta.as_deref(),
+    )
+}
+
+#[tauri::command]
 fn consultar_patrimonio(
     state: State<'_, AppState>,
     fecha: Option<String>,
@@ -1142,6 +1172,7 @@ pub fn run() {
             crear_moneda,
             registrar_tasa,
             historial_tasas,
+            consultar_grafica_tasas,
             listar_tasas,
             consultar_patrimonio,
             eliminar_tasa,

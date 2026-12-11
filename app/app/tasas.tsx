@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import type { ErrorDominio, Moneda, PropsPantalla, Tasa } from "@/lib/tipos";
 import { formatearFecha, normalizarError } from "@/lib/utilidades";
+import GraficaHistorialTasas from "./GraficaHistorialTasas";
 
 export default function PantallaTasas({ onIr }: PropsPantalla) {
   const [monedas, setMonedas] = useState<Moneda[]>([]);
@@ -249,6 +250,13 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
             </div>
           </form>
         </section>
+      )}
+
+      {tasas.length > 0 && (
+        <GraficaHistorialTasas
+          key={tasas.map((t) => t.id).join(",")}
+          grupos={grupos}
+        />
       )}
 
       {tasas.length === 0 ? (
