@@ -52,13 +52,13 @@ pub fn consultar_grafica_tasas<R: RepositorioEventos>(
     let inicio = leer_fecha(desde, "desde")?;
     let fin = leer_fecha(hasta, "hasta")?;
 
-    if let (Some(i), Some(f)) = (inicio, fin) {
-        if i > f {
-            return Err(ErrorDominio::nuevo(
-                "hasta",
-                "La fecha final no puede ser menor que la inicial.",
-            ));
-        }
+    if let (Some(i), Some(f)) = (inicio, fin)
+        && i > f
+    {
+        return Err(ErrorDominio::nuevo(
+            "hasta",
+            "La fecha final no puede ser menor que la inicial.",
+        ));
     }
 
     // Sacamos las tasas del par que queremos consultar

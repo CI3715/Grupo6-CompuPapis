@@ -283,10 +283,10 @@ fn buscar_pagos(
 
     // Vemos si ya habiamos pasado por estos balances
     montos.sort();
-    if let Some(k) = vistos.get(&montos) {
-        if *k <= actuales.len() {
-            return Ok(());
-        }
+    if let Some(k) = vistos.get(&montos)
+        && *k <= actuales.len()
+    {
+        return Ok(());
     }
     vistos.insert(montos, actuales.len());
 
