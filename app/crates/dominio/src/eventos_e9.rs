@@ -122,7 +122,7 @@ pub(crate) fn leer_cambio(tipo: &str, datos: &str) -> Result<Option<CambioE9>, E
 
             CambioE9::Retiro(d)
         }
-        "ValoracionGastoFijada" => {
+        "ValoracionGastoFijada" | "ValoracionIngresoFijada" => {
             crate::valoraciones_gastos::leer_fijacion(datos)?;
             CambioE9::Valoracion
         }
@@ -133,7 +133,10 @@ pub(crate) fn leer_cambio(tipo: &str, datos: &str) -> Result<Option<CambioE9>, E
 }
 
 pub fn validar_datos_evento_e9(ev: &EventoLibro) -> Result<(), ErrorDominio> {
-    if ev.tipo == "ValoracionGastoFijada" {
+    if matches!(
+        ev.tipo.as_str(),
+        "ValoracionGastoFijada" | "ValoracionIngresoFijada"
+    ) {
         return crate::valoraciones_gastos::validar_evento_fijacion(ev);
     }
     if leer_cambio(&ev.tipo, &ev.datos_json)?.is_some()

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Símbolo de Cuentas Claras">
+  <defs>
+    <linearGradient id="cc-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4f46e5" />
+      <stop offset="100%" stop-color="#3730a3" />
+    </linearGradient>
+    <linearGradient id="cc-accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+  <!-- Fondo redondeado estilo app fintech -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#cc-bg)" />
+  <!-- Brillo sutil superior -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="none" stroke="#818cf8" stroke-opacity="0.35" stroke-width="10" />
+  <!-- Tarjeta/libro de cuentas interior -->
+  <rect x="104" y="128" width="268" height="256" rx="44" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.28" stroke-width="8" />
+  <!-- Arco principal "C" de Cuentas Claras -->
+  <path d="M294 186 A 92 92 0 1 0 294 326" fill="none" stroke="#ffffff" stroke-width="38" stroke-linecap="round" />
+  <!-- Arco interior de claridad y balance -->
+  <path d="M276 226 A 48 48 0 1 0 276 286" fill="none" stroke="#c7d2fe" stroke-width="24" stroke-linecap="round" />
+  <!-- Insignia esmeralda de balance verificado -->
+  <circle cx="364" cy="348" r="64" fill="url(#cc-accent)" stroke="#3730a3" stroke-width="14" />
+  <path d="M336 348 L356 368 L394 328" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

@@ -1,11 +1,12 @@
 //! Modelos, validaciones y cálculo puro del informe jerárquico de gastos por categoría.
 
+use crate::patrimonio::convertir_con_tasa_aplicada;
 use crate::{
-    CategoriaJerarquica, ErrorDominio, ErrorGastoMensual, GastoVigenteLibro, MesPresupuesto,
-    Moneda, Monto, PresupuestoMensual, ResultadoAvancePresupuesto, ResumenGastoMensual,
-    SubtotalMoneda, TasaAplicadaGasto, TasaCambio, TasaFaltanteGasto, TipoMovimiento,
-    buscar_moneda_en, evaluar_avance_presupuesto, formatear_aviso_tasa_faltante,
-    valorar_gasto_en_fecha,
+    CategoriaJerarquica, DatosConsultaGastos, ErrorDominio, ErrorGastoMensual, GastoVigenteLibro,
+    MesPresupuesto, Moneda, Monto, PresupuestoMensual, ResultadoAvancePresupuesto,
+    ResumenGastoMensual, SubtotalMoneda, TasaAplicadaGasto, TasaCambio, TasaFaltanteGasto,
+    TipoMovimiento, buscar_moneda_en, evaluar_avance_presupuesto, formatear_aviso_tasa_faltante,
+    tasa_para_gasto, valorar_gasto_en_fecha,
 };
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
@@ -34,6 +35,9 @@ pub enum ErrorInformeGastos {
 
     #[error("El monto calculado excede el rango decimal permitido.")]
     DesbordamientoDecimal,
+
+    #[error("El libro contiene datos inconsistentes para valorar los gastos.")]
+    LibroInconsistente,
 }
 
 impl From<ErrorInformeGastos> for ErrorDominio {
@@ -46,6 +50,7 @@ impl From<ErrorInformeGastos> for ErrorDominio {
             ErrorInformeGastos::FechaHastaInvalida => "hasta",
             ErrorInformeGastos::CuentaInexistente => "cuenta",
             ErrorInformeGastos::DesbordamientoDecimal => "monto",
+            ErrorInformeGastos::LibroInconsistente => "almacenamiento",
         };
         ErrorDominio::nuevo(campo, &error.to_string())
     }
@@ -218,6 +223,7 @@ fn valorar_gastos(
     moneda_objetivo: &str,
     tasas: &[TasaCambio],
     tasas_conservadas: &HashMap<String, TasaAplicadaGasto>,
+    historial: Option<&DatosConsultaGastos>,
 ) -> Result<AcumuladoGastos, ErrorInformeGastos> {
     let mut acumulado = AcumuladoGastos::default();
 
@@ -234,12 +240,38 @@ fn valorar_gastos(
             .insert(codigo_moneda, nuevo_subtotal);
         acumulado.cantidad_gastos += 1;
 
-        let conservada = tasas_conservadas.get(&gasto.movimiento_id);
-        match valorar_gasto_en_fecha(gasto, moneda_objetivo, tasas, conservada) {
-            Ok(valorado) => {
-                acumulado.total_exacto_en_base =
-                    sumar_decimal(acumulado.total_exacto_en_base, valorado.monto_en_base)?;
+        let valorado = if let Some(datos) = historial {
+            // Ya tenemos la tasa del gasto, no hace falta buscarla de nuevo
+            match tasa_para_gasto(gasto, moneda_objetivo, datos) {
+                Ok(tasa) => convertir_con_tasa_aplicada(gasto.monto_vigente, &tasa)
+                    .map_err(|_| ErrorGastoMensual::DesbordamientoDecimal),
+                Err(e) if e.campo == "tasa" => Err(ErrorGastoMensual::TasaFaltante {
+                    origen: gasto.moneda.trim().to_uppercase(),
+                    destino: moneda_objetivo.trim().to_uppercase(),
+                    fecha: gasto.fecha.to_string(),
+                }),
+                Err(_) => return Err(ErrorInformeGastos::LibroInconsistente),
             }
+        } else {
+            // Una tasa guardada para USD no tiene por que servir para EUR
+            let conservada = tasas_conservadas.get(&gasto.movimiento_id).filter(|t| {
+                if t.inversa {
+                    t.destino == gasto.moneda && t.origen == moneda_objetivo
+                } else {
+                    t.origen == gasto.moneda && t.destino == moneda_objetivo
+                }
+            });
+
+            valorar_gasto_en_fecha(gasto, moneda_objetivo, tasas, conservada)
+                .map(|g| g.monto_en_base)
+        };
+
+        match valorado {
+            Ok(monto) => {
+                acumulado.total_exacto_en_base =
+                    sumar_decimal(acumulado.total_exacto_en_base, monto)?;
+            }
+
             Err(ErrorGastoMensual::TasaFaltante {
                 origen,
                 destino,
@@ -348,6 +380,7 @@ fn evaluar_presupuesto_categoria(
     gastos_categoria: &[&GastoVigenteLibro],
     tasas: &[TasaCambio],
     tasas_conservadas: &HashMap<String, TasaAplicadaGasto>,
+    historial: Option<&DatosConsultaGastos>,
 ) -> Result<PresupuestoEnInforme, ErrorInformeGastos> {
     let (moneda_presupuesto, acumulado_usado) = if presupuesto.monto.moneda() == moneda_base.codigo
     {
@@ -355,8 +388,13 @@ fn evaluar_presupuesto_categoria(
     } else {
         let moneda_p = buscar_moneda_en(presupuesto.monto.moneda(), monedas)
             .map_err(|_| ErrorInformeGastos::DesbordamientoDecimal)?;
-        let recalculo =
-            valorar_gastos(gastos_categoria, &moneda_p.codigo, tasas, tasas_conservadas)?;
+        let recalculo = valorar_gastos(
+            gastos_categoria,
+            &moneda_p.codigo,
+            tasas,
+            tasas_conservadas,
+            historial,
+        )?;
         (moneda_p, Some(recalculo))
     };
 
@@ -436,6 +474,65 @@ pub fn construir_informe_gastos_por_categoria(
     tasas_conservadas: &HashMap<String, TasaAplicadaGasto>,
     presupuestos_mes: &[PresupuestoMensual],
 ) -> Result<InformeGastosPorCategoria, ErrorInformeGastos> {
+    construir_informe_gastos(
+        rango,
+        cuenta_id,
+        cuenta_nombre,
+        moneda_base,
+        monedas,
+        categorias,
+        gastos_libro,
+        tasas,
+        tasas_conservadas,
+        None,
+        presupuestos_mes,
+        rango.mes_calendario_completo(),
+    )
+}
+
+pub(crate) fn construir_informe_gastos_historico(
+    rango: RangoFechasInforme,
+    cuenta_id: Option<&str>,
+    cuenta_nombre: Option<&str>,
+    datos: &DatosConsultaGastos,
+    presupuestos_mes: &[PresupuestoMensual],
+    mes_presupuesto: Option<MesPresupuesto>,
+) -> Result<InformeGastosPorCategoria, ErrorDominio> {
+    let base = buscar_moneda_en(&datos.moneda_base, &datos.monedas)?;
+    let conservadas = HashMap::new();
+
+    // Usamos el mismo informe que ya teniamos en la entrega anterior
+    Ok(construir_informe_gastos(
+        rango,
+        cuenta_id,
+        cuenta_nombre,
+        &base,
+        &datos.monedas,
+        &datos.categorias,
+        &datos.gastos,
+        &datos.tasas,
+        &conservadas,
+        Some(datos),
+        presupuestos_mes,
+        mes_presupuesto,
+    )?)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn construir_informe_gastos(
+    rango: RangoFechasInforme,
+    cuenta_id: Option<&str>,
+    cuenta_nombre: Option<&str>,
+    moneda_base: &Moneda,
+    monedas: &[Moneda],
+    categorias: &[CategoriaJerarquica],
+    gastos_libro: &[GastoVigenteLibro],
+    tasas: &[TasaCambio],
+    tasas_conservadas: &HashMap<String, TasaAplicadaGasto>,
+    historial: Option<&DatosConsultaGastos>,
+    presupuestos_mes: &[PresupuestoMensual],
+    mes_presupuesto: Option<MesPresupuesto>,
+) -> Result<InformeGastosPorCategoria, ErrorInformeGastos> {
     let cuenta_id_limpio = cuenta_id
         .map(str::trim)
         .filter(|texto| !texto.is_empty())
@@ -449,8 +546,7 @@ pub fn construir_informe_gastos_por_categoria(
         None
     };
 
-    let mes_completo = rango.mes_calendario_completo();
-    let presupuestos_aplicables = cuenta_id_limpio.is_none() && mes_completo.is_some();
+    let presupuestos_aplicables = cuenta_id_limpio.is_none() && mes_presupuesto.is_some();
 
     let mut presupuestos_por_cat: HashMap<String, &PresupuestoMensual> = HashMap::new();
     if presupuestos_aplicables {
@@ -509,6 +605,7 @@ pub fn construir_informe_gastos_por_categoria(
             &moneda_base.codigo,
             tasas,
             tasas_conservadas,
+            historial,
         )?;
         let mut todos_gastos_padre: Vec<&GastoVigenteLibro> = gastos_directos.to_vec();
 
@@ -519,13 +616,18 @@ pub fn construir_informe_gastos_por_categoria(
                     .get(&sub.id)
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
-                let acum_sub =
-                    valorar_gastos(gastos_sub, &moneda_base.codigo, tasas, tasas_conservadas)?;
+                let acum_sub = valorar_gastos(
+                    gastos_sub,
+                    &moneda_base.codigo,
+                    tasas,
+                    tasas_conservadas,
+                    historial,
+                )?;
                 fusionar_acumulado(&mut acum_padre, &acum_sub)?;
                 todos_gastos_padre.extend_from_slice(gastos_sub);
 
                 let sub_inactiva = sub.archivada || sub.eliminada;
-                let presupuesto_sub = if let Some(mes) = mes_completo
+                let presupuesto_sub = if let Some(mes) = mes_presupuesto
                     && let Some(presupuesto) = presupuestos_por_cat.get(&sub.id)
                     && (!sub_inactiva || acum_sub.cantidad_gastos > 0)
                 {
@@ -538,6 +640,7 @@ pub fn construir_informe_gastos_por_categoria(
                         gastos_sub,
                         tasas,
                         tasas_conservadas,
+                        historial,
                     )?)
                 } else {
                     None
@@ -588,7 +691,7 @@ pub fn construir_informe_gastos_por_categoria(
             subfilas_con_orden.into_iter().map(|par| par.0).collect();
 
         let padre_inactiva = padre.archivada || padre.eliminada;
-        let presupuesto_padre = if let Some(mes) = mes_completo
+        let presupuesto_padre = if let Some(mes) = mes_presupuesto
             && let Some(presupuesto) = presupuestos_por_cat.get(&padre.id)
             && (!padre_inactiva || acum_padre.cantidad_gastos > 0)
         {
@@ -601,6 +704,7 @@ pub fn construir_informe_gastos_por_categoria(
                 &todos_gastos_padre,
                 tasas,
                 tasas_conservadas,
+                historial,
             )?)
         } else {
             None

@@ -35,7 +35,9 @@ impl From<SugerenciaCategoria> for SugerenciaRespuesta {
         let origen = match s.origen {
             OrigenSugerencia::HistorialExacto => "historial_exacto",
             OrigenSugerencia::HistorialPalabras => "historial_palabras",
-            OrigenSugerencia::DiccionarioFabrica => "diccionario",
+            OrigenSugerencia::DiccionarioFabrica | OrigenSugerencia::CatalogoUsuario => {
+                "diccionario"
+            }
         }
         .to_string();
         Self {

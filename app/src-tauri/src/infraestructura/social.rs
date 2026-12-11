@@ -40,7 +40,7 @@ impl ClienteSocial for ClienteSocialHttp<'_> {
             .bearer_auth(self.token)
             .header("Idempotency-Key", clave)
             .json(datos)
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
             .send()
             .await
             .map_err(|_| ())?;
@@ -55,7 +55,7 @@ impl ClienteSocial for ClienteSocialHttp<'_> {
             .get(format!("{}/cambios", self.base))
             .query(&[("desde", cursor)])
             .bearer_auth(self.token)
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
             .send()
             .await
             .map_err(|_| ())?;
@@ -79,6 +79,19 @@ fn datos_gasto_grupo(datos: &Value) -> Value {
 #[cfg(test)]
 #[path = "../pruebas/sincronizacion_grupal/social_tests.rs"]
 mod tests;
+
+// Traduce errores de red o espera en operaciones sociales a mensajes claros en español.
+fn error_conexion_social(err: &reqwest::Error) -> ErrorAuth {
+    if err.is_timeout() {
+        ErrorAuth::general(
+            "El servidor tardó demasiado en responder; puede estar iniciándose. Tus cuentas locales siguen disponibles sin conexión.",
+        )
+    } else {
+        ErrorAuth::general(
+            "No se pudo conectar con el servidor; puede estar iniciándose o no disponible. Tus cuentas locales siguen disponibles sin conexión.",
+        )
+    }
+}
 
 #[tauri::command]
 pub async fn operacion_social(
@@ -137,7 +150,7 @@ pub async fn operacion_social(
             .bearer_auth(token)
             .header("Idempotency-Key", &clave)
             .json(&payload)
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
             .send()
             .await;
 
@@ -186,21 +199,17 @@ pub async fn operacion_social(
         "listar_grupos" => cliente.get(format!("{base}/grupos")),
         "crear_grupo" => cliente.post(format!("{base}/grupos")).json(&json!({"nombre":datos.get("nombre"),"descripcion":datos.get("descripcion"),"moneda":datos.get("moneda"),"actividad":datos.get("actividad")})),
         "registrar_gasto" => cliente.post(format!("{base}/grupos/{}/gastos", id()?)).json(&json!({"concepto":datos.get("concepto"),"monto":datos.get("monto"),"fecha":datos.get("fecha"),"pagado_por":datos.get("pagado_por"),"regla":datos.get("regla"),"participantes":datos.get("participantes")})),
-        "detalle_grupo" => cliente.get(format!("{base}/grupos/{}", id()?)),
+        "detalle_grupo" | "exportar_resumen_grupo" | "simplificar_deudas" => cliente.get(format!("{base}/grupos/{}", id()?)),
         "invitar_grupo" => cliente.post(format!("{base}/grupos/{}/miembros", id()?)).json(&json!({"usuario_id":datos.get("usuario_id")})),
         "responder_grupo" => cliente.post(format!("{base}/grupos/{}/miembros/yo/respuesta", id()?)).json(&json!({"aceptar":datos.get("aceptar")})),
         _ => return Err(ErrorAuth::general("Operación no disponible.")),
     };
     let response = request
         .bearer_auth(token)
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
         .send()
         .await
-        .map_err(|_| {
-            ErrorAuth::general(
-                "No se pudo conectar con el servidor. Tus cuentas siguen disponibles.",
-            )
-        })?;
+        .map_err(|err| error_conexion_social(&err))?;
     if !response.status().is_success() {
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             return Err(ErrorAuth {
@@ -215,13 +224,83 @@ pub async fn operacion_social(
                 .unwrap_or("No se pudo completar la operación."),
         ));
     }
-    if response.status() == reqwest::StatusCode::NO_CONTENT {
+    if response.status() == reqwest::StatusCode::NO_CONTENT
+        && accion != "exportar_resumen_grupo"
+        && accion != "simplificar_deudas"
+    {
         return Ok(Value::Null);
     }
+
     let body: Value = response
         .json()
         .await
         .map_err(|_| ErrorAuth::general("No se pudo leer la respuesta del servidor."))?;
+    // Si queremos exportar usamos los datos que acabamos de recibir
+    if accion == "exportar_resumen_grupo" {
+        let grupo_id = id()?.to_string();
+
+        let ruta = match datos.get("ruta") {
+            Some(Value::String(r)) => Some(r.clone()),
+            None | Some(Value::Null) => None,
+            _ => {
+                return Err(ErrorAuth {
+                    campo: "ruta".into(),
+                    mensaje: "La ruta del archivo no es valida.".into(),
+                });
+            }
+        };
+
+        // Vemos si seguimos en la misma sesion
+        if auth.sesion_actual()?.usuario_id != sesion.usuario_id {
+            return Err(ErrorAuth::general("La sesion cambio."));
+        }
+
+        return crate::exportar_resumen_grupo::guardar_resumen_grupo(
+            body,
+            grupo_id,
+            ruta,
+            app_state.app_dir.join("informes"),
+        )
+        .await;
+    }
+    // Buscamos los pagos del grupo
+    if accion == "simplificar_deudas" {
+        let grupo_id = id()?.to_string();
+
+        // Hacemos esto aparte para no dejar pegada la interfaz
+        let tarea = tokio::task::spawn_blocking(move || {
+            cuentas_claras_aplicacion::simplificar_deudas::consultar_propuesta(&grupo_id, body)
+        });
+
+        let resp = match tarea.await {
+            Ok(r) => r,
+            Err(_) => return Err(ErrorAuth::general("No se pudieron simplificar las deudas.")),
+        };
+
+        let propuesta = match resp {
+            Ok(p) => p,
+            Err(e) => {
+                return Err(ErrorAuth {
+                    campo: e.campo,
+                    mensaje: e.mensaje,
+                });
+            }
+        };
+
+        // Vemos si seguimos en la misma sesion
+        let actual = auth.sesion_actual()?;
+
+        if actual.usuario_id != sesion.usuario_id {
+            return Err(ErrorAuth::general("La sesion cambio."));
+        }
+
+        // Mandamos los pagos a la interfaz
+        return match serde_json::to_value(propuesta) {
+            Ok(p) => Ok(p),
+            Err(_) => Err(ErrorAuth::general("No se pudo mostrar la propuesta.")),
+        };
+    }
+
     if accion == "detalle_grupo" || accion == "listar_grupos" {
         let grupos: Vec<&Value> = if accion == "detalle_grupo" {
             vec![&body]

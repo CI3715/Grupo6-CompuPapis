@@ -1,8 +1,13 @@
 "use client";
 
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import LogoCuentasClaras from "@/app/LogoCuentasClaras";
 import type { EstadoSincronizacion } from "@/app/sincronizacion";
+import {
+  siguientePestanaPorTeclado,
+  type PestanaAuth,
+} from "@/lib/accesibilidad";
 import { formatearFechaHora } from "@/lib/utilidades";
 
 export interface UsuarioSesion {
@@ -31,6 +36,8 @@ interface AuthBarProps {
   sincronizacion?: EstadoSincronizacion;
 }
 
+const ORDEN_PESTANAS_AUTH: readonly PestanaAuth[] = ["login", "registro"];
+
 // --- BARRA SUPERIOR DE SESIÓN ---
 export function TopAuthBar({
   usuario,
@@ -45,7 +52,7 @@ export function TopAuthBar({
       <nav className="top-auth-bar" aria-label="Barra superior de sesión">
         <div className="top-auth-brand">
           <span className="brand-mark">
-            <span className="brand-dot" aria-hidden="true" />
+            <LogoCuentasClaras size="xs" decorativo />
             <span>Cuentas Claras</span>
           </span>
           <span className="top-auth-status top-auth-tagline">
@@ -165,12 +172,14 @@ export function AuthScreens({
   // Estados Login
   const [correoLogin, setCorreoLogin] = useState("");
   const [passwordLogin, setPasswordLogin] = useState("");
+  const [mostrarPasswordLogin, setMostrarPasswordLogin] = useState(false);
 
   // Estados Registro
   const [nombreUsuario, setNombreUsuario] = useState("");
   const [nombreVisible, setNombreVisible] = useState("");
   const [correoRegistro, setCorreoRegistro] = useState("");
   const [passwordRegistro, setPasswordRegistro] = useState("");
+  const [mostrarPasswordRegistro, setMostrarPasswordRegistro] = useState(false);
 
   // Estados Feedback y Perfil Detallado
   const [cargando, setCargando] = useState(false);
@@ -178,6 +187,10 @@ export function AuthScreens({
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [perfilConsultado, setPerfilConsultado] =
     useState<UsuarioSesion | null>(null);
+
+  const tabLoginRef = useRef<HTMLButtonElement | null>(null);
+  const tabRegistroRef = useRef<HTMLButtonElement | null>(null);
+
   const perfilDetallado =
     usuario && perfilConsultado?.id === usuario.id
       ? { ...usuario, ...perfilConsultado }
@@ -191,13 +204,13 @@ export function AuthScreens({
       .then((datos) => {
         if (activo) setPerfilConsultado(datos);
       })
-      .catch((error: unknown) => {
+      .catch((err: unknown) => {
         if (
           activo &&
-          typeof error === "object" &&
-          error !== null &&
-          "campo" in error &&
-          error.campo === "sesion"
+          typeof err === "object" &&
+          err !== null &&
+          "campo" in err &&
+          err.campo === "sesion"
         )
           onSesionVencida();
       });
@@ -211,10 +224,31 @@ export function AuthScreens({
   ) => {
     setError(null);
     setMensajeExito(null);
+    setMostrarPasswordLogin(false);
+    setMostrarPasswordRegistro(false);
     onCambiarVista(siguiente);
   };
 
-  // Formatea errores sin exponer trazas técnicas (RNF-17 y RNF-18) 14]
+  const manejarTeclaTab = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    actual: PestanaAuth,
+  ) => {
+    const siguiente = siguientePestanaPorTeclado(
+      actual,
+      e.key,
+      ORDEN_PESTANAS_AUTH,
+    );
+    if (!siguiente || siguiente === actual) return;
+    e.preventDefault();
+    cambiarVista(siguiente);
+    if (siguiente === "login") {
+      tabLoginRef.current?.focus();
+    } else {
+      tabRegistroRef.current?.focus();
+    }
+  };
+
+  // Formatea errores sin exponer trazas técnicas (RNF-17 y RNF-18)
   const normalizarError = (err: unknown): ErrorDominio => {
     if (
       typeof err === "object" &&
@@ -262,8 +296,9 @@ export function AuthScreens({
         password: passwordRegistro,
       });
 
-      // Limpiamos contraseña de memoria inmediatamente (RNF-05) 14]
+      // Limpiamos contraseña de memoria inmediatamente (RNF-05)
       setPasswordRegistro("");
+      setMostrarPasswordRegistro(false);
       setMensajeExito(
         "Cuenta creada correctamente. Ahora puedes iniciar sesión con tu correo.",
       );
@@ -276,7 +311,7 @@ export function AuthScreens({
     }
   };
 
-  // Flujo 2 y 3: Inicio de sesión -> invoke('iniciar_sesion') y perfil 16]
+  // Flujo 2 y 3: Inicio de sesión -> invoke('iniciar_sesion') y perfil
   const manejarLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -297,8 +332,9 @@ export function AuthScreens({
         vencimiento: respuesta.vencimiento,
       };
 
-      // Limpiamos contraseña de memoria inmediatamente (RNF-05) 14]
+      // Limpiamos contraseña de memoria inmediatamente (RNF-05)
       setPasswordLogin("");
+      setMostrarPasswordLogin(false);
       onAutenticado(sesionNormalizada);
       cambiarVista("ninguna");
     } catch (err) {
@@ -309,15 +345,35 @@ export function AuthScreens({
     }
   };
 
-  // Vista de Perfil Propio (GET /usuarios/yo) 16]
+  // Vista de Perfil Propio (GET /usuarios/yo)
   if (vista === "perfil" && perfilDetallado) {
     const vigencia = perfilDetallado.vencimiento ?? perfilDetallado.expira_en;
+    const iniciales = perfilDetallado.nombre_visible
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? "")
+      .join("");
 
     return (
-      <section className="auth-screen-container" aria-label="Perfil de usuario">
-        <div className="form-card">
+      <section
+        className="auth-profile-container"
+        aria-label="Perfil de usuario"
+      >
+        <div className="form-card auth-profile-card">
           <div className="auth-card-header">
-            <h2 className="form-title">Perfil de usuario</h2>
+            <div className="auth-profile-heading">
+              <span className="auth-profile-avatar" aria-hidden="true">
+                {iniciales || "U"}
+              </span>
+              <div>
+                <h1 className="form-title">Perfil de usuario</h1>
+                <p className="form-subtitle">
+                  Identidad verificada en el servidor. Ningún dato financiero
+                  sale de tu dispositivo.
+                </p>
+              </div>
+            </div>
             <button
               type="button"
               className="btn btn-ghost btn-icon"
@@ -327,32 +383,28 @@ export function AuthScreens({
               ✕
             </button>
           </div>
-          <p className="form-subtitle">
-            Identidad verificada en el servidor. Ningún dato financiero sale de
-            tu dispositivo.
-          </p>
 
           <div className="profile-card-grid">
-            <div>
+            <div className="profile-item-box">
               <span className="profile-item-label">Nombre visible</span>
               <span className="profile-item-value">
                 {perfilDetallado.nombre_visible}
               </span>
             </div>
-            <div>
+            <div className="profile-item-box">
               <span className="profile-item-label">Nombre de usuario</span>
               <span className="profile-item-value">
                 @{perfilDetallado.nombre_usuario}
               </span>
             </div>
-            <div>
+            <div className="profile-item-box">
               <span className="profile-item-label">Correo electrónico</span>
               <span className="profile-item-value">
                 {perfilDetallado.correo}
               </span>
             </div>
             {vigencia && (
-              <div>
+              <div className="profile-item-box">
                 <span className="profile-item-label">Vigencia de sesión</span>
                 <span className="profile-item-value">
                   {formatearFechaHora(vigencia)}
@@ -364,10 +416,10 @@ export function AuthScreens({
           <div className="form-actions form-actions-spaced">
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-secondary"
               onClick={() => cambiarVista("ninguna")}
             >
-              Cuentas
+              Volver a mis cuentas
             </button>
             <button
               type="button"
@@ -382,209 +434,346 @@ export function AuthScreens({
     );
   }
 
-  // Vistas de Inicio de Sesión y Registro
+  // Vistas de Inicio de Sesión y Registro (layout de 2 columnas en desktop, 1 columna en móvil)
+  const esLogin = vista === "login";
+
   return (
     <section
-      className="auth-screen-container"
+      className="auth-layout-wrapper"
       aria-label="Autenticación de cuenta"
     >
-      <div className="form-card">
-        <div className="auth-card-header">
-          <span className="header-tag">Cuenta en el servidor (Opcional)</span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Cerrar pantalla de sesión"
-            onClick={() => cambiarVista("ninguna")}
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Selector entre Iniciar sesión y Registrarse */}
-        <div className="auth-tabs" role="tablist" aria-label="Tipo de acceso">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={vista === "login"}
-            className={`auth-tab ${vista === "login" ? "active" : ""}`}
-            onClick={() => cambiarVista("login")}
-          >
-            Iniciar sesión
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={vista === "registro"}
-            className={`auth-tab ${vista === "registro" ? "active" : ""}`}
-            onClick={() => cambiarVista("registro")}
-          >
-            Crear cuenta
-          </button>
-        </div>
-
-        <div className="offline-notice">
-          Registrarse es opcional. Tus cuentas, movimientos, tasas y patrimonio
-          funcionan sin cuenta y sin conexión; ningún dato financiero se envía
-          al servidor.
-        </div>
-
-        {mensajeExito && (
-          <div className="success-alert" role="status">
-            {mensajeExito}
+      <div className="auth-layout">
+        {/* PANEL DE MARCA Y PRIVACIDAD (visible lateralmente en desktop, compacto arriba en móvil) */}
+        <aside
+          className="auth-brand-panel"
+          aria-label="Información de Cuentas Claras"
+        >
+          <div className="auth-brand-top">
+            <LogoCuentasClaras size="lg" decorativo />
+            <div>
+              <span className="auth-brand-eyebrow">Local-First</span>
+              <h1 className="auth-brand-title">Cuentas Claras</h1>
+            </div>
           </div>
-        )}
 
-        {error && (
-          <div className="error-alert" role="alert">
-            <div className="error-alert-body">
-              <strong aria-hidden="true">!</strong>
-              <div>
-                {error.campo !== "general" && error.campo !== "conexion" && (
-                  <strong>Campo «{error.campo}»: </strong>
-                )}
-                <span>{error.mensaje}</span>
+          <p className="auth-brand-lead">
+            {esLogin
+              ? "Inicia sesión si deseas sincronizar gastos compartidos con amigos y grupos."
+              : "Crea una cuenta opcional para compartir gastos en grupo con tus contactos."}
+          </p>
+
+          <ul className="auth-benefits-list">
+            <li>
+              <span className="auth-benefit-check" aria-hidden="true">
+                ✓
+              </span>
+              <span>
+                <strong>100% privado en tu dispositivo:</strong> cuentas,
+                movimientos, categorías, presupuestos e informes nunca salen al
+                servidor.
+              </span>
+            </li>
+            <li>
+              <span className="auth-benefit-check" aria-hidden="true">
+                ✓
+              </span>
+              <span>
+                <strong>Funciona sin conexión:</strong> puedes continuar sin
+                cuenta en cualquier momento.
+              </span>
+            </li>
+            <li>
+              <span className="auth-benefit-check" aria-hidden="true">
+                ✓
+              </span>
+              <span>
+                <strong>Solo para funciones sociales:</strong> el servidor
+                únicamente coordina invitaciones y partes de grupos.
+              </span>
+            </li>
+          </ul>
+        </aside>
+
+        {/* PANEL DE FORMULARIO */}
+        <div className="form-card auth-form-panel">
+          <div className="auth-card-header">
+            <div>
+              <span className="header-tag">
+                Cuenta en el servidor (Opcional)
+              </span>
+              <h2 className="auth-form-heading">
+                {esLogin ? "Bienvenido de vuelta" : "Crea tu cuenta"}
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Cerrar pantalla de sesión"
+              onClick={() => cambiarVista("ninguna")}
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* Selector entre Iniciar sesión y Registrarse */}
+          <div className="auth-tabs" role="tablist" aria-label="Tipo de acceso">
+            <button
+              ref={tabLoginRef}
+              id="tab-login"
+              type="button"
+              role="tab"
+              aria-selected={esLogin}
+              aria-controls="panel-login"
+              tabIndex={esLogin ? 0 : -1}
+              className={`auth-tab ${esLogin ? "active" : ""}`}
+              onClick={() => cambiarVista("login")}
+              onKeyDown={(e) => manejarTeclaTab(e, "login")}
+            >
+              Iniciar sesión
+            </button>
+            <button
+              ref={tabRegistroRef}
+              id="tab-registro"
+              type="button"
+              role="tab"
+              aria-selected={!esLogin}
+              aria-controls="panel-registro"
+              tabIndex={!esLogin ? 0 : -1}
+              className={`auth-tab ${!esLogin ? "active" : ""}`}
+              onClick={() => cambiarVista("registro")}
+              onKeyDown={(e) => manejarTeclaTab(e, "registro")}
+            >
+              Crear cuenta
+            </button>
+          </div>
+
+          {mensajeExito && (
+            <div className="success-alert" role="status">
+              {mensajeExito}
+            </div>
+          )}
+
+          {error && (
+            <div id="auth-error-msg" className="error-alert" role="alert">
+              <div className="error-alert-body">
+                <strong aria-hidden="true">!</strong>
+                <div>
+                  {error.campo !== "general" && error.campo !== "conexion" && (
+                    <strong>Campo «{error.campo}»: </strong>
+                  )}
+                  <span>{error.mensaje}</span>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {vista === "login" ? (
-          <form onSubmit={manejarLogin} noValidate>
-            <div className="form-group">
-              <label className="form-label" htmlFor="login-correo">
-                Correo electrónico
-              </label>
-              <input
-                id="login-correo"
-                type="email"
-                value={correoLogin}
-                onChange={(e) => setCorreoLogin(e.target.value)}
-                placeholder="ejemplo@correo.com"
-                autoComplete="email"
-                className={`form-control ${error?.campo === "correo" ? "input-error" : ""}`}
-              />
-            </div>
+          {esLogin ? (
+            <form
+              id="panel-login"
+              role="tabpanel"
+              aria-labelledby="tab-login"
+              onSubmit={manejarLogin}
+              noValidate
+            >
+              <div className="form-group">
+                <label className="form-label" htmlFor="login-correo">
+                  Correo electrónico
+                </label>
+                <input
+                  id="login-correo"
+                  type="email"
+                  value={correoLogin}
+                  onChange={(e) => setCorreoLogin(e.target.value)}
+                  placeholder="ejemplo@correo.com"
+                  autoComplete="email"
+                  aria-invalid={error?.campo === "correo" || undefined}
+                  aria-describedby={
+                    error?.campo === "correo" ? "auth-error-msg" : undefined
+                  }
+                  className={`form-control ${error?.campo === "correo" ? "input-error" : ""}`}
+                />
+              </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="login-password">
-                Contraseña
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                value={passwordLogin}
-                onChange={(e) => setPasswordLogin(e.target.value)}
-                placeholder="••••••••••"
-                autoComplete="current-password"
-                className={`form-control ${error?.campo === "password" ? "input-error" : ""}`}
-              />
-            </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="login-password">
+                  Contraseña
+                </label>
+                <div className="password-input-row">
+                  <input
+                    id="login-password"
+                    type={mostrarPasswordLogin ? "text" : "password"}
+                    value={passwordLogin}
+                    onChange={(e) => setPasswordLogin(e.target.value)}
+                    placeholder="Introduce tu contraseña"
+                    autoComplete="current-password"
+                    aria-invalid={error?.campo === "password" || undefined}
+                    aria-describedby={
+                      error?.campo === "password" ? "auth-error-msg" : undefined
+                    }
+                    className={`form-control ${error?.campo === "password" ? "input-error" : ""}`}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm password-toggle-btn"
+                    aria-pressed={mostrarPasswordLogin}
+                    aria-label={
+                      mostrarPasswordLogin
+                        ? "Ocultar contraseña de inicio de sesión"
+                        : "Mostrar contraseña de inicio de sesión"
+                    }
+                    onClick={() => setMostrarPasswordLogin((prev) => !prev)}
+                  >
+                    {mostrarPasswordLogin ? "Ocultar" : "Mostrar"}
+                  </button>
+                </div>
+              </div>
 
-            <div className="form-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => cambiarVista("ninguna")}
-              >
-                Continuar sin cuenta
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={cargando}
-              >
-                {cargando ? "Ingresando..." : "Iniciar sesión"}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={manejarRegistro} noValidate>
-            <div className="form-group">
-              <label className="form-label" htmlFor="registro-usuario">
-                Nombre de usuario
-              </label>
-              <input
-                id="registro-usuario"
-                type="text"
-                value={nombreUsuario}
-                onChange={(e) => setNombreUsuario(e.target.value)}
-                placeholder="ej: test._1"
-                autoComplete="username"
-                className={`form-control ${error?.campo === "nombre_usuario" ? "input-error" : ""}`}
-              />
-              <span className="field-hint">
-                De 3 a 30 caracteres: solo minúsculas, dígitos, punto (.) y
-                guion bajo (_).
-              </span>
-            </div>
+              <div className="form-actions auth-form-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => cambiarVista("ninguna")}
+                >
+                  Continuar sin cuenta
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={cargando}
+                >
+                  {cargando ? "Ingresando…" : "Iniciar sesión"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form
+              id="panel-registro"
+              role="tabpanel"
+              aria-labelledby="tab-registro"
+              onSubmit={manejarRegistro}
+              noValidate
+            >
+              <div className="form-row auth-register-grid">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="registro-usuario">
+                    Nombre de usuario
+                  </label>
+                  <input
+                    id="registro-usuario"
+                    type="text"
+                    value={nombreUsuario}
+                    onChange={(e) => setNombreUsuario(e.target.value)}
+                    placeholder="ej: elias_01"
+                    autoComplete="username"
+                    aria-invalid={
+                      error?.campo === "nombre_usuario" || undefined
+                    }
+                    aria-describedby="hint-registro-usuario"
+                    className={`form-control ${error?.campo === "nombre_usuario" ? "input-error" : ""}`}
+                  />
+                  <span id="hint-registro-usuario" className="field-hint">
+                    De 3 a 30 caracteres: minúsculas, dígitos, punto (.) y guion
+                    bajo (_).
+                  </span>
+                </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="registro-nombre">
-                Nombre visible
-              </label>
-              <input
-                id="registro-nombre"
-                type="text"
-                value={nombreVisible}
-                onChange={(e) => setNombreVisible(e.target.value)}
-                placeholder="El nombre que verán tus amigos"
-                autoComplete="name"
-                className={`form-control ${error?.campo === "nombre_visible" ? "input-error" : ""}`}
-              />
-            </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="registro-nombre">
+                    Nombre visible
+                  </label>
+                  <input
+                    id="registro-nombre"
+                    type="text"
+                    value={nombreVisible}
+                    onChange={(e) => setNombreVisible(e.target.value)}
+                    placeholder="El nombre que verán tus amigos"
+                    autoComplete="name"
+                    aria-invalid={
+                      error?.campo === "nombre_visible" || undefined
+                    }
+                    aria-describedby={
+                      error?.campo === "nombre_visible"
+                        ? "auth-error-msg"
+                        : undefined
+                    }
+                    className={`form-control ${error?.campo === "nombre_visible" ? "input-error" : ""}`}
+                  />
+                </div>
+              </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="registro-correo">
-                Correo electrónico
-              </label>
-              <input
-                id="registro-correo"
-                type="email"
-                value={correoRegistro}
-                onChange={(e) => setCorreoRegistro(e.target.value)}
-                placeholder="ejemplo@correo.com"
-                autoComplete="email"
-                className={`form-control ${error?.campo === "correo" ? "input-error" : ""}`}
-              />
-            </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="registro-correo">
+                  Correo electrónico
+                </label>
+                <input
+                  id="registro-correo"
+                  type="email"
+                  value={correoRegistro}
+                  onChange={(e) => setCorreoRegistro(e.target.value)}
+                  placeholder="ejemplo@correo.com"
+                  autoComplete="email"
+                  aria-invalid={error?.campo === "correo" || undefined}
+                  aria-describedby={
+                    error?.campo === "correo" ? "auth-error-msg" : undefined
+                  }
+                  className={`form-control ${error?.campo === "correo" ? "input-error" : ""}`}
+                />
+              </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="registro-password">
-                Contraseña
-              </label>
-              <input
-                id="registro-password"
-                type="password"
-                value={passwordRegistro}
-                onChange={(e) => setPasswordRegistro(e.target.value)}
-                placeholder="Mínimo 10 caracteres"
-                autoComplete="new-password"
-                className={`form-control ${error?.campo === "password" ? "input-error" : ""}`}
-              />
-              <span className="field-hint">
-                Debe tener al menos 10 caracteres.
-              </span>
-            </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="registro-password">
+                  Contraseña
+                </label>
+                <div className="password-input-row">
+                  <input
+                    id="registro-password"
+                    type={mostrarPasswordRegistro ? "text" : "password"}
+                    value={passwordRegistro}
+                    onChange={(e) => setPasswordRegistro(e.target.value)}
+                    placeholder="Mínimo 10 caracteres"
+                    autoComplete="new-password"
+                    aria-invalid={error?.campo === "password" || undefined}
+                    aria-describedby="hint-registro-password"
+                    className={`form-control ${error?.campo === "password" ? "input-error" : ""}`}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm password-toggle-btn"
+                    aria-pressed={mostrarPasswordRegistro}
+                    aria-label={
+                      mostrarPasswordRegistro
+                        ? "Ocultar contraseña de registro"
+                        : "Mostrar contraseña de registro"
+                    }
+                    onClick={() => setMostrarPasswordRegistro((prev) => !prev)}
+                  >
+                    {mostrarPasswordRegistro ? "Ocultar" : "Mostrar"}
+                  </button>
+                </div>
+                <span id="hint-registro-password" className="field-hint">
+                  Debe tener al menos 10 caracteres.
+                </span>
+              </div>
 
-            <div className="form-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => cambiarVista("login")}
-              >
-                Ya tengo cuenta
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={cargando}
-              >
-                {cargando ? "Creando cuenta..." : "Registrarse"}
-              </button>
-            </div>
-          </form>
-        )}
+              <div className="form-actions auth-form-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => cambiarVista("login")}
+                >
+                  Ya tengo cuenta
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={cargando}
+                >
+                  {cargando ? "Creando cuenta…" : "Registrarse"}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </section>
   );

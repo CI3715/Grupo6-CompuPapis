@@ -1,0 +1,333 @@
+name: Release Cuentas Claras
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verificar-version:
+    name: Verificar consistencia de versión
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.leer.outputs.version }}
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Validar URL HTTPS del servidor
+        shell: bash
+        env:
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
+        run: |
+          case "$CUENTAS_CLARAS_API_URL" in
+            https://?*) ;;
+            *) echo "::error::Configura CUENTAS_CLARAS_API_URL con la URL HTTPS del servidor."; exit 1 ;;
+          esac
+
+      - name: Validar versiones en Tauri, Cargo y package.json
+        id: leer
+        shell: bash
+        run: |
+          set -euo pipefail
+          V_TAURI=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          V_PKG=$(node -p "require('./app/package.json').version")
+          V_CARGO=$(grep -m1 '^version = ' app/src-tauri/Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')
+
+          echo "tauri.conf.json: $V_TAURI"
+          echo "package.json:    $V_PKG"
+          echo "Cargo.toml:      $V_CARGO"
+
+          if [[ "$V_TAURI" != "$V_PKG" || "$V_TAURI" != "$V_CARGO" ]]; then
+            echo "::error::Las versiones no coinciden entre tauri.conf.json ($V_TAURI), package.json ($V_PKG) y Cargo.toml ($V_CARGO)."
+            exit 1
+          fi
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            if [[ "$TAG_VER" != "$V_TAURI" ]]; then
+              echo "::error::El tag ($TAG_VER) no coincide con la versión configurada ($V_TAURI)."
+              exit 1
+            fi
+          fi
+
+          echo "version=$V_TAURI" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    name: Compilar instalador Windows (.msi)
+    needs: verificar-version
+    runs-on: windows-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Configurar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Instalar dependencias de frontend
+        working-directory: app
+        run: npm ci
+
+      - name: Compilar paquete MSI
+        working-directory: app
+        env:
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
+        run: npx tauri build --bundles msi
+
+      - name: Preparar artefacto MSI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          MSI_FILE=$(find app/src-tauri/target/release/bundle/msi -name "*.msi" | head -n 1)
+          if [[ -z "$MSI_FILE" ]]; then
+            echo "::error::No se encontró el archivo .msi generado."
+            exit 1
+          fi
+          cp "$MSI_FILE" "dist/Cuentas-Claras-${{ needs.verificar-version.outputs.version }}-windows-x64.msi"
+
+      - name: Subir artefacto Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: dist/*.msi
+          if-no-files-found: error
+
+  build-linux:
+    name: Compilar paquete Linux (.deb)
+    needs: verificar-version
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias del sistema para Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libdbus-1-dev \
+            pkg-config
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Configurar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Instalar dependencias de frontend
+        working-directory: app
+        run: npm ci
+
+      - name: Compilar paquete DEB
+        working-directory: app
+        env:
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
+        run: npx tauri build --bundles deb
+
+      - name: Preparar artefacto DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          DEB_FILE=$(find app/src-tauri/target/release/bundle/deb -name "*.deb" | head -n 1)
+          if [[ -z "$DEB_FILE" ]]; then
+            echo "::error::No se encontró el archivo .deb generado."
+            exit 1
+          fi
+          cp "$DEB_FILE" "dist/Cuentas-Claras-${{ needs.verificar-version.outputs.version }}-linux-amd64.deb"
+
+      - name: Subir artefacto Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux
+          path: dist/*.deb
+          if-no-files-found: error
+
+  build-android:
+    name: Compilar y firmar paquete Android (.apk)
+    needs: verificar-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Android SDK y NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "${SDK_DIR}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "${SDK_DIR}/platform-tools" >> "$GITHUB_PATH"
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+          "${SDKMANAGER}" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973"
+          echo "NDK_HOME=${SDK_DIR}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${SDK_DIR}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Configurar Rust con target Android (aarch64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Caché de Cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Instalar dependencias de frontend
+        working-directory: app
+        run: npm ci
+
+      - name: Inicializar proyecto Android de Tauri
+        working-directory: app
+        run: npx tauri android init --ci
+
+      - name: Compilar APK de producción (ARM64)
+        working-directory: app
+        env:
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
+        run: npx tauri android build --apk --target aarch64
+
+      - name: Alinear, firmar y verificar APK con keystore del equipo
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          RAW_APK=$(find app/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | sort | head -n 1)
+          if [[ -z "$RAW_APK" ]]; then
+            echo "::error::No se encontró el archivo .apk generado."
+            exit 1
+          fi
+
+          OUT_APK="dist/Cuentas-Claras-${{ needs.verificar-version.outputs.version }}-android-arm64.apk"
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/34.0.0"
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/cuentas-claras-release.keystore
+            "${BUILD_TOOLS}/zipalign" -p -f -v 4 "$RAW_APK" /tmp/aligned.apk
+            "${BUILD_TOOLS}/apksigner" sign \
+              --ks /tmp/cuentas-claras-release.keystore \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "$OUT_APK" \
+              /tmp/aligned.apk
+            "${BUILD_TOOLS}/apksigner" verify --verbose "$OUT_APK"
+          else
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "::error::Faltan los GitHub Secrets del keystore de Android (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+              exit 1
+            fi
+            echo "::warning::Ejecución manual sin keystore configurado; se empaqueta APK sin firma de producción."
+            cp "$RAW_APK" "$OUT_APK"
+          fi
+
+      - name: Limpiar archivos temporales de firma
+        if: always()
+        run: rm -f /tmp/cuentas-claras-release.keystore /tmp/aligned.apk
+
+      - name: Subir artefacto Android
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  publish-release:
+    name: Generar checksums y publicar GitHub Release
+    needs:
+      - verificar-version
+      - build-windows
+      - build-linux
+      - build-android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Descargar instaladores generados
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Incluir licencias y generar SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cp LICENSE THIRD-PARTY-NOTICES release-assets/
+          cd release-assets
+          sha256sum *.msi *.deb *.apk LICENSE THIRD-PARTY-NOTICES > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Subir paquete completo como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuentas-claras-release-${{ needs.verificar-version.outputs.version }}
+          path: release-assets/*
+
+      - name: Publicar GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Cuentas Claras ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/*.msi
+            release-assets/*.deb
+            release-assets/*.apk
+            release-assets/LICENSE
+            release-assets/THIRD-PARTY-NOTICES
+            release-assets/SHA256SUMS.txt

@@ -54,9 +54,16 @@ pub fn proyectar_categorias(
     eventos: &[EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
     let ordenados = ordenar_eventos_determinista(eventos);
-    let mut categorias = crate::categorias_historicas::catalogo_historico(&ordenados)?;
+    proyectar_categorias_ordenadas(&ordenados)
+}
+
+pub(crate) fn proyectar_categorias_ordenadas(
+    ordenados: &[&EventoLibro],
+) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
+    let mut categorias = crate::categorias_historicas::catalogo_historico(ordenados)?;
     let mut vistos = HashSet::new();
-    for ev in ordenados {
+
+    for &ev in ordenados {
         if !matches!(
             ev.tipo.as_str(),
             "CategoriaJerarquicaCreada"

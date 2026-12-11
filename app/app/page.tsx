@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/app/AppShell";
 import AvisosPresupuestoBanner from "@/app/AvisosPresupuestoBanner";
+import CompararPeriodos from "@/app/CompararPeriodos";
+import ExportarInformesCsv from "@/app/ExportarInformesCsv";
 import PantallaCategorias from "@/app/categorias";
 import PantallaInformeGastos from "@/app/informe-gastos";
 import PantallaPatrimonio from "@/app/patrimonio";
@@ -14,6 +16,8 @@ import DiagnosticoLibro from "@/app/diagnostico-libro";
 import PantallaSocial from "@/app/social";
 import SugerenciaCategoriaBanner from "@/app/SugerenciaCategoriaBanner";
 import PantallaTasas from "@/app/tasas";
+import PantallaInformes from "@/app/informes";
+import PantallaAcerca from "@/app/version";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
 import {
@@ -619,7 +623,7 @@ export default function MisCuentasPage() {
 
   if (vistaAuth !== "ninguna") {
     contenidoPantalla = (
-      <div className="page-view">
+      <div className="page-view page-view-auth">
         <AuthScreens
           vista={vistaAuth}
           usuario={usuarioSesion}
@@ -665,6 +669,8 @@ export default function MisCuentasPage() {
         onIr={() => irAPantalla("tasas")}
       />
     );
+  } else if (pantalla === "informes") {
+    contenidoPantalla = <PantallaInformes onIrTasas={() => irAPantalla("tasas")} />;
   } else if (pantalla === "tasas") {
     contenidoPantalla = (
       <PantallaTasas
@@ -696,6 +702,8 @@ export default function MisCuentasPage() {
         informeInicial={informeSyncPersonal}
       />
     );
+  } else if (pantalla === "version") {
+    contenidoPantalla = <PantallaAcerca />;  
   } else if (cuentaSeleccionadaId && cuentaSeleccionada && detalleCuenta) {
     contenidoPantalla = (
       <main className="page-view">
@@ -740,7 +748,6 @@ export default function MisCuentasPage() {
             Revisa el campo «{errorMovimiento.campo}»: {errorMovimiento.mensaje}
           </div>
         )}
-
 
         {/* Composición del saldo (Sección 2.3) */}
         <section className="section-block">
@@ -1539,6 +1546,18 @@ export default function MisCuentasPage() {
         />
       </div>
       {contenidoPantalla}
+      {["informe", "informes", "patrimonio"].includes(pantalla) && (
+        <ExportarInformesCsv
+          key={pantalla}
+          cuentas={resumen.cuentas}
+        />
+      )}
+      {["informe", "informes", "patrimonio"].includes(pantalla) && (
+        <CompararPeriodos
+          key={"comparacion-" + pantalla}
+          cuentas={resumen.cuentas}
+        />
+      )}
     </AppShell>
   );
 }
