@@ -18,6 +18,7 @@ Cuentas Claras permite gestionar cuentas personales multimoneda, movimientos, ta
 - **Entrega 7 (sincronización de gastos grupales):** descarga incremental de partes mediante `GET /cambios`, aplicación idempotente en cuentas personales elegidas por el usuario y conservación de partes pendientes. Los gastos registrados sin conexión se guardan en una cola y se reenvían con una clave de idempotencia; el libro personal permanece en el dispositivo. Ver [ADR 012](docs/adr/012-sincronizacion-libro-grupal.md) y [ADR 013](docs/adr/013-cola-gastos-idempotencia.md).
 - **Entrega 8 (respaldo y sincronización personal):** exportación e importación del libro por eventos, con cifrado opcional mediante frase de paso y fusión transaccional. La sincronización incremental usa Git o una carpeta compartida elegidos por el usuario, sin enviar el libro al servidor. Consulta la [guía de sincronización](docs/guia-sincronizacion-personal.md), el [formato de exportación](docs/formato-exportacion.md), la [ADR de cifrado](docs/adr/014-cifrado-respaldo-sincronizacion.md) y la [ADR de proyección y sincronización](docs/adr/015-libro-personal-sincronizado.md).
 - **Entrega 9 (categorías, presupuestos y sugerencias):** categorías jerárquicas compatibles con el historial, presupuestos mensuales, informes por categoría y sugerencias locales. La interfaz permite gestionar presupuestos, consultar informes y mostrar avisos al registrar gastos. Los cambios se conservan como eventos y participan en respaldos y sincronización. Ver [ADR 018](docs/adr/018-categorias-presupuestos-y-valoraciones.md), [ADR 021](docs/adr/021-sugerencias-y-avisos.md) y [verificación de la entrega 9](docs/entrega-9-verificacion.md).
+- **Entrega 10 (informes y distribución):** gráficas locales de patrimonio, gastos por categoría y evolución mensual, con filtros, detalle de tasas faltantes y datos decimales calculados en Rust. Incluye empaquetado para Windows, Linux y Android y configuración HTTPS del servidor. Consulta los [datos de las gráficas](docs/datos-graficas.md), la [verificación de la entrega 10](docs/entrega-10-verificacion.md), los [diagramas de arquitectura](docs/c4/README.md) y el [modelo de datos](docs/modelo-datos.md).
 - **Servidor:** PostgreSQL + Neon para funcionalidades sociales. Las cuentas, movimientos y saldos personales permanecen en SQLite local y no se envían al servidor.
 
 El libro personal sigue el flujo `Next.js → invoke() → Tauri/Rust → dominio → SQLite`. La sincronización de gastos grupales consulta la API Axum y aplica localmente las partes recibidas; no envía cuentas ni saldos personales. Las decisiones arquitectónicas están en [docs/adr](docs/adr/README.md).
@@ -104,9 +105,17 @@ En **Fish**, desde la raíz, carga el mismo archivo y ejecuta el servidor así:
 bash -c 'set -a; source server/.env; set +a; exec cargo run --manifest-path server/Cargo.toml'
 ```
 
-La base de pruebas `cuentas_claras_pruebas` se crea junto con la base principal. Los datos persisten en un volumen Docker. El archivo `.env` no se sube a Git. Para un despliegue futuro se puede configurar PostgreSQL administrado (ver [ADR 003](docs/adr/003-base-datos-postgresql-neon.md)).
+La base de pruebas `cuentas_claras_pruebas` se crea junto con la base principal. Los datos persisten en un volumen Docker. El archivo `.env` no se sube a Git. Para despliegue en producción se combina Docker en Render con PostgreSQL administrado en Neon y HTTPS automático (ver [ADR 003](docs/adr/003-base-datos-postgresql-neon.md) y [ADR 022](docs/adr/022-despliegue-servidor-https.md)).
 
-El servidor crea la tabla de usuarios y su índice único al iniciar; la conexión debe tener permisos para ello. Usar un secreto aleatorio real, no el ejemplo. Para Neon, usar la URL de conexión segura proporcionada por el proveedor. En un despliegue se requiere HTTPS mediante un proxy TLS; el servidor escucha solo en `127.0.0.1:8000`.
+El servidor lee de forma opcional `HOST` y `PORT` (por defecto `0.0.0.0` y `8000`; en `server/.env.example` se sugieren `HOST=127.0.0.1` y `PORT=8000` para desarrollo local). Al iniciar, crea la tabla de usuarios y su índice único; la conexión debe tener permisos para ello. Usar un secreto aleatorio real en `JWT_SECRET`, no un valor de ejemplo. Para Neon, usar la URL de conexión con `sslmode=require` proporcionada por el proveedor.
+
+En la aplicación Tauri, `CUENTAS_CLARAS_API_URL` define la dirección del servidor. En desarrollo local es opcional (toma `http://127.0.0.1:8000` por defecto y puede sobreescribirse en tiempo de ejecución). Al compilar instaladores de producción, debe exportarse con esquema `https://` para incrustarla en el binario mediante `option_env!`, sin incluir `DATABASE_URL` ni `JWT_SECRET` en `app/`:
+
+```bash
+# Compila la aplicación apuntando a un servidor remoto con HTTPS.
+cd app
+CUENTAS_CLARAS_API_URL="https://cuentas-claras-server-dbo7.onrender.com" npm run tauri build
+```
 
 Las rutas de autenticación y funciones compartidas están documentadas en [openapi.yaml](openapi.yaml). Para ejecutar las pruebas del servidor y las de PostgreSQL, desde la raíz y después de cargar `server/.env`:
 
@@ -136,6 +145,8 @@ En la aplicación, abrir **Conexión con el servidor · Entrega 1 → Probar con
 ## Pruebas y demostración
 
 En la [guía de pruebas](docs/pruebas/README.md) estan los comandos para correr las pruebas, lo que revisamos en cada una y cómo podemos repetir los ejemplos de las entregas pasadas. También explicamos dónde se guarda la bd local y cómo probar la aplicación sin conexión. Para la Entrega 9 añadimos las pruebas de categorías, presupuestos, valoraciones y sincronización de los eventos nuevos.
+
+Para la entrega 10, la [guía de informes](docs/datos-graficas.md) incluye el respaldo anual de prueba y el tratamiento de tasas faltantes. Los resultados de instalación y actualización por plataforma se registran en [verificación de la entrega 10](docs/entrega-10-verificacion.md).
 
 Las pruebas de dominio usan un repositorio en memoria. Las de persistencia y migración usan bases SQLite temporales; no reemplazan la base personal.
 

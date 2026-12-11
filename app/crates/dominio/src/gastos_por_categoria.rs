@@ -40,13 +40,16 @@ fn limites_del_periodo(
             let c = &historial[i];
 
             if let (Some(monto), Some(umbral)) = (&c.monto, c.umbral_aviso) {
-                activos.insert(c.categoria_id.clone(), PresupuestoMensual {
-                    categoria_id: c.categoria_id.clone(),
-                    categoria_nombre: c.categoria_nombre.clone(),
-                    monto: monto.clone(),
-                    umbral_aviso: umbral,
-                    vigente_desde: c.mes_vigencia.clone(),
-                });
+                activos.insert(
+                    c.categoria_id.clone(),
+                    PresupuestoMensual {
+                        categoria_id: c.categoria_id.clone(),
+                        categoria_nombre: c.categoria_nombre.clone(),
+                        monto: monto.clone(),
+                        umbral_aviso: umbral,
+                        vigente_desde: c.mes_vigencia.clone(),
+                    },
+                );
             } else {
                 // Si se quito el limite no lo arrastramos a otro mes
                 activos.remove(&c.categoria_id);
@@ -58,7 +61,10 @@ fn limites_del_periodo(
         let mut presupuestos: Vec<_> = activos.values().cloned().collect();
 
         presupuestos.sort_by_cached_key(|p| {
-            (normalizar_nombre_categoria(&p.categoria_nombre), p.categoria_id.clone())
+            (
+                normalizar_nombre_categoria(&p.categoria_nombre),
+                p.categoria_id.clone(),
+            )
         });
 
         resp.push(LimitesMesInforme { mes, presupuestos });
@@ -97,7 +103,6 @@ fn calcular_gastos_con_presupuesto(
     cuenta_id: Option<&str>,
     hoy: Option<NaiveDate>,
 ) -> Result<DatosGastosPorCategoria, ErrorDominio> {
-
     if rango.desde > rango.hasta {
         return Err(ErrorInformeGastos::RangoInvertido.into());
     }
@@ -110,7 +115,10 @@ fn calcular_gastos_con_presupuesto(
 
     let nombre = match id {
         Some(id) => {
-            let cta = datos.cuentas.iter().find(|c| c.id == id)
+            let cta = datos
+                .cuentas
+                .iter()
+                .find(|c| c.id == id)
                 .ok_or(ErrorInformeGastos::CuentaInexistente)?;
 
             Some(cta.nombre.as_str())
@@ -132,13 +140,21 @@ fn calcular_gastos_con_presupuesto(
 
     // No comparamos el limite mensual con los gastos de una sola cuenta
     let presupuestos = if id.is_none() && mes.is_some() {
-        limites.first().map(|m| m.presupuestos.as_slice()).unwrap_or(&[])
+        limites
+            .first()
+            .map(|m| m.presupuestos.as_slice())
+            .unwrap_or(&[])
     } else {
         &[]
     };
 
     let informe = construir_informe_gastos_historico(
-        rango, id, nombre, &datos.datos_gastos, presupuestos, mes,
+        rango,
+        id,
+        nombre,
+        &datos.datos_gastos,
+        presupuestos,
+        mes,
     )?;
 
     let faltantes = agrupar_avisos_gastos(&informe.tasas_faltantes)?;

@@ -19,6 +19,16 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
+      - name: Validar URL HTTPS del servidor
+        shell: bash
+        env:
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
+        run: |
+          case "$CUENTAS_CLARAS_API_URL" in
+            https://?*) ;;
+            *) echo "::error::Configura CUENTAS_CLARAS_API_URL con la URL HTTPS del servidor."; exit 1 ;;
+          esac
+
       - name: Validar versiones en Tauri, Cargo y package.json
         id: leer
         shell: bash
@@ -77,7 +87,7 @@ jobs:
       - name: Compilar paquete MSI
         working-directory: app
         env:
-          CUENTAS_CLARAS_API_URL: ${{ vars.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: npx tauri build --bundles msi
 
       - name: Preparar artefacto MSI
@@ -145,7 +155,7 @@ jobs:
       - name: Compilar paquete DEB
         working-directory: app
         env:
-          CUENTAS_CLARAS_API_URL: ${{ vars.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: npx tauri build --bundles deb
 
       - name: Preparar artefacto DEB
@@ -188,14 +198,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Instalar componentes de Android SDK y NDK
+      - name: Configurar Android SDK y NDK
+        shell: bash
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973"
-          echo "NDK_HOME=${ANDROID_HOME}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "${SDK_DIR}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "${SDK_DIR}/platform-tools" >> "$GITHUB_PATH"
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+          "${SDKMANAGER}" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973"
+          echo "NDK_HOME=${SDK_DIR}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${SDK_DIR}/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - name: Configurar Rust con target Android (aarch64)
         uses: dtolnay/rust-toolchain@stable
@@ -218,7 +234,7 @@ jobs:
       - name: Compilar APK de producción (ARM64)
         working-directory: app
         env:
-          CUENTAS_CLARAS_API_URL: ${{ vars.CUENTAS_CLARAS_API_URL }}
+          CUENTAS_CLARAS_API_URL: ${{ secrets.CUENTAS_CLARAS_API_URL || vars.CUENTAS_CLARAS_API_URL }}
         run: npx tauri android build --apk --target aarch64
 
       - name: Alinear, firmar y verificar APK con keystore del equipo

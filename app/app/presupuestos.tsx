@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 
+import { textoAccesibleBarraPresupuesto } from "@/lib/accesibilidad";
 import { formatearMontoLocal } from "@/lib/money";
 import { opcionesActivas } from "@/lib/opcionesCategoria";
 import {
@@ -315,7 +316,7 @@ export default function PantallaPresupuestos({
         </div>
       </section>
 
-      {/* SELECTOR DE MES */}
+      {/* SELECTOR DE MES (mes mostrado una sola vez y controles alineados) */}
       <section
         className="card budget-toolbar-card"
         aria-label="Selector de mes de consulta"
@@ -324,39 +325,37 @@ export default function PantallaPresupuestos({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
+            aria-label="Consultar mes anterior"
             onClick={() => setMes((actual) => desplazarMes(actual, -1))}
             disabled={!mes || cargando}
           >
-            ← Mes anterior
+            ← Anterior
           </button>
 
           <div className="budget-month-picker">
-            <label htmlFor="mes-presupuesto" className="sr-only">
-              Mes del presupuesto
+            <label htmlFor="mes-presupuesto" className="budget-month-label">
+              Mes
             </label>
             <input
               id="mes-presupuesto"
               type="month"
-              className="form-control"
+              className="form-control budget-month-input"
+              aria-label="Mes del presupuesto"
               value={mes}
               onChange={(e) => {
                 if (e.target.value) setMes(e.target.value);
               }}
             />
-            {mes && (
-              <span className="budget-month-caption">
-                {formatearMesLegible(mes)}
-              </span>
-            )}
           </div>
 
           <button
             type="button"
             className="btn btn-secondary btn-sm"
+            aria-label="Consultar mes siguiente"
             onClick={() => setMes((actual) => desplazarMes(actual, 1))}
             disabled={!mes || cargando}
           >
-            Mes siguiente →
+            Siguiente →
           </button>
 
           {mesActual && mes !== mesActual && (
@@ -365,7 +364,7 @@ export default function PantallaPresupuestos({
               className="btn btn-ghost btn-sm"
               onClick={() => setMes(mesActual)}
             >
-              Volver al mes actual
+              Mes actual
             </button>
           )}
         </div>
@@ -387,8 +386,17 @@ export default function PantallaPresupuestos({
       )}
 
       {errorGeneral && (
-        <div className="error-alert" role="alert">
-          Revisa el campo «{errorGeneral.campo}»: {errorGeneral.mensaje}
+        <div className="error-alert error-alert-with-action" role="alert">
+          <span>
+            Revisa el campo «{errorGeneral.campo}»: {errorGeneral.mensaje}
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            onClick={() => setVersion((v) => v + 1)}
+          >
+            Reintentar
+          </button>
         </div>
       )}
 
@@ -546,8 +554,9 @@ export default function PantallaPresupuestos({
         </div>
 
         {cargando ? (
-          <div className="card">
-            <p className="field-hint">Calculando avance de presupuestos…</p>
+          <div className="status-loading-card" role="status" aria-live="polite">
+            <span className="status-loading-dot" aria-hidden="true" />
+            <span>Calculando avance de presupuestos…</span>
           </div>
         ) : avances.length === 0 ? (
           <div className="empty-state">
@@ -654,7 +663,16 @@ export default function PantallaPresupuestos({
                         className={vista.claseBarra ?? "budget-bar-fill"}
                         value={vista.anchoBarra ?? 0}
                         max={100}
-                        aria-label={`Avance del presupuesto de ${nombreVisible}: ${resultado.porcentajeMostrado}%`}
+                        aria-label={textoAccesibleBarraPresupuesto({
+                          categoria: nombreVisible,
+                          gastadoFormateado: formatearMontoLocal(
+                            resultado.gastadoEnBase.cantidad,
+                            obtenerSimbolo(resultado.gastadoEnBase.moneda),
+                          ),
+                          limiteFormateado: limiteFmt,
+                          porcentajeMostrado: resultado.porcentajeMostrado,
+                          estadoEtiqueta: vista.etiquetaEstado,
+                        })}
                       />
 
                       {resultado.estado === "excedido" &&

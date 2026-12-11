@@ -1,7 +1,7 @@
 use crate::proyeccion::EstadoCuentaInterno;
 use crate::{
-    ErrorDominio, EventoLibro, Moneda, Monto, MovimientoVista, buscar_moneda_en,
-    error_libro, id_derivado_evento_servidor, sumar_exacto,
+    ErrorDominio, EventoLibro, Moneda, Monto, MovimientoVista, buscar_moneda_en, error_libro,
+    id_derivado_evento_servidor, sumar_exacto,
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -36,15 +36,12 @@ fn revisar_monto(
     cta: &EstadoCuentaInterno,
     monedas: &[Moneda],
 ) -> Result<Decimal, ErrorDominio> {
-
     if monto.moneda() != cta.moneda {
         return Err(error_transferencia());
     }
 
     let moneda = buscar_moneda_en(&cta.moneda, monedas)?;
-    let dato = Monto::desde_str_con_moneda(
-        &monto.cantidad().to_string(), &moneda, "monto", false,
-    )?;
+    let dato = Monto::desde_str_con_moneda(&monto.cantidad().to_string(), &moneda, "monto", false)?;
 
     Ok(dato.cantidad())
 }
@@ -54,7 +51,10 @@ fn producto_exacto(a: Decimal, b: Decimal) -> Result<Decimal, ErrorDominio> {
     let a = a.normalize();
     let b = b.normalize();
 
-    let mantisa = a.mantissa().checked_mul(b.mantissa()).ok_or_else(error_transferencia)?;
+    let mantisa = a
+        .mantissa()
+        .checked_mul(b.mantissa())
+        .ok_or_else(error_transferencia)?;
 
     if a.scale() + b.scale() > 28 || mantisa > Decimal::MAX.mantissa() {
         return Err(error_transferencia());
@@ -71,7 +71,6 @@ fn guardar_parte(
     cant: Decimal,
     moneda: &Moneda,
 ) -> Result<(), ErrorDominio> {
-
     cta.transferencias = sumar_exacto(cta.transferencias, cant)?;
 
     let dec = moneda.decimales as usize;
@@ -102,9 +101,8 @@ pub(crate) fn aplicar_transferencia(
     monedas: &[Moneda],
     ids: &mut HashSet<String>,
 ) -> Result<(), ErrorDominio> {
-
-    let d: DatosTransferenciaRegistrada = serde_json::from_str(&ev.datos_json)
-        .map_err(|_| error_transferencia())?;
+    let d: DatosTransferenciaRegistrada =
+        serde_json::from_str(&ev.datos_json).map_err(|_| error_transferencia())?;
 
     // No podemos transferir a la misma cuenta
     if d.cuenta_origen == d.cuenta_destino
@@ -117,8 +115,7 @@ pub(crate) fn aplicar_transferencia(
     let origen = cuentas.get(&d.cuenta_origen).ok_or_else(error_libro)?;
     let destino = cuentas.get(&d.cuenta_destino).ok_or_else(error_libro)?;
 
-    let dia = NaiveDate::parse_from_str(&d.fecha, "%Y-%m-%d")
-        .map_err(|_| error_transferencia())?;
+    let dia = NaiveDate::parse_from_str(&d.fecha, "%Y-%m-%d").map_err(|_| error_transferencia())?;
 
     if dia.format("%Y-%m-%d").to_string() != d.fecha
         || d.fecha < origen.fecha_creacion
@@ -134,7 +131,8 @@ pub(crate) fn aplicar_transferencia(
     let den = d.tasa.denominador;
 
     // Si las monedas son iguales sale y entra lo mismo
-    if num <= Decimal::ZERO || den <= Decimal::ZERO
+    if num <= Decimal::ZERO
+        || den <= Decimal::ZERO
         || (origen.moneda == destino.moneda && (sale != entra || num != den))
     {
         return Err(error_transferencia());

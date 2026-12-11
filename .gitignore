@@ -87,3 +87,9 @@ Thumbs.db
 
 coverage/
 *.profraw
+.neon
+
+# Configuración local de Codex y sus skills
+/.codex/
+/.agents/
+/skills-lock.json

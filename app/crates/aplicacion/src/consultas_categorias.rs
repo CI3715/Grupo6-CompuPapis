@@ -28,11 +28,16 @@ fn cumple(
         return false;
     }
 
-    if let Some(t) = tipo && &c.tipo != t {
+    if let Some(t) = tipo
+        && &c.tipo != t
+    {
         return false;
     }
 
-    if let Some(id) = id && c.id != id && c.padre_id.as_deref() != Some(id) {
+    if let Some(id) = id
+        && c.id != id
+        && c.padre_id.as_deref() != Some(id)
+    {
         return false;
     }
 

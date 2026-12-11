@@ -1,6 +1,6 @@
 use crate::{
-    CierreSaldosMensual, ErrorDominio, Moneda, TasaCambio,
-    convertir_monto_a_base, error_libro, sumar_exacto,
+    CierreSaldosMensual, ErrorDominio, Moneda, TasaCambio, convertir_monto_a_base, error_libro,
+    sumar_exacto,
 };
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
@@ -28,7 +28,6 @@ pub(crate) fn valorar_cierre(
     base: &Moneda,
     tasas: &[TasaCambio],
 ) -> Result<ValoracionCierre, ErrorDominio> {
-
     let mut resp = ValoracionCierre::default();
     let mut saldos = BTreeMap::new();
 
@@ -42,7 +41,6 @@ pub(crate) fn valorar_cierre(
 
     // Pasamos los saldos a la moneda base
     for (moneda, saldo) in saldos {
-
         let mut dato = SubtotalCierre {
             saldo,
             en_base: None,
@@ -50,9 +48,7 @@ pub(crate) fn valorar_cierre(
             inversa: false,
         };
 
-        let conversion = convertir_monto_a_base(
-            saldo, &moneda, &base.codigo, cierre.fecha, tasas,
-        );
+        let conversion = convertir_monto_a_base(saldo, &moneda, &base.codigo, cierre.fecha, tasas);
 
         match conversion {
             Ok((valor, tasa, inversa)) => {
@@ -84,7 +80,6 @@ pub(crate) fn valorar_cierre(
 
     // Sacamos el valor de cada cuenta con la tasa que usamos antes
     for cta in &cierre.cuentas {
-
         let dato = match resp.por_moneda.get(&cta.moneda) {
             Some(d) => d,
             None => return Err(error_libro()),
@@ -93,15 +88,13 @@ pub(crate) fn valorar_cierre(
         let mut valor = None;
 
         if dato.en_base.is_some() {
-
             let tasas = match &dato.tasa {
                 Some(t) => std::slice::from_ref(t),
                 None => &[],
             };
 
-            let (monto, _, _) = convertir_monto_a_base(
-                cta.saldo, &cta.moneda, &base.codigo, cierre.fecha, tasas,
-            )?;
+            let (monto, _, _) =
+                convertir_monto_a_base(cta.saldo, &cta.moneda, &base.codigo, cierre.fecha, tasas)?;
 
             valor = Some(monto);
         }

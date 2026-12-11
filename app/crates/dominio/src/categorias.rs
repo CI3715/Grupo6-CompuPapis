@@ -60,7 +60,6 @@ pub fn proyectar_categorias(
 pub(crate) fn proyectar_categorias_ordenadas(
     ordenados: &[&EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
-
     let mut categorias = crate::categorias_historicas::catalogo_historico(ordenados)?;
     let mut vistos = HashSet::new();
 

@@ -1,7 +1,7 @@
 //! Caso de uso para consultar el informe jerárquico de gastos por categoría.
 
-use crate::gasto_mensual::RepositorioValoracionesGasto;
 use crate::consultas_informes::consultar_gastos_por_categoria;
+use crate::gasto_mensual::RepositorioValoracionesGasto;
 use chrono::Local;
 use cuentas_claras_dominio::{
     Cuenta, ErrorDominio, ErrorGastoMensual, ErrorInformeGastos, EventoLibro, GastoVigenteLibro,

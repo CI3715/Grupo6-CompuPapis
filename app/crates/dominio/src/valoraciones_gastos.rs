@@ -73,7 +73,6 @@ impl HistorialValoraciones {
         Ok(())
     }
 
-
     pub(crate) fn registrar_movimiento(&mut self, id: &str, orden: usize) {
         self.movimientos.insert(id.to_string(), orden);
     }
@@ -108,12 +107,7 @@ impl HistorialValoraciones {
             let pos = self.indices.get(id).ok_or_else(error_libro)?;
             let tasa = &self.tasas[*pos].tasa;
 
-            return buscar_tasa_aplicable(
-                moneda,
-                base,
-                fecha,
-                std::slice::from_ref(tasa),
-            );
+            return buscar_tasa_aplicable(moneda, base, fecha, std::slice::from_ref(tasa));
         }
 
         let mut primera: Option<&RegistroTasa> = None;
@@ -254,7 +248,6 @@ impl HistorialValoraciones {
         eventos: &[EventoLibro],
         cuentas: &HashMap<String, EstadoCuentaInterno>,
     ) -> Result<(), ErrorDominio> {
-
         let mut hay_valoraciones = false;
 
         for ev in eventos {
@@ -329,9 +322,8 @@ impl HistorialValoraciones {
             }
 
             // La tasa puede haber sido eliminada pero igual debemos conservarla
-            let resultado = buscar_tasa_aplicable(
-                moneda, &d.moneda_base, dia, std::slice::from_ref(tasa),
-            );
+            let resultado =
+                buscar_tasa_aplicable(moneda, &d.moneda_base, dia, std::slice::from_ref(tasa));
 
             if resultado.is_err() {
                 return Err(error_valoracion());
@@ -349,10 +341,12 @@ impl HistorialValoraciones {
 
 // Creamos las valoraciones que aun no tienen su evento
 pub fn fijaciones_faltantes(eventos: &[EventoLibro]) -> Result<Vec<EventoLibro>, ErrorDominio> {
-    if !eventos
-        .iter()
-        .any(|e| matches!(e.tipo.as_str(), "TasaRegistrada" | "ValoracionGastoFijada" | "ValoracionIngresoFijada"))
-    {
+    if !eventos.iter().any(|e| {
+        matches!(
+            e.tipo.as_str(),
+            "TasaRegistrada" | "ValoracionGastoFijada" | "ValoracionIngresoFijada"
+        )
+    }) {
         return Ok(Vec::new());
     }
 
@@ -433,11 +427,16 @@ mod pruebas_busqueda_tasas {
         let fecha = NaiveDate::from_ymd_opt(2026, 10, 20).unwrap();
 
         h.registrar_movimiento("antes", 1);
-        h.registrar_tasa(&tasa("inversa", "USD", "EUR", "2026-10-18"), 2).unwrap();
-        h.registrar_tasa(&tasa("directa", "EUR", "USD", "2026-10-15"), 3).unwrap();
-        h.registrar_tasa(&tasa("otra", "EUR", "VES", "2026-10-20"), 4).unwrap();
-        h.registrar_tasa(&tasa("directa2", "EUR", "USD", "2026-10-15"), 5).unwrap();
-        h.registrar_tasa(&tasa("posterior", "EUR", "USD", "2026-10-21"), 6).unwrap();
+        h.registrar_tasa(&tasa("inversa", "USD", "EUR", "2026-10-18"), 2)
+            .unwrap();
+        h.registrar_tasa(&tasa("directa", "EUR", "USD", "2026-10-15"), 3)
+            .unwrap();
+        h.registrar_tasa(&tasa("otra", "EUR", "VES", "2026-10-20"), 4)
+            .unwrap();
+        h.registrar_tasa(&tasa("directa2", "EUR", "USD", "2026-10-15"), 5)
+            .unwrap();
+        h.registrar_tasa(&tasa("posterior", "EUR", "USD", "2026-10-21"), 6)
+            .unwrap();
         h.registrar_movimiento("durante", 7);
         h.retirar_tasa("directa2", 8).unwrap();
         h.retirar_tasa("directa", 9).unwrap();
@@ -459,7 +458,9 @@ mod pruebas_busqueda_tasas {
         assert!(t.inversa);
 
         // Si no hay tasa para el par entonces seguimos avisando que falta
-        let e = h.buscar_movimiento("despues", "EUR", fecha, "GBP").unwrap_err();
+        let e = h
+            .buscar_movimiento("despues", "EUR", fecha, "GBP")
+            .unwrap_err();
         assert_eq!(e.campo, "tasa");
     }
 }

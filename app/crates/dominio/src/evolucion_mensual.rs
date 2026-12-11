@@ -1,9 +1,8 @@
-
+use crate::patrimonio::convertir_con_tasa_aplicada;
 use crate::{
     DatosInformes, ErrorDominio, FiltroInforme, MovimientoInforme, RangoFechasInforme,
     TipoMovimiento, buscar_moneda_en, sumar_exacto,
 };
-use crate::patrimonio::convertir_con_tasa_aplicada;
 use chrono::{Datelike, Duration, NaiveDate};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
@@ -56,10 +55,7 @@ fn numero_mes(fecha: NaiveDate) -> i32 {
     fecha.year() * 12 + fecha.month0() as i32
 }
 
-fn preparar_meses(
-    desde: NaiveDate,
-    hasta: NaiveDate,
-) -> Vec<MesEvolucion> {
+fn preparar_meses(desde: NaiveDate, hasta: NaiveDate) -> Vec<MesEvolucion> {
     let mut meses = Vec::new();
     let mut dia = desde;
 

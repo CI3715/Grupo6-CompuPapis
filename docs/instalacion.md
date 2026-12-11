@@ -117,15 +117,14 @@ El workflow `.github/workflows/release.yml` genera automáticamente los tres ins
    - `ANDROID_KEYSTORE_PASSWORD`: contraseña del keystore.
    - `ANDROID_KEY_ALIAS`: alias de la llave (por ejemplo, `cuentas-claras`).
    - `ANDROID_KEY_PASSWORD`: contraseña de la llave.
-4. Opcionalmente, registrar la variable de producción en **Settings → Secrets and variables → Actions → Variables**:
-   - `CUENTAS_CLARAS_API_URL`: URL HTTPS del servidor de producción desplegado.
+4. Configurar obligatoriamente `CUENTAS_CLARAS_API_URL` como secreto de repositorio o variable en **Settings → Secrets and variables → Actions**. Para este despliegue la URL pública es `https://cuentas-claras-server-dbo7.onrender.com` (sin barra final). Ambos workflows de publicación requieren una URL HTTPS; la compilación la incorpora en la aplicación. Nunca colocar `DATABASE_URL` ni `JWT_SECRET` en los secretos de compilación del cliente.
 
 ### 6.2. Disparar una publicación
 
 1. Verificar que `app/src-tauri/tauri.conf.json`, `app/src-tauri/Cargo.toml` y `app/package.json` tengan la misma versión (por ejemplo, `1.0.0`).
-2. Crear y subir el tag desde el commit final aprobado en `main` o `dev`:
+2. Desde el commit final aprobado en `main`, crear y subir el tag que coincida con la nueva versión acordada. Por ejemplo, si se decide `1.0.1` y todavía no existe:
 
-    git tag v1.0.0
-    git push origin v1.0.0
+    git tag v1.0.1
+    git push origin v1.0.1
 
 3. GitHub Actions compilará `.msi`, `.deb` y `.apk` firmada, generará `SHA256SUMS.txt` y publicará el GitHub Release automáticamente.

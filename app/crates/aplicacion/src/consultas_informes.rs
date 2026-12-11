@@ -1,15 +1,14 @@
+use chrono::NaiveDate;
 use cuentas_claras_dominio::{
     DatosEvolucionMensual, DatosGastosPorCategoria, DatosInformes, DatosPatrimonioMensual,
     ErrorDominio, FiltroInforme, RangoFechasInforme, RepositorioEventos,
-    calcular_evolucion_mensual, calcular_evolucion_mensual_filtrada,
-    calcular_gastos_por_categoria, calcular_gastos_por_categoria_filtrada, calcular_saldos_mensuales,
+    calcular_evolucion_mensual, calcular_evolucion_mensual_filtrada, calcular_gastos_por_categoria,
+    calcular_gastos_por_categoria_filtrada, calcular_saldos_mensuales,
     calcular_saldos_mensuales_filtrados, reconstruir_datos_informes,
 };
-use chrono::NaiveDate;
 pub fn consultar_datos_informes_locales<R: RepositorioEventos>(
     repo: &R,
 ) -> Result<DatosInformes, ErrorDominio> {
-
     // Leemos todo el libro
     let eventos = match repo.obtener_eventos() {
         Ok(datos) => datos,
@@ -60,7 +59,6 @@ pub fn consultar_saldos_mensuales_filtrados<R: RepositorioEventos>(
     cuenta_id: Option<&str>,
     hoy: NaiveDate,
 ) -> Result<DatosPatrimonioMensual, ErrorDominio> {
-
     let filtro = FiltroInforme::desde_opciones_mensuales(desde, hasta, cuenta_id, hoy)?;
 
     // Leemos el libro
@@ -77,7 +75,6 @@ pub fn consultar_evolucion_mensual_filtrada<R: RepositorioEventos>(
     cuenta_id: Option<&str>,
     hoy: NaiveDate,
 ) -> Result<DatosEvolucionMensual, ErrorDominio> {
-
     let filtro = FiltroInforme::desde_opciones_mensuales(desde, hasta, cuenta_id, hoy)?;
     let datos = consultar_datos_informes_locales(repo)?;
 
@@ -92,7 +89,6 @@ pub fn consultar_gastos_por_categoria_filtrados<R: RepositorioEventos>(
     cuenta_id: Option<&str>,
     hoy: NaiveDate,
 ) -> Result<DatosGastosPorCategoria, ErrorDominio> {
-
     let filtro = FiltroInforme::desde_opciones(desde, hasta, cuenta_id, hoy)?;
     let datos = consultar_datos_informes_locales(repo)?;
 

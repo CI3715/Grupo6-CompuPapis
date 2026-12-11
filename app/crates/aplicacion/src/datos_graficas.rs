@@ -4,8 +4,8 @@ use crate::consultas_informes::{
 };
 use chrono::NaiveDate;
 use cuentas_claras_dominio::{
-    CierreSaldosMensual, ErrorDominio, EstadoPresupuesto, PresupuestoEnInforme,
-    RepositorioEventos, ResultadoAvancePresupuesto, TasaFaltanteInforme, TasasFaltantesMes,
+    CierreSaldosMensual, ErrorDominio, EstadoPresupuesto, PresupuestoEnInforme, RepositorioEventos,
+    ResultadoAvancePresupuesto, TasaFaltanteInforme, TasasFaltantesMes,
 };
 use serde_json::{Value, json};
 
@@ -56,7 +56,6 @@ pub fn consultar_grafica_patrimonio<R: RepositorioEventos>(
     cuenta_id: Option<&str>,
     hoy: NaiveDate,
 ) -> Result<Value, ErrorDominio> {
-
     let datos = consultar_saldos_mensuales_filtrados(repo, desde, hasta, cuenta_id, hoy)?;
     let mut evolucion = Vec::new();
     let mut sin_datos = datos.saldo_al_final.cuentas.is_empty();
@@ -76,8 +75,12 @@ pub fn consultar_grafica_patrimonio<R: RepositorioEventos>(
 
     // Guardamos tambien los saldos en la moneda de cada cuenta
     for cta in &cierre.cuentas {
-        let valor = cierre.valoracion.por_cuenta.get(&cta.cuenta_id)
-            .copied().flatten();
+        let valor = cierre
+            .valoracion
+            .por_cuenta
+            .get(&cta.cuenta_id)
+            .copied()
+            .flatten();
 
         cuentas.push(json!({
             "id": cta.cuenta_id,
@@ -118,7 +121,6 @@ pub fn consultar_grafica_evolucion<R: RepositorioEventos>(
     cuenta_id: Option<&str>,
     hoy: NaiveDate,
 ) -> Result<Value, ErrorDominio> {
-
     let datos = consultar_evolucion_mensual_filtrada(repo, desde, hasta, cuenta_id, hoy)?;
     let mut meses = Vec::new();
     let mut sin_datos = true;
@@ -184,19 +186,27 @@ fn datos_presupuesto(p: Option<&PresupuestoEnInforme>, base: &str) -> Value {
     }
 
     let (estado, gastado, faltantes) = match &p.resultado {
-        ResultadoAvancePresupuesto::Calculado { estado, gastado_en_base, .. } => {
+        ResultadoAvancePresupuesto::Calculado {
+            estado,
+            gastado_en_base,
+            ..
+        } => {
             let estado = match estado {
                 EstadoPresupuesto::EnOrden => "normal",
                 EstadoPresupuesto::CercaDelLimite => "riesgo",
                 EstadoPresupuesto::Excedido => "excedido",
             };
 
-            (Some(estado), Some(gastado_en_base.cantidad().to_string()), Vec::new())
+            (
+                Some(estado),
+                Some(gastado_en_base.cantidad().to_string()),
+                Vec::new(),
+            )
         }
 
-        ResultadoAvancePresupuesto::PendientePorTasasFaltantes { tasas_faltantes, .. } => {
-            (None, None, tasas_faltantes.clone())
-        }
+        ResultadoAvancePresupuesto::PendientePorTasasFaltantes {
+            tasas_faltantes, ..
+        } => (None, None, tasas_faltantes.clone()),
     };
 
     json!({
@@ -217,7 +227,6 @@ pub fn consultar_grafica_gastos<R: RepositorioEventos>(
     cuenta_id: Option<&str>,
     hoy: NaiveDate,
 ) -> Result<Value, ErrorDominio> {
-
     let datos = consultar_gastos_por_categoria_filtrados(repo, desde, hasta, cuenta_id, hoy)?;
     let informe = &datos.informe;
     let base = &informe.moneda_base;

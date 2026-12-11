@@ -25,7 +25,7 @@ Módulos recientes verificados dentro de esta regla: `patrimonio`, `valoracion_p
 
 ## 3. Protocolo de pruebas de instalación limpia y actualización
 
-Al generar el Release candidato (`v1.0.0`), se ejecutan estas dos pruebas en cada plataforma y se registra el resultado en la tabla:
+Al generar un candidato de instalación con la versión acordada, se ejecutan estas dos pruebas en cada plataforma y se registra el resultado en la tabla:
 
 ### 3.1. Prueba de instalación limpia (`RNF-12`)
 1. Descargar el instalador y `SHA256SUMS.txt` desde GitHub Releases y verificar la suma SHA-256.
@@ -44,3 +44,7 @@ Al generar el Release candidato (`v1.0.0`), se ejecutan estas dos pruebas en cad
 | Windows (x64) | `.msi` | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Maikel |
 | Linux Debian/Ubuntu (amd64) | `.deb` | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Equipo (Linux) |
 | Android (arm64) | `.apk` firmado | Pendiente al publicar Release | Pendiente al publicar Release | Pendiente | Equipo (Android) |
+
+## 4. Estado del despliegue HTTPS
+
+El servicio en Render respondió `ok` en `https://cuentas-claras-server-dbo7.onrender.com/ping`; la rama desplegada era `integration/e10-final` (commit `41b4f0e`). Neon respondió `SELECT 1` mediante HTTPS y se configuró `CUENTAS_CLARAS_API_URL` en Actions. Después se inició la aplicación Tauri de desarrollo con esa URL y el botón **Probar conexión** mostró `Servidor Cuentas Claras activo` (v0.1.0; respuestas observadas de 296 ms y 351 ms). La interfaz mostró las cuentas locales tras iniciar sesión. Esto confirma el ping desde Tauri y el uso del libro local; no acredita por sí solo que registro o autenticación hayan consultado y persistido datos en Neon. Las instalaciones limpias y actualizaciones por plataforma siguen pendientes y deben registrarse al ejecutarlas.
