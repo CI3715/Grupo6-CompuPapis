@@ -325,11 +325,12 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
             }
             continue;
         }
-        let fecha_registro = ev
-            .momento_registro
-            .with_timezone(&Local)
-            .date_naive()
-            .to_string();
+        let fecha_registro = || {
+            ev.momento_registro
+                .with_timezone(&Local)
+                .date_naive()
+                .to_string()
+        };
         match ev.tipo.as_str() {
             "MonedaCreada" => {
                 let m: Moneda = match serde_json::from_str(&ev.datos_json) {
@@ -448,7 +449,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                         tipo: d.tipo,
                         moneda: inicial.moneda().to_string(),
                         inicial: inicial.cantidad(),
-                        fecha_creacion: fecha_registro,
+                        fecha_creacion: fecha_registro(),
                         ingresos: Decimal::ZERO,
                         gastos: Decimal::ZERO,
                         ajustes: Decimal::ZERO,
@@ -482,7 +483,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                                 false,
                             )
                             .map_err(|_| error_libro())?,
-                            fecha: fecha_registro,
+                            fecha: fecha_registro(),
                             categoria: d.categoria,
                             categoria_id: None,
                             nota: d.nota,
@@ -504,14 +505,13 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 {
                     return Err(error_libro());
                 }
-                let cant = Monto::desde_str_con_moneda(
-                    &d.monto.cantidad().to_string(),
-                    &moneda,
-                    "monto",
-                    false,
-                )
-                .map_err(|_| error_libro())?
-                .cantidad();
+                let cant = d.monto.cantidad();
+
+                if cant <= Decimal::ZERO || cant.scale() > moneda.decimales {
+                    return Err(error_libro());
+                }
+
+                let cant = cant.round_dp(moneda.decimales);
                 historial_valoraciones.registrar_movimiento(&d.movimiento_id, orden);
                 let (tipo, firmado) = match d.tipo {
                     TipoMovimiento::Ingreso => {
@@ -588,7 +588,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                             )
                             .map_err(|_| error_libro())?,
                             diferencia: d.monto_ajuste,
-                            fecha: fecha_registro,
+                            fecha: fecha_registro(),
                             nota: "Ajuste histórico".into(),
                         }
                     }

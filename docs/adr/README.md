@@ -27,6 +27,10 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 025: gráfica del historial de tasas](025-grafica-historial-tasas.md)
 - [ADR 023: comparación entre períodos](023-comparacion-periodos.md)
 - [ADR 024: simplificación de deudas](024-simplificar-deudas.md)
+- [ADR 029: migraciones de SQLite](029-migraciones-sqlite.md)
+- [ADR 026: integridad de SQLite](026-integridad-sqlite.md)
+- [ADR 027: índices de PostgreSQL](027-indices-postgresql.md)
+- [ADR 028: concurrencia en SQLite](028-concurrencia-sqlite.md)
 
 
 ## Documentación técnica complementaria
