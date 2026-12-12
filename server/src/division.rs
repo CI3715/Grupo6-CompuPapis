@@ -120,19 +120,40 @@ pub fn dividir(
         })
         .collect();
     let residuo = total - partes.iter().sum::<i64>();
+
+    // En repartos porcentuales, un participante con 0 %
+    // nunca debe recibir céntimos residuales.
+    let elegibles: Vec<usize> = valores
+        .iter()
+        .enumerate()
+        .filter_map(|(i, valor)| {
+            if matches!(regla, Regla::Porcentajes) && *valor == 0 {
+                None
+            } else {
+                Some(i)
+            }
+        })
+        .collect();
+
+    let mut recibieron_residuo = vec![false; orden.len()];
+
+    for i in elegibles.into_iter().take(residuo as usize) {
+        partes[i] += 1;
+        recibieron_residuo[i] = true;
+    }
+
     let mut result = Vec::with_capacity(orden.len());
+
     for (i, p) in orden.iter().enumerate() {
-        let extra = (i as i64) < residuo;
-        if extra {
-            partes[i] += 1;
-        }
         result.push(Parte {
             usuario_id: p.usuario_id,
             monto: formato(partes[i]),
-            recibio_residuo: extra,
+            recibio_residuo: recibieron_residuo[i],
         });
     }
+
     Ok(result)
+
 }
 #[cfg(test)]
 mod tests {
@@ -143,6 +164,39 @@ mod tests {
             nombre_usuario: n.into(),
             valor: v.map(str::to_owned),
         }
+    }
+    #[test]
+    fn porcentaje_cero_no_recibe_residuo() {
+        let participantes = [
+            p("ana", Some("0")),
+            p("beto", Some("33.33")),
+            p("carla", Some("66.67")),
+        ];
+
+        let partes = dividir(
+            "0.01",
+            &Regla::Porcentajes,
+            &participantes,
+        )
+        .unwrap();
+
+        // El orden es alfabético: ana, beto, carla.
+        assert_eq!(partes[0].monto, "0.00");
+        assert!(!partes[0].recibio_residuo);
+
+        // El céntimo debe asignarse a alguien con porcentaje positivo.
+        assert_eq!(partes[1].monto, "0.01");
+        assert!(partes[1].recibio_residuo);
+
+        assert_eq!(partes[2].monto, "0.00");
+
+        // El reparto debe conservar exactamente el monto original.
+        let total: i64 = partes
+            .iter()
+            .map(|parte| centesimas(&parte.monto).unwrap())
+            .sum();
+
+        assert_eq!(total, 1);
     }
     #[test]
     fn ejemplos_y_residuos() {
