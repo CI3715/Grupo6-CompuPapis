@@ -1,21 +1,25 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import LogoCuentasClaras from "@/app/LogoCuentasClaras";
 import type { EstadoSincronizacion } from "@/app/sincronizacion";
 import type { UsuarioSesion } from "@/app/authSection";
+import {
+  rutaDeAuth,
+  rutaDePantalla,
+  TITULOS_AUTH,
+  TITULOS_PANTALLA,
+  type VistaAuthRuta,
+} from "@/lib/rutas";
 import type { Pantalla } from "@/lib/tipos";
 import { formatearFechaHora } from "@/lib/utilidades";
 
 interface AppShellProps {
   pantallaActual: Pantalla;
-  onCambiarPantalla: (destino: Pantalla) => void;
   usuario: UsuarioSesion | null;
   sesionVencida: boolean;
-  vistaAuth: "ninguna" | "login" | "registro" | "perfil";
-  onCambiarVistaAuth: (
-    vista: "ninguna" | "login" | "registro" | "perfil",
-  ) => void;
+  vistaAuth: VistaAuthRuta;
   onCerrarSesion: () => void;
   sincronizacion?: EstadoSincronizacion;
   estadoServidor: string;
@@ -261,7 +265,7 @@ const ITEMS_NAV: {
     etiquetaCorta: "Patrimonio",
     icono: IconoPatrimonio,
   },
-    {
+  {
     id: "informes",
     etiqueta: "Informes",
     etiquetaCorta: "Informes",
@@ -287,26 +291,11 @@ const ITEMS_NAV: {
   },
 ];
 
-const TITULOS_PANTALLA: Record<Pantalla, string> = {
-  cuentas: "Mis cuentas",
-  categorias: "Categorías",
-  presupuestos: "Presupuestos",
-  informe: "Gasto por categoría",
-  patrimonio: "Patrimonio",
-  social: "Amigos y grupos",
-  tasas: "Tasas de cambio",
-  informes: "Informes",
-  respaldo: "Respaldo y sincronización",
-  version: "Acerca de",
-};
-
 export default function AppShell({
   pantallaActual,
-  onCambiarPantalla,
   usuario,
   sesionVencida,
   vistaAuth,
-  onCambiarVistaAuth,
   onCerrarSesion,
   sincronizacion,
   estadoServidor,
@@ -315,7 +304,10 @@ export default function AppShell({
   children,
 }: AppShellProps) {
   useEffect(() => {
-    if (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)) {
+    if (
+      typeof navigator !== "undefined" &&
+      /Android/i.test(navigator.userAgent)
+    ) {
       document.documentElement.classList.add("es-android");
       return () => {
         document.documentElement.classList.remove("es-android");
@@ -357,21 +349,17 @@ export default function AppShell({
               pantallaActual === item.id && vistaAuth === "ninguna";
             const Icono = item.icono;
             return (
-              <button
+              <Link
                 key={item.id}
-                type="button"
+                href={rutaDePantalla(item.id)}
                 className={`sidebar-nav-item ${activo ? "is-active" : ""}`}
                 aria-current={activo ? "page" : undefined}
-                onClick={() => {
-                  onCambiarVistaAuth("ninguna");
-                  onCambiarPantalla(item.id);
-                }}
               >
                 <span className="sidebar-nav-icon">
                   <Icono />
                 </span>
                 <span>{item.etiqueta}</span>
-              </button>
+              </Link>
             );
           })}
         </nav>
@@ -395,29 +383,31 @@ export default function AppShell({
               )}
             </div>
           </details>
-                    <button
-            type="button"
+          <Link
+            href={rutaDePantalla("version")}
             className={`btn btn-ghost btn-sm sidebar-acerca-btn ${
-              pantallaActual === "version" && vistaAuth === "ninguna" ? "is-active" : ""
+              pantallaActual === "version" && vistaAuth === "ninguna"
+                ? "is-active"
+                : ""
             }`}
-            onClick={() => {
-              onCambiarVistaAuth("ninguna");
-              onCambiarPantalla("version");
-            }}
+            aria-current={
+              pantallaActual === "version" && vistaAuth === "ninguna"
+                ? "page"
+                : undefined
+            }
           >
             Acerca de
-          </button>
+          </Link>
           {usuario ? (
             <div className="sidebar-user-card">
-              <button
-                type="button"
-                className="sidebar-user-btn"
-                onClick={() =>
-                  onCambiarVistaAuth(
-                    vistaAuth === "perfil" ? "ninguna" : "perfil",
-                  )
+              <Link
+                href={
+                  vistaAuth === "perfil"
+                    ? rutaDePantalla("cuentas")
+                    : rutaDeAuth("perfil")
                 }
-                aria-expanded={vistaAuth === "perfil"}
+                className="sidebar-user-btn"
+                aria-current={vistaAuth === "perfil" ? "page" : undefined}
               >
                 <span className="sidebar-user-avatar" aria-hidden="true">
                   {iniciales || "U"}
@@ -430,7 +420,7 @@ export default function AppShell({
                     @{usuario.nombre_usuario}
                   </span>
                 </span>
-              </button>
+              </Link>
               <button
                 type="button"
                 className="btn btn-ghost btn-xs sidebar-logout-btn"
@@ -440,17 +430,16 @@ export default function AppShell({
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              className="btn btn-primary sidebar-login-btn"
-              onClick={() =>
-                onCambiarVistaAuth(
-                  vistaAuth === "ninguna" ? "login" : "ninguna",
-                )
+            <Link
+              href={
+                vistaAuth === "ninguna"
+                  ? rutaDeAuth("login")
+                  : rutaDePantalla("cuentas")
               }
+              className="btn btn-primary sidebar-login-btn"
             >
               {vistaAuth === "ninguna" ? "Iniciar sesión" : "Volver a cuentas"}
-            </button>
+            </Link>
           )}
         </div>
       </aside>
@@ -460,21 +449,20 @@ export default function AppShell({
         {/* BARRA SUPERIOR COMPACTA */}
         <header className="app-topbar">
           <div className="app-topbar-left">
-            <div className="topbar-mobile-brand">
+            <Link
+              href={rutaDePantalla("cuentas")}
+              className="topbar-mobile-brand"
+            >
               <span className="sidebar-logo sidebar-logo-sm" aria-hidden="true">
                 <LogoCuentasClaras size="sm" decorativo />
               </span>
               <span className="topbar-mobile-title">Cuentas Claras</span>
-            </div>
+            </Link>
             <div className="topbar-desktop-context">
               <span className="topbar-section-title">
-                {vistaAuth === "perfil"
-                  ? "Perfil de usuario"
-                  : vistaAuth === "login"
-                    ? "Iniciar sesión"
-                    : vistaAuth === "registro"
-                      ? "Crear cuenta"
-                      : TITULOS_PANTALLA[pantallaActual]}
+                {vistaAuth !== "ninguna"
+                  ? TITULOS_AUTH[vistaAuth]
+                  : TITULOS_PANTALLA[pantallaActual]}
               </span>
               <span className="top-auth-status top-auth-tagline">
                 Datos financieros 100% locales en este dispositivo
@@ -519,32 +507,30 @@ export default function AppShell({
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  className="user-pill topbar-mobile-user"
-                  onClick={() =>
-                    onCambiarVistaAuth(
-                      vistaAuth === "perfil" ? "ninguna" : "perfil",
-                    )
+                <Link
+                  href={
+                    vistaAuth === "perfil"
+                      ? rutaDePantalla("cuentas")
+                      : rutaDeAuth("perfil")
                   }
+                  className="user-pill topbar-mobile-user"
                   title="Ver perfil de usuario"
                 >
                   <span className="user-pill-dot" aria-hidden="true" />
                   <span>{usuario.nombre_visible}</span>
-                </button>
+                </Link>
               </>
             ) : (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm topbar-mobile-login"
-                onClick={() =>
-                  onCambiarVistaAuth(
-                    vistaAuth === "ninguna" ? "login" : "ninguna",
-                  )
+              <Link
+                href={
+                  vistaAuth === "ninguna"
+                    ? rutaDeAuth("login")
+                    : rutaDePantalla("cuentas")
                 }
+                className="btn btn-primary btn-sm topbar-mobile-login"
               >
                 {vistaAuth === "ninguna" ? "Iniciar sesión" : "Cuentas"}
-              </button>
+              </Link>
             )}
           </div>
         </header>
@@ -556,13 +542,12 @@ export default function AppShell({
               <strong>Tu sesión venció, inicia sesión de nuevo.</strong> Tus
               cuentas, movimientos y patrimonio siguen funcionando normalmente.
             </span>
-            <button
-              type="button"
+            <Link
+              href={rutaDeAuth("login")}
               className="btn btn-secondary btn-xs"
-              onClick={() => onCambiarVistaAuth("login")}
             >
               Iniciar sesión
-            </button>
+            </Link>
           </div>
         )}
 
@@ -577,16 +562,9 @@ export default function AppShell({
 
         {/* BARRA DE NAVEGACIÓN INFERIOR EN MÓVIL (ESTILO CASHEA) */}
         <div className="app-mobile-infobar">
-          <button
-            type="button"
-            className="btn-link"
-            onClick={() => {
-              onCambiarVistaAuth("ninguna");
-              onCambiarPantalla("version");
-            }}
-          >
+          <Link href={rutaDePantalla("version")} className="btn-link">
             Acerca de
-          </button>
+          </Link>
         </div>
         <nav className="app-bottom-nav" aria-label="Navegación móvil">
           {ITEMS_NAV.map((item) => {
@@ -594,21 +572,17 @@ export default function AppShell({
               pantallaActual === item.id && vistaAuth === "ninguna";
             const Icono = item.icono;
             return (
-              <button
+              <Link
                 key={item.id}
-                type="button"
+                href={rutaDePantalla(item.id)}
                 className={`bottom-nav-item ${activo ? "is-active" : ""}`}
                 aria-current={activo ? "page" : undefined}
-                onClick={() => {
-                  onCambiarVistaAuth("ninguna");
-                  onCambiarPantalla(item.id);
-                }}
               >
                 <span className="bottom-nav-icon">
                   <Icono />
                 </span>
                 <span className="bottom-nav-label">{item.etiquetaCorta}</span>
-              </button>
+              </Link>
             );
           })}
         </nav>
