@@ -157,6 +157,22 @@ textarea {
   top: 12px;
 }
 
+.sidebar-nav-item,
+.bottom-nav-item,
+.sidebar-user-btn,
+.topbar-mobile-brand,
+a.account-card,
+a.btn,
+a.user-pill,
+a.btn-link {
+  text-decoration: none;
+}
+
+a.account-card,
+a.topbar-mobile-brand {
+  color: inherit;
+}
+
 .brand-logo-svg {
   display: block;
   flex-shrink: 0;
@@ -2754,7 +2770,6 @@ textarea {
   color: var(--text-main);
 }
 
-
 /* =========================================================
    GRÁFICAS DE INFORMES (ENTREGA 10) — SVG PROPIO
    ========================================================= */
@@ -3044,9 +3059,6 @@ textarea {
     font-weight: 600;
   }
 }
-
-
-
 
 /* =========================================================
    RESPONSIVE BREAKPOINTS
