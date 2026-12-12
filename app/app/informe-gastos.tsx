@@ -9,6 +9,7 @@ import {
   textoAccesiblePuntoGrafica,
 } from "@/lib/accesibilidad";
 import { formatearMontoLocal } from "@/lib/money";
+import FormularioTasa from "@/app/FormularioTasa";
 import {
   describirResultadoAvance,
   rangoMesEnCurso,
@@ -21,6 +22,7 @@ import type {
   Moneda,
   PresupuestoEnInforme,
   ResumenCuentas,
+  TasaFaltanteGasto
 } from "@/lib/tipos";
 import {
   formatearFecha,
@@ -132,6 +134,8 @@ export default function PantallaInformeGastos({
   );
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<ErrorDominio | null>(null);
+  const [tasaFaltanteSeleccionada, setTasaFaltanteSeleccionada] =
+    useState<TasaFaltanteGasto | null>(null);
 
   const obtenerSimbolo = useCallback(
     (codigo: string) =>
@@ -402,18 +406,43 @@ export default function PantallaInformeGastos({
             <button
               type="button"
               className="btn btn-secondary btn-xs"
-              onClick={onIrTasas}
+              onClick={() =>
+                setTasaFaltanteSeleccionada(informe.tasasFaltantes[0])
+              }
             >
-              Ir a tasas de cambio
+              Registrar tasa faltante
             </button>
           </div>
           <ul className="budget-missing-rate-list">
             {informe.tasasFaltantes.map((tasa) => (
               <li key={`${tasa.origen}-${tasa.destino}-${tasa.fecha}`}>
-                {tasa.mensaje}
+                <span>{tasa.mensaje} </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  onClick={() => setTasaFaltanteSeleccionada(tasa)}
+                >
+                  Registrar esta tasa
+                </button>
               </li>
             ))}
           </ul>
+          {tasaFaltanteSeleccionada && (
+            <FormularioTasa
+              monedas={monedas}
+              titulo={`Registrar tasa faltante (${tasaFaltanteSeleccionada.origen} → ${tasaFaltanteSeleccionada.destino})`}
+              valoresIniciales={{
+                origen: tasaFaltanteSeleccionada.origen,
+                destino: tasaFaltanteSeleccionada.destino,
+                vigenteDesde: tasaFaltanteSeleccionada.fecha,
+              }}
+              onCancelar={() => setTasaFaltanteSeleccionada(null)}
+              onGuardado={async () => {
+                setTasaFaltanteSeleccionada(null);
+                await consultarInforme(desde, hasta, cuentaId);
+              }}
+            />
+          )}
           {informe.subtotalesGeneralesPorMoneda.length > 0 && (
             <div className="budget-subtotals-inline">
               <span className="field-hint">
