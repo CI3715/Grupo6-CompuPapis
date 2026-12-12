@@ -17,6 +17,7 @@ import {
 } from "@/lib/servicio-entrega9";
 import {
   claveCacheGrupos,
+  versionCacheSocial,
   guardarCacheSocial,
   leerCacheSocial,
 } from "@/lib/social-cache";
@@ -141,17 +142,19 @@ export default function PantallaSocial({
   const claveCache = claveCacheGrupos(usuarioId);
 
   const cargar = useCallback(async () => {
+    const version = versionCacheSocial();
     const [a, g] = await Promise.all([
       llamar<Amistades>("listar_amistades"),
       llamar<Grupos>("listar_grupos"),
     ]);
     setAmistades(a);
     setGrupos(g);
-    guardarCacheSocial(() => localStorage, claveCache, g);
+    guardarCacheSocial(() => localStorage, claveCache, g, version);
   }, [claveCache]);
   useEffect(() => {
     if (!sesion) return;
     let activo = true;
+    const version = versionCacheSocial();
     Promise.all([
       llamar<Amistades>("listar_amistades"),
       llamar<Grupos>("listar_grupos"),
@@ -160,7 +163,7 @@ export default function PantallaSocial({
         if (activo) {
           setAmistades(a);
           setGrupos(g);
-          guardarCacheSocial(() => localStorage, claveCache, g);
+          guardarCacheSocial(() => localStorage, claveCache, g, version);
         }
       })
       .catch((e: unknown) => {
@@ -231,10 +234,11 @@ export default function PantallaSocial({
   }
 
   async function abrir(id: string) {
+    const version = versionCacheSocial();
     const claveDetalle = claveCacheGrupos(usuarioId, id);
     try {
       const datos = await llamar<Detalle>("detalle_grupo", { id });
-      guardarCacheSocial(() => localStorage, claveDetalle, datos);
+      guardarCacheSocial(() => localStorage, claveDetalle, datos, version);
       setDetalle(datos);
     } catch (error) {
       if (

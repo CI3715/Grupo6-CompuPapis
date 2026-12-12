@@ -607,7 +607,7 @@ export default function PantallaRespaldo({
               <div className="form-group">
                 <label className="form-label" htmlFor="sync-destino">
                   {tipoDestino === "carpeta"
-                    ? "Ruta de la carpeta compartida (Syncthing, Dropbox, Drive)"
+                    ? "Ruta local de la carpeta compartida"
                     : "URL del repositorio Git remoto (privado)"}
                 </label>
                 <input
@@ -622,6 +622,11 @@ export default function PantallaRespaldo({
                       : "https://github.com/usuario/mi-libro-privado.git"
                   }
                 />
+                {tipoDestino === "carpeta" && (
+                  <p className="form-help">
+                    Usa una carpeta sincronizada en este dispositivo. Un enlace web de Google Drive no funciona como ruta.
+                  </p>
+                )}
               </div>
 
               {tipoDestino === "git" && (

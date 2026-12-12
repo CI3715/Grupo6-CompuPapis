@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import LogoCuentasClaras from "@/app/LogoCuentasClaras";
 import type { EstadoSincronizacion } from "@/app/sincronizacion";
 import type { UsuarioSesion } from "@/app/authSection";
@@ -314,6 +314,15 @@ export default function AppShell({
   onProbarServidor,
   children,
 }: AppShellProps) {
+  useEffect(() => {
+    if (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)) {
+      document.documentElement.classList.add("es-android");
+      return () => {
+        document.documentElement.classList.remove("es-android");
+      };
+    }
+  }, []);
+
   const iniciales = usuario?.nombre_visible
     ? usuario.nombre_visible
         .trim()

@@ -446,8 +446,12 @@ components:
     # Lote paginado de cambios compartidos con nuevo cursor e indicador de continuidad
     RespuestaCambios:
       type: object
-      required: [eventos, nuevo_cursor, hay_mas]
+      required: [usuario_id, eventos, nuevo_cursor, hay_mas]
       properties:
+        usuario_id:
+          type: string
+          format: uuid
+          description: Usuario autenticado al que pertenece el lote, incluso cuando está vacío.
         eventos:
           type: array
           maxItems: 100

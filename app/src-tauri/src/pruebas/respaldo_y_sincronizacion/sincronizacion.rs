@@ -404,6 +404,142 @@ fn contrato_transporte_carpeta_compartida_ambos_ordenes_y_escritura_atomica() {
 }
 
 #[test]
+fn contrato_git_nativo_entre_dispositivos_en_ambos_ordenes() {
+    for orden_tel_primero in [false, true] {
+        let dir = DirTemp::nuevo("git_nativo_contrato");
+        let remoto = dir.path().join("remoto.git");
+        assert!(
+            Command::new("git")
+                .args(["init", "--bare", remoto.to_str().unwrap()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let url = remoto.to_string_lossy().to_string();
+        ejecutar_contrato_transporte(
+            |nombre| {
+                crate::sincronizacion_personal::git_nativo::TransporteGitNativo::nuevo(
+                    url.clone(),
+                    "main".into(),
+                    dir.path().join(format!("clon_{nombre}")),
+                    None,
+                )
+            },
+            orden_tel_primero,
+        );
+    }
+}
+
+#[test]
+fn git_nativo_no_guarda_credenciales_en_configuracion() {
+    use crate::sincronizacion_personal::git_nativo::TransporteGitNativo;
+    let dir = DirTemp::nuevo("git_nativo_privacidad");
+    let remoto = dir.path().join("remoto.git");
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", remoto.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let clon = dir.path().join("clon");
+    let mut transporte = TransporteGitNativo::nuevo(
+        remoto.to_string_lossy().into(),
+        "main".into(),
+        clon.clone(),
+        Some(CredencialesGit {
+            usuario: "usuario-privado-prueba".into(),
+            secreto: "token-privado-prueba".into(),
+        }),
+    );
+    transporte.preparar().unwrap();
+    transporte
+        .escribir_lote("dispositivo", "1.ccsync", b"lote-cifrado")
+        .unwrap();
+    transporte.publicar("sincronizar").unwrap();
+    let config = std::fs::read_to_string(clon.join(".git/config")).unwrap();
+    assert!(!config.contains("usuario-privado-prueba"));
+    assert!(!config.contains("token-privado-prueba"));
+}
+
+#[test]
+fn git_nativo_reintenta_clonado_interrumpido_sin_borrar_carpetas_ajenas() {
+    use crate::sincronizacion_personal::git_nativo::TransporteGitNativo;
+    let dir = DirTemp::nuevo("git_nativo_reintento");
+    let remoto = dir.path().join("todavia-no-existe.git");
+    let clon = dir.path().join("padre").join("clon");
+    let mut transporte = TransporteGitNativo::nuevo(
+        remoto.to_string_lossy().into(),
+        "main".into(),
+        clon.clone(),
+        None,
+    );
+    assert!(transporte.preparar().is_err());
+    assert!(!clon.exists());
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", remoto.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    transporte.preparar().unwrap();
+    assert!(clon.join(".git").is_dir());
+    let ajena = dir.path().join("ajena");
+    std::fs::create_dir(&ajena).unwrap();
+    std::fs::write(ajena.join("datos"), b"conservar").unwrap();
+    let mut otro = TransporteGitNativo::nuevo(
+        remoto.to_string_lossy().into(),
+        "main".into(),
+        ajena.clone(),
+        None,
+    );
+    assert!(otro.preparar().is_err());
+    assert_eq!(std::fs::read(ajena.join("datos")).unwrap(), b"conservar");
+}
+
+#[test]
+fn git_nativo_reintenta_cuando_otro_dispositivo_publica() {
+    use crate::sincronizacion_personal::ResultadoPublicacion;
+    use crate::sincronizacion_personal::git_nativo::TransporteGitNativo;
+    let dir = DirTemp::nuevo("git_nativo_concurrencia");
+    let remoto = dir.path().join("remoto.git");
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", remoto.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let url = remoto.to_string_lossy().to_string();
+    let mut a = TransporteGitNativo::nuevo(url.clone(), "main".into(), dir.path().join("a"), None);
+    a.preparar().unwrap();
+    a.escribir_lote("a", "inicio.ccsync", b"cifrado-inicial")
+        .unwrap();
+    assert_eq!(
+        a.publicar("inicio").unwrap(),
+        ResultadoPublicacion::Publicado
+    );
+    let mut b = TransporteGitNativo::nuevo(url, "main".into(), dir.path().join("b"), None);
+    b.preparar().unwrap();
+    a.escribir_lote("a", "a.ccsync", b"cifrado-a").unwrap();
+    b.escribir_lote("b", "b.ccsync", b"cifrado-b").unwrap();
+    assert_eq!(a.publicar("a").unwrap(), ResultadoPublicacion::Publicado);
+    assert_eq!(
+        b.publicar("b").unwrap(),
+        ResultadoPublicacion::RemotoActualizado
+    );
+    b.preparar().unwrap();
+    assert_eq!(
+        b.publicar("fusion").unwrap(),
+        ResultadoPublicacion::Publicado
+    );
+    a.preparar().unwrap();
+    assert_eq!(a.listar_lotes().unwrap(), b.listar_lotes().unwrap());
+    assert_eq!(a.listar_lotes().unwrap().len(), 3);
+}
+
+#[test]
 /// Verifica el contrato Git en ambos órdenes sin exponer credenciales en disco ni lotes.
 fn contrato_transporte_git_real_ambos_ordenes_y_sin_credenciales_en_disco() {
     const USUARIO_GIT_PRUEBA: &str = "usuario_git_prueba_exclusivo";
@@ -916,4 +1052,84 @@ fn fallo_almacen_secretos_no_se_silencia_y_devuelve_mensaje_claro() {
     assert!(!err_limpiar.mensaje.contains("PlatformFailure"));
     assert!(!err_limpiar.mensaje.contains("dbus"));
     assert!(!err_limpiar.mensaje.contains("ghp_secreto_filtrado_999"));
+}
+
+#[test]
+fn carpeta_compartida_se_recupera_de_lote_truncado_a_medio_sincronizar() {
+    let dir = DirTemp::nuevo("carpeta_drive_truncado");
+    let carpeta_sync = dir.path().join("carpeta_drive");
+    std::fs::create_dir_all(&carpeta_sync).unwrap();
+    let mut repo_a = bd_en(dir.path(), "disp_a");
+    let mut repo_b = bd_en(dir.path(), "disp_b");
+    let cuenta_id = crear_cuenta_y_movimientos_base(&mut repo_a);
+
+    // 1) Dispositivo A publica un lote cifrado válido en la carpeta compartida.
+    let mut transp_a = TransporteCarpeta::nuevo(carpeta_sync.clone());
+    let inf_a = ejecutar_sincronizacion_personal(
+        &mut repo_a,
+        &mut transp_a,
+        "dest-drive-truncado",
+        FRASE_PRUEBA,
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    assert_eq!(inf_a.enviados, 3);
+
+    // 2) Simular archivo .ccsync a medio sincronizar por Drive (truncado) y un temporal residual.
+    let lotes = transp_a.listar_lotes().unwrap();
+    assert_eq!(lotes.len(), 1);
+    let ruta_lote = carpeta_sync
+        .join("dispositivos")
+        .join(&lotes[0].dispositivo_id)
+        .join(&lotes[0].nombre_archivo);
+    let bytes_completos = std::fs::read(&ruta_lote).unwrap();
+    let ruta_temporal_drive = ruta_lote.with_extension("tmp");
+    std::fs::write(&ruta_temporal_drive, b"archivo temporal incompleto").unwrap();
+    std::fs::write(&ruta_lote, &bytes_completos[..bytes_completos.len() / 2]).unwrap();
+
+    // 3) Dispositivo B falla de forma controlada sin mutar el libro ni marcar el lote como leído.
+    let mut transp_b = TransporteCarpeta::nuevo(carpeta_sync.clone());
+    let err = ejecutar_sincronizacion_personal(
+        &mut repo_b,
+        &mut transp_b,
+        "dest-drive-truncado",
+        FRASE_PRUEBA,
+        ParametrosKdf::para_pruebas(),
+    )
+    .expect_err("Un lote .ccsync truncado debe rechazarse sin corromper el libro");
+    assert!(!err.mensaje.is_empty());
+    assert!(repo_b.obtener_eventos().unwrap().is_empty());
+
+    // 4) Drive termina de descargar el archivo completo: el siguiente intento recupera todo.
+    std::fs::write(&ruta_lote, &bytes_completos).unwrap();
+    let _ = std::fs::remove_file(&ruta_temporal_drive);
+    let inf_b = ejecutar_sincronizacion_personal(
+        &mut repo_b,
+        &mut transp_b,
+        "dest-drive-truncado",
+        FRASE_PRUEBA,
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    assert_eq!(inf_b.recibidos, 3);
+    assert_eq!(inf_b.enviados, 0);
+    assert_eq!(
+        ejecutar_obtener_detalle_cuenta(&repo_b, &cuenta_id)
+            .unwrap()
+            .saldo_actual,
+        "151.67"
+    );
+
+    // 5) Repetir la sincronización es idempotente: no duplica ni reenvía eventos.
+    let inf_b2 = ejecutar_sincronizacion_personal(
+        &mut repo_b,
+        &mut transp_b,
+        "dest-drive-truncado",
+        FRASE_PRUEBA,
+        ParametrosKdf::para_pruebas(),
+    )
+    .unwrap();
+    assert_eq!(inf_b2.recibidos, 0);
+    assert_eq!(inf_b2.enviados, 0);
+    assert_eq!(repo_b.obtener_eventos().unwrap().len(), 3);
 }

@@ -18,6 +18,10 @@ Para cifrar tus copias de seguridad y tus lotes de sincronización elegirás una
 
 ## Opción 1: Sincronizar con una carpeta compartida (Syncthing, Dropbox, Google Drive)
 
+El destino debe ser una **ruta local** accesible desde la aplicación en cada dispositivo; un enlace web de Google Drive no es una ruta y no sirve en este campo. Un programa externo debe mantener sincronizadas las carpetas locales con la misma carpeta compartida. La aplicación no se conecta directamente a Google Drive ni puede comprobar cuándo otro servicio termina de publicar los archivos.
+
+En Android, la versión actual no permite guardar la frase de paso en el almacén de secretos, por lo que esta opción todavía no permite sincronizar con el teléfono. No se ha verificado el comportamiento de todos los montajes o servicios de nube.
+
 Es la forma más sencilla si ya sincronizas una carpeta entre tus equipos.
 
 ### En tu primer dispositivo
@@ -35,7 +39,7 @@ Es la forma más sencilla si ya sincronizas una carpeta entre tus equipos.
 3. Configura **Carpeta compartida** con la ruta de esa misma carpeta en el segundo equipo y escribe **la misma frase de paso**.
 4. Pulsa **Sincronizar ahora**: la aplicación descargará y restaurará todos tus eventos, cuentas, movimientos y tasas automáticamente.
 
-> Cada dispositivo escribe únicamente dentro de su propia subcarpeta (`dispositivos/<id-dispositivo>/`), usando archivos inmutables escritos de forma atómica, por lo que los servicios de nube nunca generan "copias en conflicto".
+> Cada dispositivo escribe únicamente dentro de su propia subcarpeta (`dispositivos/<id-dispositivo>/`), usando archivos inmutables escritos de forma atómica, lo que reduce el riesgo de conflictos; el comportamiento depende del servicio que sincronice la carpeta.
 
 ---
 
@@ -132,3 +136,21 @@ CUENTAS_CLARAS_DATA_DIR=/tmp/cuentas-instancia-1 npm run tauri dev
 # Instancia 2 (por ejemplo, "Teléfono")
 CUENTAS_CLARAS_DATA_DIR=/tmp/cuentas-instancia-2 npm run tauri dev
 ```
+
+---
+
+## Requisitos y limitaciones de carpetas sincronizadas (Google Drive / nube)
+
+- **Ruta local obligatoria:** el transporte de carpeta compartida opera sobre una **carpeta local del sistema de archivos** sincronizada por el cliente de escritorio (por ejemplo, Google Drive para escritorio, Syncthing o Dropbox). No acepta enlaces web (`https://drive.google.com/...`).
+- **Archivos a medio sincronizar:** los archivos temporales sin extensión `.ccsync` (como `.tmp`) se ignoran. Si un archivo `.ccsync` todavía está incompleto o truncado mientras el cliente de nube termina de bajarlo, Cuentas Claras rechaza el lote de forma controlada sin alterar el libro local ni marcarlo como leído, permitiendo recuperarlo automáticamente en el siguiente intento una vez completa la descarga.
+- **Limitación en móvil:** Android no expone una carpeta local sincronizada continuamente con Google Drive para aplicaciones externas; en Android el transporte recomendado es **Repositorio Git** (integrado de forma nativa en la APK con `libgit2` y Android Keystore).
+
+---
+
+## Verificación real entre Linux y Android (APK)
+
+Se verificó la sincronización personal mediante **Repositorio Git privado en GitHub** entre **Linux** y **Android (APK instalada en dispositivo real)**:
+
+- Las credenciales de Git y la frase de paso se almacenaron en el llavero del sistema (Secret Service en Linux y **Android Keystore** en Android), sin escribir secretos en SQLite ni en `.git/config`.
+- La APK en Android clonó el repositorio privado por HTTPS con validación TLS activa (`webpki-root-certs`), descargó y descifró los lotes `.ccsync` publicados desde Linux, incorporando todas las cuentas, movimientos y eventos del libro personal con saldos consistentes.
+- Al repetir la sincronización en el teléfono, el resultado fue idempotente (`0 enviados, 0 recibidos, 0 rechazados`), sin duplicar ni perder eventos.

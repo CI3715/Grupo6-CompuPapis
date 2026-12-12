@@ -20,6 +20,7 @@ import PantallaInformes from "@/app/informes";
 import PantallaAcerca from "@/app/version";
 import { useSincronizacion } from "@/app/sincronizacion";
 import { formatearMontoLocal } from "@/lib/money";
+import { limpiarCacheSocial } from "@/lib/social-cache";
 import {
   consultarSugerenciaCategoria,
   leerHistorialAprendidoLocal,
@@ -156,6 +157,7 @@ export default function MisCuentasPage() {
     const timer = window.setTimeout(
       () => {
         void invoke("cerrar_sesion").catch(() => undefined);
+        limpiarCacheSocial(() => localStorage);
         setUsuarioSesion(null);
         setSesionVencida(true);
         setVistaAuth("ninguna");
@@ -167,6 +169,7 @@ export default function MisCuentasPage() {
 
   const marcarSesionVencida = useCallback(() => {
     void invoke("cerrar_sesion").catch(() => undefined);
+    limpiarCacheSocial(() => localStorage);
     setUsuarioSesion(null);
     setSesionVencida(true);
     setVistaAuth("ninguna");
@@ -251,6 +254,7 @@ export default function MisCuentasPage() {
     } catch {
       // Incluso sin red, borra la sesión en pantalla
     } finally {
+      limpiarCacheSocial(() => localStorage);
       setUsuarioSesion(null);
       setSesionVencida(false);
       setVistaAuth("ninguna");
@@ -303,35 +307,55 @@ export default function MisCuentasPage() {
       .catch((err: unknown) => {
         if (activo) setError(normalizarError(err));
       });
-    // Entrega 8 (Sección 2.5.3): sincroniza al abrir la app si hay un destino configurado
-    invoke<EstadoConfigSyncPersonal>("obtener_config_sync_personal")
-      .then((cfg) => {
-        if (!activo || !cfg.configurado) return;
-        return invoke<InformeSyncPersonal>("sincronizar_personal_ahora").then(
-          (inf) => {
-            if (!activo) return;
-            setInformeSyncPersonal(inf);
-            setErrorSyncInicio(null);
-            if (inf.recibidos > 0) {
-              return leerDatos()
-                .then((datos) => {
-                  if (!activo) return;
-                  setResumen(datos.resumen);
-                  setMonedas(datos.monedas);
-                  setCategorias(datos.categorias);
-                })
-                .catch((err: unknown) => {
-                  if (activo) setError(normalizarError(err));
-                });
-            }
-          },
+    // Entrega 8 (Sección 2.5.3): sincroniza al abrir la app si hay un destino configurado.
+    // En móviles Android el primer socket al despertar puede cortarse de forma transitoria;
+    // reintentamos una vez tras 1,5 s antes de mostrar el aviso de error.
+    let temporizadorReintento: ReturnType<typeof setTimeout> | null = null;
+    const ejecutarSyncInicio = async (reintentoDisponible: boolean) => {
+      try {
+        const cfg = await invoke<EstadoConfigSyncPersonal>(
+          "obtener_config_sync_personal",
         );
-      })
-      .catch((err: unknown) => {
-        if (activo) setErrorSyncInicio(normalizarError(err));
-      });
+        if (!activo || !cfg.configurado) return;
+        const inf = await invoke<InformeSyncPersonal>(
+          "sincronizar_personal_ahora",
+        );
+        if (!activo) return;
+        setInformeSyncPersonal(inf);
+        setErrorSyncInicio(null);
+        if (inf.recibidos > 0) {
+          try {
+            const datos = await leerDatos();
+            if (!activo) return;
+            setResumen(datos.resumen);
+            setMonedas(datos.monedas);
+            setCategorias(datos.categorias);
+          } catch (err: unknown) {
+            if (activo) setError(normalizarError(err));
+          }
+        }
+      } catch (err: unknown) {
+        if (!activo) return;
+        const normalizado = normalizarError(err);
+        const esFalloTransitorio =
+          reintentoDisponible &&
+          normalizado.campo !== "credenciales" &&
+          normalizado.campo !== "frase";
+        if (esFalloTransitorio) {
+          temporizadorReintento = setTimeout(() => {
+            void ejecutarSyncInicio(false);
+          }, 1500);
+          return;
+        }
+        setErrorSyncInicio(normalizado);
+      }
+    };
+    void ejecutarSyncInicio(true);
     return () => {
       activo = false;
+      if (temporizadorReintento !== null) {
+        clearTimeout(temporizadorReintento);
+      }
     };
   }, []);
 
@@ -698,7 +722,10 @@ export default function MisCuentasPage() {
   } else if (pantalla === "respaldo") {
     contenidoPantalla = (
       <PantallaRespaldo
-        alCambiarLibro={cargarDatos}
+        alCambiarLibro={async () => {
+          setErrorSyncInicio(null);
+          await cargarDatos();
+        }}
         informeInicial={informeSyncPersonal}
       />
     );

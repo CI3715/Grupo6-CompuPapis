@@ -1,6 +1,6 @@
 use crate::{
     AppState, PingState,
-    autenticacion::AuthState,
+    autenticacion::{AuthState, SesionLocal},
     domain::ErrorDominio,
     social::{ClienteSocial, ClienteSocialHttp},
     sqlite_repo::{EventoCambioRecibido, GastoEnColaDb, PendienteAplicarDb, RepositorioSqlite},
@@ -70,6 +70,8 @@ impl From<GastoEnColaDb> for GastoEnCola {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RespuestaCambiosServidor {
+    #[serde(default)]
+    pub usuario_id: Option<uuid::Uuid>,
     pub eventos: Vec<Value>,
     pub nuevo_cursor: i64,
     pub hay_mas: bool,
@@ -228,12 +230,42 @@ pub async fn sincronizar(
         base: &state.server_url,
         token: &sesion.token,
     };
-    sincronizar_con_cliente(&Mutex::new(repo), &cliente).await
+    sincronizar_con_cliente_con_sesion(&Mutex::new(repo), &cliente, Some((&auth, &sesion))).await
 }
 
+#[cfg(test)]
 pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
     repo: &Mutex<RepositorioSqlite>,
     cliente: &C,
+) -> Result<ResultadoSync, ErrorDominio> {
+    sincronizar_con_cliente_con_sesion(repo, cliente, None).await
+}
+
+fn proteger_sesion<'a>(
+    sesion: Option<(&'a AuthState, &SesionLocal)>,
+) -> Result<Option<std::sync::MutexGuard<'a, Option<SesionLocal>>>, ErrorDominio> {
+    let Some((auth, original)) = sesion else {
+        return Ok(None);
+    };
+    let guardia = auth
+        .sesion
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("sesion", "No se pudo consultar la sesión."))?;
+    if !guardia.as_ref().is_some_and(|actual| {
+        actual.usuario_id == original.usuario_id && actual.token == original.token
+    }) {
+        return Err(ErrorDominio::nuevo(
+            "sesion",
+            "La sesión cambió; vuelve a sincronizar con el usuario actual.",
+        ));
+    }
+    Ok(Some(guardia))
+}
+
+async fn sincronizar_con_cliente_con_sesion<C: ClienteSocial>(
+    repo: &Mutex<RepositorioSqlite>,
+    cliente: &C,
+    sesion: Option<(&AuthState, &SesionLocal)>,
 ) -> Result<ResultadoSync, ErrorDominio> {
     // Paso 1: Enviar gastos en cola pendientes de envío (RNF-17, ESC-09)
     let pendientes_cola = {
@@ -248,6 +280,8 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
         if item.estado != "pendiente" {
             continue;
         }
+
+        drop(proteger_sesion(sesion)?);
 
         let payload: Value = match serde_json::from_str(&item.datos_json) {
             Ok(p) => p,
@@ -269,6 +303,7 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
 
                 if response.estado.is_success() {
                     // 201 Created o 200 OK (ya procesado)
+                    let _sesion = proteger_sesion(sesion)?;
                     let mut repo = repo.lock().map_err(|_| {
                         ErrorDominio::nuevo("general", "Error de acceso al almacenamiento.")
                     })?;
@@ -290,6 +325,7 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
                         .unwrap_or("El servidor rechazó la operación.")
                         .to_string();
 
+                    let _sesion = proteger_sesion(sesion)?;
                     let mut repo = repo.lock().map_err(|_| {
                         ErrorDominio::nuevo("general", "Error de acceso al almacenamiento.")
                     })?;
@@ -309,6 +345,7 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
     // Paso 2: Descargar cambios incrementales desde el cursor guardado (GET /cambios)
     let mut total_aplicados = 0;
     loop {
+        drop(proteger_sesion(sesion)?);
         let cursor_actual = {
             let repo = repo.lock().map_err(|_| {
                 ErrorDominio::nuevo("general", "Error de acceso al almacenamiento.")
@@ -351,6 +388,18 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
                 )
             })?;
 
+        if let Some((_, original)) = sesion {
+            let usuario = uuid::Uuid::parse_str(&original.usuario_id).map_err(|_| {
+                ErrorDominio::nuevo("sesion", "No se pudo verificar el usuario de la sesión.")
+            })?;
+            if lote.usuario_id != Some(usuario) {
+                return Err(ErrorDominio::nuevo(
+                    "servidor",
+                    "No se puede verificar que los gastos pertenezcan al usuario actual. Actualiza el servidor y vuelve a sincronizar.",
+                ));
+            }
+        }
+
         if lote
             .eventos
             .iter()
@@ -378,6 +427,7 @@ pub(crate) async fn sincronizar_con_cliente<C: ClienteSocial>(
             ));
         }
         let aplicados_lote = {
+            let _sesion = proteger_sesion(sesion)?;
             let mut repo = repo.lock().map_err(|_| {
                 ErrorDominio::nuevo("general", "Error de acceso al almacenamiento.")
             })?;
@@ -562,6 +612,130 @@ mod pruebas_motor {
             Mutex::new(RepositorioSqlite::inicializar(ruta.clone()).unwrap()),
             ruta,
         )
+    }
+
+    #[tokio::test]
+    async fn cambio_de_usuario_durante_la_descarga_no_aplica_el_lote() {
+        struct ClienteConCambio<'a>(&'a AuthState);
+        impl ClienteSocial for ClienteConCambio<'_> {
+            async fn enviar_gasto(
+                &self,
+                _: &str,
+                _: &str,
+                _: &Value,
+            ) -> Result<RespuestaSocial, ()> {
+                unreachable!()
+            }
+            async fn obtener_cambios(&self, _: i64) -> Result<RespuestaSocial, ()> {
+                let usuario_original = self
+                    .0
+                    .sesion
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .usuario_id
+                    .clone();
+                *self.0.sesion.lock().unwrap() = Some(SesionLocal {
+                    usuario_id: Uuid::new_v4().to_string(),
+                    token: "token-nuevo".into(),
+                });
+                Ok(RespuestaSocial {
+                    estado: StatusCode::OK,
+                    cuerpo: json!({"usuario_id": usuario_original, "eventos": [], "nuevo_cursor": 1, "hay_mas": false}),
+                })
+            }
+        }
+        let (repo, ruta) = repo();
+        let sesion = SesionLocal {
+            usuario_id: Uuid::new_v4().to_string(),
+            token: "token-original".into(),
+        };
+        let auth = AuthState {
+            sesion: Mutex::new(Some(sesion.clone())),
+        };
+        let error = sincronizar_con_cliente_con_sesion(
+            &repo,
+            &ClienteConCambio(&auth),
+            Some((&auth, &sesion)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.campo, "sesion");
+        assert_eq!(
+            repo.lock()
+                .unwrap()
+                .obtener_cursor_sincronizacion()
+                .unwrap(),
+            0
+        );
+        let _ = std::fs::remove_file(ruta);
+    }
+
+    #[tokio::test]
+    async fn lote_de_otro_usuario_o_sin_identidad_no_modifica_el_libro() {
+        for usuario_respuesta in [Some(Uuid::new_v4().to_string()), None] {
+            let (base, ruta) = repo();
+            let original = SesionLocal {
+                usuario_id: Uuid::new_v4().to_string(),
+                token: "token".into(),
+            };
+            let cuenta = crate::domain::ejecutar_crear_cuenta(
+                &mut *base.lock().unwrap(),
+                "Cuenta",
+                "efectivo",
+                "USD",
+                "100.00",
+                "test",
+            )
+            .unwrap();
+            let mut usuario = base
+                .lock()
+                .unwrap()
+                .para_usuario(&original.usuario_id)
+                .unwrap();
+            usuario.guardar_moneda_grupo("grupo", "USD").unwrap();
+            usuario
+                .elegir_cuenta_grupo_verificada("grupo", cuenta.id())
+                .unwrap();
+            let repo = Mutex::new(usuario);
+            let auth = AuthState {
+                sesion: Mutex::new(Some(original.clone())),
+            };
+            let cliente = fake();
+            cliente.cambios.lock().unwrap().push_back((
+                StatusCode::OK,
+                json!({
+                    "usuario_id": usuario_respuesta,
+                    "eventos": [{"id":"evento-ajeno", "cursor":5, "tipo":"gasto_grupo", "grupo_id":"grupo", "grupo_nombre":"Viaje", "gasto_id":"hotel", "concepto":"Cena", "fecha":"2026-11-20", "moneda":"USD", "monto_parte":"10.00", "incluye_centimos_redondeo":false}], "nuevo_cursor": 5, "hay_mas": false
+                }),
+            ));
+            let error =
+                sincronizar_con_cliente_con_sesion(&repo, &cliente, Some((&auth, &original)))
+                    .await
+                    .unwrap_err();
+            assert_eq!(error.campo, "servidor");
+            assert_eq!(
+                repo.lock()
+                    .unwrap()
+                    .obtener_cursor_sincronizacion()
+                    .unwrap(),
+                0
+            );
+            assert!(
+                repo.lock()
+                    .unwrap()
+                    .listar_pendientes_aplicar()
+                    .unwrap()
+                    .is_empty()
+            );
+            let detalle =
+                crate::domain::ejecutar_obtener_detalle_cuenta(&*base.lock().unwrap(), cuenta.id())
+                    .unwrap();
+            assert_eq!(detalle.saldo_actual, "100.00");
+            assert!(detalle.movimientos.is_empty());
+            let _ = std::fs::remove_file(ruta);
+        }
     }
 
     #[tokio::test]

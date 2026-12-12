@@ -10,6 +10,8 @@ use crate::respaldo::{
 };
 use crate::sqlite_repo::RepositorioSqlite;
 use sha2::{Digest, Sha256};
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod git_nativo;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,10 +20,8 @@ use std::sync::{Arc, Mutex};
 const SERVICIO_KEYRING: &str = "cuentas-claras-sync-personal";
 
 /// Adaptador real respaldado por el almacén de secretos del sistema operativo (keyring).
-/// En Android no hay `keyring` (ver deuda técnica): allí el adaptador informa que no
-/// puede guardar secretos, en lugar de impedir que la aplicación compile.
+/// En Android se usa un almacén cifrado con una clave de Android Keystore.
 pub struct AlmacenSecretosSo {
-    #[cfg_attr(target_os = "android", allow(dead_code))]
     servicio: String,
 }
 
@@ -87,24 +87,55 @@ impl AlmacenSecretos for AlmacenSecretosSo {
     }
 }
 
-/// Android: la dependencia `keyring` no se declara para esta plataforma, así que no hay
-/// almacén de secretos del sistema. Guardar falla con un mensaje claro; leer informa que no
-/// hay nada guardado y eliminar no tiene nada que borrar.
+/// Android protege los secretos con una clave del Keystore del dispositivo.
 #[cfg(target_os = "android")]
 impl AlmacenSecretos for AlmacenSecretosSo {
-    fn guardar(&self, _clave: &str, _valor: &str) -> Result<(), ErrorDominio> {
-        Err(ErrorDominio::nuevo(
-            "secretos",
-            "En Android esta versión no puede guardar la frase de paso ni las credenciales de Git en el dispositivo.",
-        ))
+    fn guardar(&self, clave: &str, valor: &str) -> Result<(), ErrorDominio> {
+        self.entrada_android(clave)?
+            .set_password(valor)
+            .map_err(|_| {
+                ErrorDominio::nuevo(
+                    "secretos",
+                    "No se pudo guardar el secreto en Android Keystore.",
+                )
+            })
     }
 
-    fn leer(&self, _clave: &str) -> Result<Option<String>, ErrorDominio> {
-        Ok(None)
+    fn leer(&self, clave: &str) -> Result<Option<String>, ErrorDominio> {
+        match self.entrada_android(clave)?.get_password() {
+            Ok(valor) => Ok(Some(valor)),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
+            Err(_) => Err(ErrorDominio::nuevo(
+                "secretos",
+                "No se pudo leer el secreto en Android Keystore.",
+            )),
+        }
     }
 
-    fn eliminar(&self, _clave: &str) -> Result<(), ErrorDominio> {
-        Ok(())
+    fn eliminar(&self, clave: &str) -> Result<(), ErrorDominio> {
+        match self.entrada_android(clave)?.delete_credential() {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+            Err(_) => Err(ErrorDominio::nuevo(
+                "secretos",
+                "No se pudo eliminar el secreto de Android Keystore.",
+            )),
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl AlmacenSecretosSo {
+    fn entrada_android(&self, clave: &str) -> Result<keyring_core::Entry, ErrorDominio> {
+        let almacen: Arc<keyring_core::CredentialStore> =
+            android_native_keyring_store::Store::new().map_err(|_| {
+                ErrorDominio::nuevo("secretos", "No se pudo abrir Android Keystore.")
+            })?;
+        keyring_core::Entry::new_in_store(&almacen, &self.servicio, clave).map_err(|_| {
+            ErrorDominio::nuevo(
+                "secretos",
+                "No se pudo acceder al secreto en Android Keystore.",
+            )
+        })
     }
 }
 
@@ -961,7 +992,15 @@ pub fn sincronizar_con_destino_configurado(
             let dir_clon = directorio_datos_app
                 .join("sync_git_clones")
                 .join(&clave_destino[..16]);
+            #[cfg(not(target_os = "android"))]
             let mut transporte = TransporteGit::nuevo(
+                cfg.destino.clone(),
+                cfg.rama.clone().unwrap_or_else(|| "main".to_string()),
+                dir_clon,
+                credenciales,
+            );
+            #[cfg(target_os = "android")]
+            let mut transporte = git_nativo::TransporteGitNativo::nuevo(
                 cfg.destino.clone(),
                 cfg.rama.clone().unwrap_or_else(|| "main".to_string()),
                 dir_clon,
