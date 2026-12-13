@@ -84,6 +84,17 @@ pub fn dividir(
             })
             .collect::<Result<_, _>>()?,
     };
+    if !matches!(regla, Regla::Iguales) && valores.iter().any(|v| *v <= 0) {
+        return Err(match regla {
+            Regla::Porcentajes => {
+                "Cada participante incluido debe tener un porcentaje mayor a 0 %.".into()
+            }
+            Regla::MontosFijos => {
+                "Cada participante incluido debe tener un monto mayor a 0.00.".into()
+            }
+            Regla::Iguales => unreachable!(),
+        });
+    }
     let suma = valores
         .iter()
         .try_fold(0_i64, |a, b| a.checked_add(*b))
@@ -120,24 +131,9 @@ pub fn dividir(
         })
         .collect();
     let residuo = total - partes.iter().sum::<i64>();
-
-    // En repartos porcentuales, un participante con 0 %
-    // nunca debe recibir céntimos residuales.
-    let elegibles: Vec<usize> = valores
-        .iter()
-        .enumerate()
-        .filter_map(|(i, valor)| {
-            if matches!(regla, Regla::Porcentajes) && *valor == 0 {
-                None
-            } else {
-                Some(i)
-            }
-        })
-        .collect();
-
     let mut recibieron_residuo = vec![false; orden.len()];
 
-    for i in elegibles.into_iter().take(residuo as usize) {
+    for i in (0..orden.len()).take(residuo as usize) {
         partes[i] += 1;
         recibieron_residuo[i] = true;
     }
@@ -165,32 +161,34 @@ mod tests {
         }
     }
     #[test]
-    fn porcentaje_cero_no_recibe_residuo() {
-        let participantes = [
-            p("ana", Some("0")),
-            p("beto", Some("33.33")),
-            p("carla", Some("66.67")),
-        ];
+    fn rechaza_porcentaje_y_monto_fijo_cero() {
+        let err_pct = dividir(
+            "10.00",
+            &Regla::Porcentajes,
+            &[p("ana", Some("0")), p("beto", Some("100"))],
+        )
+        .unwrap_err();
+        assert!(err_pct.contains("mayor a 0 %"));
 
-        let partes = dividir("0.01", &Regla::Porcentajes, &participantes).unwrap();
-
-        // El orden es alfabético: ana, beto, carla.
-        assert_eq!(partes[0].monto, "0.00");
-        assert!(!partes[0].recibio_residuo);
-
-        // El céntimo debe asignarse a alguien con porcentaje positivo.
-        assert_eq!(partes[1].monto, "0.01");
-        assert!(partes[1].recibio_residuo);
-
-        assert_eq!(partes[2].monto, "0.00");
-
-        // El reparto debe conservar exactamente el monto original.
-        let total: i64 = partes
-            .iter()
-            .map(|parte| centesimas(&parte.monto).unwrap())
-            .sum();
-
-        assert_eq!(total, 1);
+        let err_fijo = dividir(
+            "10.00",
+            &Regla::MontosFijos,
+            &[p("ana", Some("0.00")), p("beto", Some("10.00"))],
+        )
+        .unwrap_err();
+        assert!(err_fijo.contains("mayor a 0.00"));
+    }
+    #[test]
+    fn rechaza_precision_no_permitida_en_porcentajes() {
+        for valor in ["0.00001", "33.333"] {
+            let err = dividir(
+                "10.00",
+                &Regla::Porcentajes,
+                &[p("ana", Some(valor)), p("beto", Some("66.67"))],
+            )
+            .unwrap_err();
+            assert!(err.contains("hasta dos decimales"));
+        }
     }
     #[test]
     fn ejemplos_y_residuos() {
@@ -241,9 +239,12 @@ mod tests {
     #[test]
     fn porcentajes_y_balances_conservan_total_en_multiples_casos() {
         for monto in [1_i64, 10, 99, 100, 10001, 999_999_999_999] {
-            for a in (0_i64..=10000).step_by(137) {
+            for a in (1_i64..10000).step_by(137) {
                 let b = (10000 - a) / 3;
                 let c = 10000 - a - b;
+                if b <= 0 || c <= 0 {
+                    continue;
+                }
                 let datos = [
                     p("ana", Some(&formato(a))),
                     p("beto", Some(&formato(b))),
