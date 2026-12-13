@@ -16,7 +16,11 @@ import type {
   ErrorDominio,
   Moneda,
 } from "@/lib/tipos";
-import { normalizarError } from "@/lib/utilidades";
+import {
+  actualizarFechaLocalCache,
+  normalizarError,
+  obtenerFechaLocalInicial,
+} from "@/lib/utilidades";
 
 export type ModoFormularioPresupuesto = "cerrado" | "definir" | "cambiar";
 
@@ -28,8 +32,11 @@ async function leerCategorias(): Promise<CategoriaNodo[]> {
 }
 
 export function usePresupuestos() {
-  const [mesActual, setMesActual] = useState("");
-  const [mes, setMes] = useState("");
+  const [mesInicial] = useState(() =>
+    mesDesdeFechaIso(obtenerFechaLocalInicial()),
+  );
+  const [mesActual, setMesActual] = useState(mesInicial);
+  const [mes, setMes] = useState(mesInicial);
   const [version, setVersion] = useState(0);
   const [monedaBase, setMonedaBase] = useState("USD");
   const [monedas, setMonedas] = useState<Moneda[]>([]);
@@ -76,9 +83,10 @@ export function usePresupuestos() {
     ])
       .then(([hoy, base, listaMonedas, listaCats]) => {
         if (!activo) return;
+        actualizarFechaLocalCache(hoy);
         const mesHoy = mesDesdeFechaIso(hoy);
-        setMesActual(mesHoy);
-        setMes((prev) => prev || mesHoy);
+        setMesActual((prev) => (prev === mesHoy ? prev : mesHoy));
+        setMes((prev) => (prev === "" || prev === mesInicial ? mesHoy : prev));
         setMonedaBase(base);
         setMonedas(listaMonedas);
         setCategorias(listaCats);
@@ -89,7 +97,7 @@ export function usePresupuestos() {
     return () => {
       activo = false;
     };
-  }, []);
+  }, [mesInicial]);
 
   useEffect(() => {
     if (!mes) return;
@@ -220,6 +228,10 @@ export function usePresupuestos() {
     try {
       await invoke("quitar_presupuesto", { categoriaId });
       setConfirmandoQuitarId(null);
+      if (modoForm === "cambiar" && categoriaIdForm === categoriaId) {
+        setModoForm("cerrado");
+        setErrorForm(null);
+      }
       setMensajeExito(
         `Se quitó el presupuesto activo de ${categoriaNombre} desde el mes en curso.`,
       );
@@ -240,6 +252,7 @@ export function usePresupuestos() {
     mes,
     setMes,
     monedaBase,
+    decimalesBase: monedas.find((m) => m.codigo === monedaBase)?.decimales ?? 2,
     simboloBase,
     obtenerSimbolo,
     categorias,

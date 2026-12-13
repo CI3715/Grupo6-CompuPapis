@@ -15,7 +15,11 @@ export type RegistroAuth = {
   password: string;
 };
 export type CredencialesAuth = { correo: string; password: string };
-export type SesionAuth = { usuario: UsuarioAuth; vencimiento: string; id_sesion: string };
+export type SesionAuth = {
+  usuario: UsuarioAuth;
+  vencimiento: string;
+  id_sesion: string;
+};
 
 export const registrarUsuario = (datos: RegistroAuth) =>
   invoke<UsuarioAuth>("registrar_usuario", {

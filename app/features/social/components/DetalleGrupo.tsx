@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import CategoriaGrupoCard from "@/app/CategoriaGrupoCard";
-import SimplificarDeudas from "@/app/SimplificarDeudas";
-import VistaGasto from "@/app/VistaGasto";
+import CategoriaGrupoCard from "./CategoriaGrupoCard";
+import SimplificarDeudas from "./SimplificarDeudas";
+import VistaGasto from "./VistaGasto";
 import ListaBalancesGrupo from "@/features/social/components/ListaBalancesGrupo";
 import ListaGastosGrupo from "@/features/social/components/ListaGastosGrupo";
 import type { Amistades, Detalle } from "@/features/social/types";
@@ -243,8 +243,8 @@ export default function DetalleGrupo({
           <p>El archivo se guarda sin cifrar.</p>
 
           <p>
-            Formato UTF-8, separado por punto y coma (;). Los montos llevan punto
-            decimal.
+            Formato UTF-8, separado por punto y coma (;). Los montos llevan
+            punto decimal.
           </p>
 
           <p>Debes tener conexión para exportar.</p>

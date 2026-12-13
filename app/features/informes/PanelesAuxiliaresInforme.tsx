@@ -1,8 +1,8 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import CompararPeriodos from "@/app/CompararPeriodos";
-import ExportarInformesCsv from "@/app/ExportarInformesCsv";
+import CompararPeriodos from "@/features/informes/CompararPeriodos";
+import ExportarInformesCsv from "@/features/informes/ExportarInformesCsv";
 
 interface PanelesAuxiliaresInformeProps {
   claveRuta: string;

@@ -188,5 +188,6 @@ test("estructura por funcionalidades, Tailwind CSS y proveedor global aligerado"
 
   const globalsCss = leerArchivo("app/globals.css");
   assert.match(globalsCss, /@import "tailwindcss"/);
-  assert.match(globalsCss, /@theme/);
+  assert.match(globalsCss, /@import "\.\.\/styles\/base\.css"/);
+  assert.match(leerArchivo("styles/base.css"), /@theme/);
 });

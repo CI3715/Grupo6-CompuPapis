@@ -1,5 +1,7 @@
 "use client";
 
+import CampoSecreto from "@/components/ui/CampoSecreto";
+
 import type {
   ErrorDominio,
   EstadoConfigSyncPersonal,
@@ -111,7 +113,7 @@ export default function SeccionConfigSyncPersonal({
             }
           />
           {tipoDestino === "carpeta" && (
-            <p className="form-help">
+            <p className="field-hint">
               Usa una carpeta sincronizada en este dispositivo. Un enlace web de
               Google Drive no funciona como ruta.
             </p>
@@ -146,24 +148,27 @@ export default function SeccionConfigSyncPersonal({
                 placeholder="tu-usuario"
               />
             </div>
-            <div>
-              <label className="form-label" htmlFor="sync-git-token">
-                Token / Contraseña Git
-              </label>
-              <input
-                id="sync-git-token"
-                type="password"
-                autoComplete="new-password"
-                className={`form-control ${errorSync?.campo === "credenciales" ? "input-error" : ""}`}
-                value={credencialGit}
-                onChange={(e) => onCambiarCredencialGit(e.target.value)}
-                placeholder={
-                  estadoSync?.tieneCredencialGit
-                    ? "Guardada en el sistema (dejar vacío para conservar)"
-                    : "Token de acceso personal"
-                }
-              />
-            </div>
+          </div>
+        )}
+
+        {tipoDestino === "git" && (
+          <div className="form-group">
+            <label className="form-label" htmlFor="sync-git-token">
+              Token / Contraseña Git
+            </label>
+            <CampoSecreto
+              id="sync-git-token"
+              nombre="token de Git"
+              autoComplete="new-password"
+              className={`form-control ${errorSync?.campo === "credenciales" ? "input-error" : ""}`}
+              value={credencialGit}
+              onChange={(e) => onCambiarCredencialGit(e.target.value)}
+              placeholder={
+                estadoSync?.tieneCredencialGit
+                  ? "Guardada en el sistema (dejar vacío para conservar)"
+                  : "Token de acceso personal"
+              }
+            />
           </div>
         )}
 
@@ -171,15 +176,16 @@ export default function SeccionConfigSyncPersonal({
           <label className="form-label" htmlFor="sync-frase">
             Frase de paso de cifrado (mínimo 12 caracteres)
           </label>
-          <input
+          <CampoSecreto
+            key={tipoDestino}
             id="sync-frase"
-            type="password"
+            nombre="frase de sincronización"
             autoComplete="new-password"
             className={`form-control ${errorSync?.campo === "frase" ? "input-error" : ""}`}
             value={fraseSync}
             onChange={(e) => onCambiarFraseSync(e.target.value)}
             placeholder={
-              estadoSync?.tieneFrase
+              estadoSync?.tipo === tipoDestino && estadoSync?.tieneFrase
                 ? "Guardada en el almacén del SO (dejar vacío para conservar)"
                 : "Usa la misma frase en todos tus dispositivos"
             }

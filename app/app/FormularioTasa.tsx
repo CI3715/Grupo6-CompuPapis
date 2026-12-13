@@ -2,6 +2,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
+import CampoMonto from "@/components/ui/CampoMonto";
+import SelectorFecha from "@/components/ui/SelectorFecha";
+import { formatearMontoLocal } from "@/lib/money";
 
 import { validarFormularioTasa } from "@/lib/tasas";
 import type { DatosFormularioTasa, ErrorDominio, Moneda } from "@/lib/tipos";
@@ -11,6 +14,7 @@ interface FormularioTasaProps {
   monedas: Moneda[];
   valoresIniciales?: DatosFormularioTasa;
   titulo?: string;
+  avisoCorreccion?: boolean;
   onCancelar: () => void;
   onGuardado: () => Promise<void> | void;
 }
@@ -19,12 +23,15 @@ function FormularioTasaContenido({
   monedas,
   valoresIniciales,
   titulo = "Registrar tasa de cambio",
+  avisoCorreccion = false,
   onCancelar,
   onGuardado,
 }: FormularioTasaProps) {
   const [origen, setOrigen] = useState(valoresIniciales?.origen ?? "");
   const [destino, setDestino] = useState(valoresIniciales?.destino ?? "");
-  const [valor, setValor] = useState(valoresIniciales?.valor ?? "");
+  const [valor, setValor] = useState(
+    (valoresIniciales?.valor ?? "").replace(",", "."),
+  );
   const [vigenteDesde, setVigenteDesde] = useState(
     valoresIniciales?.vigenteDesde ?? valoresIniciales?.fecha ?? "",
   );
@@ -34,6 +41,10 @@ function FormularioTasaContenido({
   const [fuente, setFuente] = useState(valoresIniciales?.fuente ?? "");
   const [guardando, setGuardando] = useState(false);
   const [errorTasa, setErrorTasa] = useState<ErrorDominio | null>(null);
+  const decimalesTasa = Math.max(
+    monedas.find((moneda) => moneda.codigo === origen)?.decimales ?? 2,
+    monedas.find((moneda) => moneda.codigo === destino)?.decimales ?? 2,
+  );
 
   const manejarSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,6 +88,18 @@ function FormularioTasaContenido({
       <p className="form-subtitle">
         Valor: cuántas unidades de la moneda destino equivalen a 1 unidad de la
         moneda origen. Se guarda únicamente en este dispositivo.
+      </p>
+      {avisoCorreccion && (
+        <p className="field-hint">
+          Se registrará una nueva tasa y se conservará la original. Si el par o
+          las fechas eran incorrectos, elimina la original después de guardar la
+          corrección.
+        </p>
+      )}
+      <p className="field-hint" role="status" aria-live="polite">
+        {origen && destino
+          ? `1 ${origen} equivale a ${formatearMontoLocal(valor || "0", destino, false, decimalesTasa)}.`
+          : "Selecciona las dos monedas para ver la equivalencia."}
       </p>
 
       {errorTasa && (
@@ -137,13 +160,11 @@ function FormularioTasaContenido({
             <label className="form-label" htmlFor="tasa-valor">
               Valor
             </label>
-            <input
+            <CampoMonto
               id="tasa-valor"
-              type="text"
-              inputMode="decimal"
+              decimales={decimalesTasa}
               value={valor}
-              onChange={(e) => setValor(e.target.value)}
-              placeholder="0.00"
+              onValueChange={setValor}
               className={`form-control ${errorTasa?.campo === "valor" ? "input-error" : ""}`}
             />
           </div>
@@ -154,24 +175,30 @@ function FormularioTasaContenido({
             <label className="form-label" htmlFor="tasa-vigente-desde">
               Inicio de vigencia
             </label>
-            <input
+            <SelectorFecha
               id="tasa-vigente-desde"
-              type="date"
               value={vigenteDesde}
-              onChange={(e) => setVigenteDesde(e.target.value)}
-              className={`form-control ${errorTasa?.campo === "vigenteDesde" || errorTasa?.campo === "fecha" ? "input-error" : ""}`}
+              required
+              onChange={setVigenteDesde}
+              className={
+                errorTasa?.campo === "vigenteDesde" ||
+                errorTasa?.campo === "fecha"
+                  ? "input-error"
+                  : ""
+              }
             />
           </div>
           <div>
             <label className="form-label" htmlFor="tasa-vigente-hasta">
               Fin de vigencia (opcional)
             </label>
-            <input
+            <SelectorFecha
               id="tasa-vigente-hasta"
-              type="date"
               value={vigenteHasta}
-              onChange={(e) => setVigenteHasta(e.target.value)}
-              className={`form-control ${errorTasa?.campo === "vigenteHasta" ? "input-error" : ""}`}
+              onChange={setVigenteHasta}
+              className={
+                errorTasa?.campo === "vigenteHasta" ? "input-error" : ""
+              }
             />
           </div>
           <div>
@@ -198,7 +225,11 @@ function FormularioTasaContenido({
           >
             Cancelar
           </button>
-          <button type="submit" className="btn btn-primary" disabled={guardando}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={guardando}
+          >
             {guardando ? "Guardando…" : "Guardar tasa"}
           </button>
         </div>

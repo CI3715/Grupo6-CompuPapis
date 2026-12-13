@@ -1,0 +1,96 @@
+/* =========================================================
+   SECCIÓN SOCIAL (AMIGOS, GRUPOS Y GASTOS COMPARTIDOS)
+   ========================================================= */
+
+.social-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow-xs);
+}
+
+.social-tabs-centered {
+  display: flex;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.social-actions,
+.social-inline {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.social-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.social-wide {
+  grid-column: 1 / -1;
+}
+
+.social-subheading {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin: 18px 0 8px;
+}
+
+.social-muted {
+  color: var(--text-muted);
+  font-size: 13.5px;
+  margin: 4px 0 12px;
+}
+
+.social-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.social-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.social-row .social-muted {
+  margin: 2px 0 0;
+}
+
+.social-submit {
+  margin-top: 18px;
+}
+
+.social-value {
+  max-width: 150px;
+}
+
+.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand-primary);
+  cursor: pointer;
+}

@@ -13,6 +13,7 @@ import {
   normalizarCategoriaGrupo,
   normalizarTextoCompra,
   registrarAprendizajeLocal,
+  sugerirCategoriaLocal,
   type StorageLike,
 } from "./sugerencias";
 
@@ -34,9 +35,42 @@ export async function consultarSugerenciaCategoria(
 ): Promise<SugerenciaCategoria | null> {
   if (!normalizarTextoCompra(texto)) return null;
   void historialLocal;
-  void categorias;
-  const respuesta = await invoke<(SugerenciaCategoria & { categoriaId: string }) | null>("sugerir_categoria", { texto });
-  return respuesta ? { ...respuesta, categoriaValor: respuesta.categoriaId } : null;
+  const respuesta = await invoke<
+    (SugerenciaCategoria & { categoriaId: string }) | null
+  >("sugerir_categoria", { texto });
+  if (respuesta) {
+    return { ...respuesta, categoriaValor: respuesta.categoriaId };
+  }
+
+  // Respaldo local con diccionario ampliado y soporte singular/plural
+  const nombrePorId = new Map<string, string>();
+  for (const cat of categorias) {
+    if (cat.id) nombrePorId.set(cat.id, cat.nombre);
+  }
+  const categoriasEnriquecidas: Categoria[] = categorias.map((cat) => ({
+    ...cat,
+    nombrePadre:
+      cat.nombrePadre ??
+      (cat.padreId ? (nombrePorId.get(cat.padreId) ?? null) : null),
+  }));
+
+  const local = sugerirCategoriaLocal(texto, [], categoriasEnriquecidas);
+  if (!local) return null;
+
+  const claveBuscada = normalizarTextoCompra(local.etiqueta);
+  const coincidencia = categoriasEnriquecidas.find((cat) => {
+    if (cat.tipo !== "gasto" || cat.archivada || !cat.id) return false;
+    const etiqueta = cat.nombrePadre
+      ? `${cat.nombrePadre} › ${cat.nombre}`
+      : cat.nombre;
+    return normalizarTextoCompra(etiqueta) === claveBuscada;
+  });
+  if (!coincidencia?.id) return null;
+
+  return {
+    ...local,
+    categoriaValor: coincidencia.id,
+  };
 }
 
 /**

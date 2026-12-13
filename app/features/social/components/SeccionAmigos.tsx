@@ -1,5 +1,7 @@
 "use client";
 
+import estilos from "../Social.module.css";
+
 import { useState } from "react";
 import type { Amistades, Usuario } from "@/features/social/types";
 
@@ -115,9 +117,7 @@ export default function SeccionAmigos({
         {cargandoInicial ? (
           <p className="social-muted">Cargando solicitudes…</p>
         ) : !amistades ? (
-          <p className="social-muted">
-            No se pudieron cargar las solicitudes.
-          </p>
+          <p className="social-muted">No se pudieron cargar las solicitudes.</p>
         ) : amistades.recibidas.length ? (
           amistades.recibidas.map((s) => (
             <div className="social-row" key={s.id}>
@@ -125,7 +125,7 @@ export default function SeccionAmigos({
                 {s.nombre_visible}{" "}
                 <span className="social-muted">@{s.nombre_usuario}</span>
               </span>
-              <div className="social-actions social-actions-columna">
+              <div className={`social-actions ${estilos.actionsColumna}`}>
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -155,9 +155,7 @@ export default function SeccionAmigos({
         {cargandoInicial ? (
           <p className="social-muted">Cargando solicitudes…</p>
         ) : !amistades ? (
-          <p className="social-muted">
-            No se pudieron cargar las solicitudes.
-          </p>
+          <p className="social-muted">No se pudieron cargar las solicitudes.</p>
         ) : amistades.enviadas.length ? (
           amistades.enviadas.map((s) => (
             <div className="social-row" key={s.id}>

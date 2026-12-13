@@ -1,6 +1,6 @@
 "use client";
 
-import { RechazadoItem } from "@/app/ResolverConflictoGasto";
+import { RechazadoItem } from "./ResolverConflictoGasto";
 import type {
   EstadoConfigSyncPersonal,
   InformeSyncPersonal,
@@ -84,6 +84,12 @@ export default function SeccionEstadoSync({
         </div>
       )}
 
+      {!estadoSync?.configurado && (
+        <p className="field-hint" role="status">
+          Configura un destino y guarda la configuración para sincronizar tus
+          dispositivos.
+        </p>
+      )}
       <div className="form-actions form-actions-spaced">
         <button
           type="button"

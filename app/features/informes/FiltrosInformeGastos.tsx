@@ -1,10 +1,12 @@
 "use client";
 
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import type { Cuenta, ErrorDominio } from "@/lib/tipos";
 
 interface FiltrosInformeGastosProps {
   desde: string;
   hasta: string;
+  maxFecha?: string;
   cuentaId: string;
   cuentas: Cuenta[];
   cargando: boolean;
@@ -20,6 +22,7 @@ interface FiltrosInformeGastosProps {
 export default function FiltrosInformeGastos({
   desde,
   hasta,
+  maxFecha,
   cuentaId,
   cuentas,
   cargando,
@@ -39,12 +42,13 @@ export default function FiltrosInformeGastos({
             <label className="form-label" htmlFor="informe-desde">
               Desde
             </label>
-            <input
+            <SelectorFecha
               id="informe-desde"
-              type="date"
-              className={`form-control ${error?.campo === "desde" ? "input-error" : ""}`}
+              max={maxFecha || undefined}
+              required
+              className={error?.campo === "desde" ? "input-error" : ""}
               value={desde}
-              onChange={(e) => onCambiarDesde(e.target.value)}
+              onChange={onCambiarDesde}
             />
           </div>
 
@@ -52,12 +56,13 @@ export default function FiltrosInformeGastos({
             <label className="form-label" htmlFor="informe-hasta">
               Hasta
             </label>
-            <input
+            <SelectorFecha
               id="informe-hasta"
-              type="date"
-              className={`form-control ${error?.campo === "hasta" ? "input-error" : ""}`}
+              max={maxFecha || undefined}
+              required
+              className={error?.campo === "hasta" ? "input-error" : ""}
               value={hasta}
-              onChange={(e) => onCambiarHasta(e.target.value)}
+              onChange={onCambiarHasta}
             />
           </div>
 

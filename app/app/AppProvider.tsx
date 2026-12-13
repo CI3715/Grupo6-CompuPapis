@@ -15,12 +15,12 @@ import {
 } from "react";
 
 import AppShell from "@/app/AppShell";
-import AvisosPresupuestoBanner from "@/app/AvisosPresupuestoBanner";
+import AvisosPresupuestoBanner from "@/components/ui/AvisosPresupuestoBanner";
 import type { UsuarioSesion } from "@/features/auth/tipos";
 import {
   useSincronizacion,
   type EstadoSincronizacion,
-} from "@/app/sincronizacion";
+} from "@/lib/sincronizacion";
 import {
   pantallaDesdeRuta,
   rutaDeAuth,
@@ -147,49 +147,55 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     setInformeSyncPersonal(null);
     setErrorSyncInicio(null);
     setErrorDatos(null);
-    setVersionSync(v => v + 1);
+    setVersionSync((v) => v + 1);
     limpiarCacheSocial(() => localStorage);
   }, []);
 
-  const cerrarSesion = useCallback(async (vencida: boolean) => {
-    if (versionActual.current !== versionLibro) {
-      return;
-    }
-
-    try {
-      await invoke("cerrar_sesion", {
-        mantenerLibro: vencida,
-        idSesion: usuarioSesion?.id_sesion ?? null,
-      });
-    } catch (err: unknown) {
-      const error = normalizarError(err);
-
-      if (versionActual.current === versionLibro && error.campo !== "sesion_cambiada") {
-        setErrorDatos(error);
+  const cerrarSesion = useCallback(
+    async (vencida: boolean) => {
+      if (versionActual.current !== versionLibro) {
+        return;
       }
-      return;
-    }
 
-    // Puede que haya entrado otro usuario mientras esperabamos a Rust
-    if (versionActual.current !== versionLibro) {
-      return;
-    }
+      try {
+        await invoke("cerrar_sesion", {
+          mantenerLibro: vencida,
+          idSesion: usuarioSesion?.id_sesion ?? null,
+        });
+      } catch (err: unknown) {
+        const error = normalizarError(err);
 
-    setUsuarioSesion(null);
-    setSesionVencida(vencida);
+        if (
+          versionActual.current === versionLibro &&
+          error.campo !== "sesion_cambiada"
+        ) {
+          setErrorDatos(error);
+        }
+        return;
+      }
 
-    // Si solo vencio la sesion podemos seguir usando las cuentas
-    if (vencida) {
-      limpiarCacheSocial(() => localStorage);
-      return;
-    }
+      // Puede que haya entrado otro usuario mientras esperabamos a Rust
+      if (versionActual.current !== versionLibro) {
+        return;
+      }
 
-    cambiarLibro();
+      setUsuarioSesion(null);
+      setSesionVencida(vencida);
 
-    if (vistaAuthDesdeRuta(pathname) === "perfil") {
-      router.push(rutaDePantalla("cuentas"));
-    }
-  }, [versionLibro, cambiarLibro, pathname, router, usuarioSesion]);
+      // Si solo vencio la sesion podemos seguir usando las cuentas
+      if (vencida) {
+        limpiarCacheSocial(() => localStorage);
+        return;
+      }
+
+      cambiarLibro();
+
+      if (vistaAuthDesdeRuta(pathname) === "perfil") {
+        router.push(rutaDePantalla("cuentas"));
+      }
+    },
+    [versionLibro, cambiarLibro, pathname, router, usuarioSesion],
+  );
 
   const manejarCerrarSesion = useCallback(async () => {
     await cerrarSesion(false);
@@ -215,11 +221,14 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [usuarioSesion, marcarSesionVencida]);
 
-  const autenticarUsuario = useCallback((u: UsuarioSesion) => {
-    cambiarLibro();
-    setUsuarioSesion(u);
-    setSesionVencida(false);
-  }, [cambiarLibro]);
+  const autenticarUsuario = useCallback(
+    (u: UsuarioSesion) => {
+      cambiarLibro();
+      setUsuarioSesion(u);
+      setSesionVencida(false);
+    },
+    [cambiarLibro],
+  );
 
   const cargarDatos = useCallback(async () => {
     if (versionActual.current !== versionLibro) return;
@@ -385,8 +394,12 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       monedas,
       categorias,
       errorDatos,
-      setErrorDatos: (err) => { if (versionActual.current === versionLibro) setErrorDatos(err); },
-      setCategorias: (nodos) => { if (versionActual.current === versionLibro) setCategorias(nodos); },
+      setErrorDatos: (err) => {
+        if (versionActual.current === versionLibro) setErrorDatos(err);
+      },
+      setCategorias: (nodos) => {
+        if (versionActual.current === versionLibro) setCategorias(nodos);
+      },
       cargarDatos,
       obtenerSimbolo,
       usuarioSesion,
@@ -398,7 +411,10 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       versionSync,
       informeSyncPersonal,
       limpiarErrorSyncInicio,
-      setAvisosPresupuesto: (avisos) => { if (versionActual.current === versionLibro) setAvisosPresupuesto(avisos); },
+      setAvisosPresupuesto: (avisos) => {
+        if (versionActual.current === versionLibro)
+          setAvisosPresupuesto(avisos);
+      },
       irAPantalla,
       irAAuth,
       versionVista,

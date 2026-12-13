@@ -1,6 +1,6 @@
 "use client";
 
-import PantallaCategorias from "@/app/categorias";
+import PantallaCategorias from "@/features/categorias/CategoriasView";
 
 export default function CategoriasPage() {
   return <PantallaCategorias />;

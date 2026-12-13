@@ -44,7 +44,10 @@ export default function TarjetaPresupuesto({
     presupuesto.categoriaNombre,
   );
   const simboloPres = obtenerSimbolo(presupuesto.monto.moneda);
-  const limiteFmt = formatearMontoLocal(presupuesto.monto.cantidad, simboloPres);
+  const limiteFmt = formatearMontoLocal(
+    presupuesto.monto.cantidad,
+    simboloPres,
+  );
 
   return (
     <article className="card flex flex-col gap-3.5">
@@ -117,7 +120,10 @@ export default function TarjetaPresupuesto({
           />
 
           {resultado.estado === "excedido" && resultado.montoExcedido && (
-            <p className="m-0 text-[13px] text-[var(--text-danger)]" role="status">
+            <p
+              className="m-0 text-[13px] text-[var(--text-danger)]"
+              role="status"
+            >
               Excedido por{" "}
               <strong>
                 {formatearMontoLocal(
@@ -130,7 +136,10 @@ export default function TarjetaPresupuesto({
           )}
 
           {resultado.estado === "cerca_del_limite" && (
-            <p className="m-0 text-[13px] text-[var(--warning-text)]" role="status">
+            <p
+              className="m-0 text-[13px] text-[var(--warning-text)]"
+              role="status"
+            >
               Alcanzaste el umbral del {presupuesto.umbralAviso}% de este
               presupuesto.
             </p>

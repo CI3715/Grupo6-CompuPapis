@@ -243,10 +243,7 @@ test("gráficas de informes: rangos, filtro por cuenta, moneda USDT, sin datos y
     },
   ]);
   assert.equal(avisos.length, 1);
-  assert.equal(
-    agruparPorMes(avisos[0].faltantes)[0].faltantes.length,
-    1,
-  );
+  assert.equal(agruparPorMes(avisos[0].faltantes)[0].faltantes.length, 1);
 });
 
 test("botón de refresco sin reiniciar y flujo de registro de tasa faltante desde gráficas", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import CampoMonto from "@/components/ui/CampoMonto";
 import AlertaError from "@/components/ui/AlertaError";
 import type { GrupoOpciones } from "@/lib/opcionesCategoria";
 import type { ErrorDominio } from "@/lib/tipos";
@@ -10,6 +11,7 @@ interface FormularioPresupuestoProps {
   modo: Exclude<ModoFormularioPresupuesto, "cerrado">;
   gruposGasto: GrupoOpciones[];
   monedaBase: string;
+  decimales: number;
   simboloBase: string;
   categoriaId: string;
   monto: string;
@@ -27,6 +29,7 @@ export default function FormularioPresupuesto({
   modo,
   gruposGasto,
   monedaBase,
+  decimales,
   simboloBase,
   categoriaId,
   monto,
@@ -102,15 +105,13 @@ export default function FormularioPresupuesto({
             <label className="form-label" htmlFor="presupuesto-monto">
               Límite mensual ({monedaBase})
             </label>
-            <input
+            <CampoMonto
               id="presupuesto-monto"
-              type="text"
-              inputMode="decimal"
-              placeholder="Ej. 60000.00"
+              decimales={decimales}
               className={`form-control ${error?.campo === "monto" ? "input-error" : ""}`}
               value={monto}
               disabled={guardando}
-              onChange={(e) => onCambiarMonto(e.target.value)}
+              onValueChange={onCambiarMonto}
             />
             <span className="field-hint">
               Monto positivo expresado en tu moneda base ({simboloBase}).

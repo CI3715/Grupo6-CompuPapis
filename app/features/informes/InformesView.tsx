@@ -7,6 +7,7 @@ import InformeEvolucionPantalla from "@/app/informeEvolucion";
 import InformeGastosPantalla from "@/app/informeGastos";
 import EvolucionPatrimonio from "@/app/informePatrimonio";
 import AlertaError from "@/components/ui/AlertaError";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { rangoPorDefecto, validarRango } from "@/lib/informes";
 import { formatearMontoLocal } from "@/lib/money";
 import type {
@@ -17,7 +18,11 @@ import type {
   ResumenCuentas,
   TipoInforme,
 } from "@/lib/tipos";
-import { normalizarError } from "@/lib/utilidades";
+import {
+  actualizarFechaLocalCache,
+  normalizarError,
+  obtenerFechaLocalInicial,
+} from "@/lib/utilidades";
 
 import PatrimonioView from "./PatrimonioView";
 
@@ -29,10 +34,12 @@ const INFORMES: { id: TipoInforme; etiqueta: string }[] = [
 
 function FiltrosInformesGenerales({
   filtros,
+  hoy,
   cuentas,
   onCambiar,
 }: {
   filtros: FiltrosInforme;
+  hoy: string;
   cuentas: Cuenta[];
   onCambiar: (f: FiltrosInforme) => void;
 }) {
@@ -45,24 +52,26 @@ function FiltrosInformesGenerales({
           <label className="form-label" htmlFor="informe-desde">
             Desde
           </label>
-          <input
+          <SelectorFecha
             id="informe-desde"
-            type="date"
             value={filtros.desde}
-            onChange={(e) => onCambiar({ ...filtros, desde: e.target.value })}
-            className={`form-control ${errorRango ? "input-error" : ""}`}
+            max={hoy || undefined}
+            required
+            onChange={(val) => onCambiar({ ...filtros, desde: val })}
+            className={errorRango ? "input-error" : ""}
           />
         </div>
         <div>
           <label className="form-label" htmlFor="informe-hasta">
             Hasta
           </label>
-          <input
+          <SelectorFecha
             id="informe-hasta"
-            type="date"
             value={filtros.hasta}
-            onChange={(e) => onCambiar({ ...filtros, hasta: e.target.value })}
-            className={`form-control ${errorRango ? "input-error" : ""}`}
+            max={hoy || undefined}
+            required
+            onChange={(val) => onCambiar({ ...filtros, hasta: val })}
+            className={errorRango ? "input-error" : ""}
           />
         </div>
         <div>
@@ -101,7 +110,12 @@ interface InformesViewProps {
 
 export default function InformesView({ onIrTasas }: InformesViewProps) {
   const [informe, setInforme] = useState<TipoInforme>("patrimonio");
-  const [filtros, setFiltros] = useState<FiltrosInforme | null>(null);
+  const [fechaInicial] = useState(obtenerFechaLocalInicial);
+  const [hoy, setHoy] = useState(fechaInicial);
+  const [filtros, setFiltros] = useState<FiltrosInforme>(() => ({
+    ...rangoPorDefecto(fechaInicial),
+    cuentaId: null,
+  }));
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [monedas, setMonedas] = useState<Moneda[]>([]);
   const [versionBase, setVersionBase] = useState(0);
@@ -122,8 +136,19 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
   useEffect(() => {
     let activo = true;
     invoke<string>("fecha_local_actual")
-      .then((hoy) => {
-        if (activo) setFiltros({ ...rangoPorDefecto(hoy), cuentaId: null });
+      .then((fechaHoy) => {
+        if (!activo) return;
+        actualizarFechaLocalCache(fechaHoy);
+        setHoy((prev) => (prev === fechaHoy ? prev : fechaHoy));
+        if (fechaHoy !== fechaInicial) {
+          const rangoInicial = rangoPorDefecto(fechaInicial);
+          setFiltros((prev) =>
+            prev.desde === rangoInicial.desde &&
+            prev.hasta === rangoInicial.hasta
+              ? { ...prev, ...rangoPorDefecto(fechaHoy) }
+              : prev,
+          );
+        }
       })
       .catch((err: unknown) => {
         if (activo) setError(normalizarError(err));
@@ -145,11 +170,15 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
     return () => {
       activo = false;
     };
-  }, []);
+  }, [fechaInicial]);
 
-  return (
-    <main className="page-view">
-      <div className="social-tabs" role="tablist" aria-label="Tipo de informe">
+  const controlesInforme = (
+    <>
+      <div
+        className="social-tabs social-tabs-centered"
+        role="tablist"
+        aria-label="Tipo de informe"
+      >
         {INFORMES.map((i) => (
           <button
             key={i.id}
@@ -169,17 +198,23 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
       {filtros && (
         <FiltrosInformesGenerales
           filtros={filtros}
+          hoy={hoy}
           cuentas={cuentas}
           onCambiar={setFiltros}
         />
       )}
+    </>
+  );
 
-      <div role="tabpanel" aria-label={actual.etiqueta}>
-        {informe === "patrimonio" && (
+  return (
+    <main className="page-view">
+      {informe === "patrimonio" ? (
+        <div role="tabpanel" aria-label={actual.etiqueta}>
           <PatrimonioView
             onVolver={() => undefined}
             onIr={onIrTasas}
             embebido
+            despuesDelHero={controlesInforme}
             fechaConsulta={
               filtros && validarRango(filtros.desde, filtros.hasta) === null
                 ? filtros.hasta
@@ -197,20 +232,41 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
               )
             }
           />
-        )}
-        {informe === "gastos" && filtros && (
-          <InformeGastosPantalla
-            filtros={filtros}
-            formatearEnBase={formatearEnBase}
-          />
-        )}
-        {informe === "evolucion" && filtros && (
-          <InformeEvolucionPantalla
-            filtros={filtros}
-            formatearEnBase={formatearEnBase}
-          />
-        )}
-      </div>
+        </div>
+      ) : (
+        <>
+          <section className="hero-card" aria-label={actual.etiqueta}>
+            <div className="hero-top">
+              <div>
+                <span className="hero-eyebrow">Cuentas Claras • Informes</span>
+                <h1 className="hero-title">{actual.etiqueta}</h1>
+                <p className="hero-subtitle">
+                  {informe === "gastos"
+                    ? "Distribución de gastos por categoría y comparación con presupuestos en el período elegido."
+                    : "Ingresos, gastos y resultado neto mes a mes en moneda base."}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {controlesInforme}
+
+          <div role="tabpanel" aria-label={actual.etiqueta}>
+            {informe === "gastos" && filtros && (
+              <InformeGastosPantalla
+                filtros={filtros}
+                formatearEnBase={formatearEnBase}
+              />
+            )}
+            {informe === "evolucion" && filtros && (
+              <InformeEvolucionPantalla
+                filtros={filtros}
+                formatearEnBase={formatearEnBase}
+              />
+            )}
+          </div>
+        </>
+      )}
     </main>
   );
 }

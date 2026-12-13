@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import type { ErrorDominio, Moneda, PropsPantalla, Tasa } from "@/lib/tipos";
 import { formatearFecha, normalizarError } from "@/lib/utilidades";
-import GraficaHistorialTasas from "./GraficaHistorialTasas";
+import GraficaHistorialTasas from "@/features/tasas/GraficaHistorialTasas";
 import FormularioTasa from "@/app/FormularioTasa";
 
 export default function PantallaTasas({ onIr }: PropsPantalla) {
@@ -14,6 +14,7 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
   const [error, setError] = useState<ErrorDominio | null>(null);
 
   const [mostrarFormTasa, setMostrarFormTasa] = useState(false);
+  const [tasaParaCorregir, setTasaParaCorregir] = useState<Tasa | null>(null);
 
   const [fecha, setFecha] = useState("");
 
@@ -48,19 +49,24 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
   }, []);
 
   const abrirFormTasa = async () => {
-  try {
-    setFecha(await invoke<string>("fecha_local_actual"));
-  } catch (err: unknown) {
-    setError(normalizarError(err));
-    return;
-  }
-  setMostrarFormTasa(true);
-};
+    try {
+      setFecha(await invoke<string>("fecha_local_actual"));
+    } catch (err: unknown) {
+      setError(normalizarError(err));
+      return;
+    }
+    setTasaParaCorregir(null);
+    setMostrarFormTasa(true);
+  };
 
   const eliminarTasa = async (tasaId: string) => {
     setError(null);
     try {
       await invoke("eliminar_tasa", { tasaId });
+      if (tasaParaCorregir?.id === tasaId) {
+        setMostrarFormTasa(false);
+        setTasaParaCorregir(null);
+      }
       await cargarTasas();
     } catch (err: unknown) {
       setError(normalizarError(err));
@@ -112,11 +118,30 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
 
       {mostrarFormTasa && (
         <FormularioTasa
+          key={tasaParaCorregir?.id ?? "nueva"}
           monedas={monedas}
-          valoresIniciales={{ vigenteDesde: fecha }}
-          onCancelar={() => setMostrarFormTasa(false)}
+          titulo={tasaParaCorregir ? "Corregir tasa de cambio" : undefined}
+          valoresIniciales={
+            tasaParaCorregir
+              ? {
+                  origen: tasaParaCorregir.origen,
+                  destino: tasaParaCorregir.destino,
+                  valor: tasaParaCorregir.valor,
+                  vigenteDesde:
+                    tasaParaCorregir.vigenteDesde ?? tasaParaCorregir.fecha,
+                  vigenteHasta: tasaParaCorregir.vigenteHasta ?? "",
+                  fuente: tasaParaCorregir.fuente,
+                }
+              : { vigenteDesde: fecha }
+          }
+          avisoCorreccion={Boolean(tasaParaCorregir)}
+          onCancelar={() => {
+            setMostrarFormTasa(false);
+            setTasaParaCorregir(null);
+          }}
           onGuardado={async () => {
             setMostrarFormTasa(false);
+            setTasaParaCorregir(null);
             await cargarTasas();
           }}
         />
@@ -152,16 +177,31 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
                     </div>
                     <p className="account-meta text-normal">
                       Vigencia: {formatearFecha(t.vigenteDesde ?? t.fecha)}
-                      {t.vigenteHasta ? ` al ${formatearFecha(t.vigenteHasta)}` : " en adelante"} • Fuente: {t.fuente}
+                      {t.vigenteHasta
+                        ? ` al ${formatearFecha(t.vigenteHasta)}`
+                        : " en adelante"}{" "}
+                      • Fuente: {t.fuente}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() => eliminarTasa(t.id)}
-                  >
-                    Eliminar
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setTasaParaCorregir(t);
+                        setMostrarFormTasa(true);
+                      }}
+                    >
+                      Corregir
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => eliminarTasa(t.id)}
+                    >
+                      Eliminar
+                    </button>
+                  </div>
                 </article>
               ))}
             </div>

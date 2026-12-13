@@ -3,8 +3,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
 
+import CampoMonto from "@/components/ui/CampoMonto";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { leerNodosCategorias } from "@/app/AppProvider";
-import SugerenciaCategoriaBanner from "@/app/SugerenciaCategoriaBanner";
+import SugerenciaCategoriaBanner from "@/components/ui/SugerenciaCategoriaBanner";
 import {
   buscarCategoriaActiva,
   opcionesActivas,
@@ -40,6 +42,7 @@ interface EvaluacionMovimiento {
 
 interface FormularioMovimientoProps {
   cuenta: Cuenta;
+  decimales: number;
   detalleCuenta: DetalleCuenta;
   tipoInicial: "gasto" | "ingreso";
   fechaInicial: string;
@@ -51,6 +54,7 @@ interface FormularioMovimientoProps {
 
 export default function FormularioMovimiento({
   cuenta,
+  decimales,
   detalleCuenta,
   tipoInicial,
   fechaInicial,
@@ -73,6 +77,7 @@ export default function FormularioMovimiento({
   const [sugerenciaCategoria, setSugerenciaCategoria] =
     useState<SugerenciaCategoria | null>(null);
   const [mostrandoComoSugerida, setMostrandoComoSugerida] = useState(false);
+  const [sugerenciaAceptada, setSugerenciaAceptada] = useState(false);
   const [notaMovimiento, setNotaMovimiento] = useState("");
   const [errorMovimiento, setErrorMovimiento] = useState<ErrorDominio | null>(
     null,
@@ -110,6 +115,7 @@ export default function FormularioMovimiento({
       setCategoriaMovimiento(siguiente.categoriaSeleccionada);
       setSugerenciaCategoria(null);
       setMostrandoComoSugerida(false);
+      setSugerenciaAceptada(false);
       return;
     }
 
@@ -156,6 +162,12 @@ export default function FormularioMovimiento({
     setCategoriaMovimiento(siguiente.categoriaSeleccionada);
     setSugerenciaCategoria(siguiente.sugerencia);
     setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
+    if (
+      siguiente.sugerencia?.categoriaValor !==
+      sugerenciaCategoria?.categoriaValor
+    ) {
+      setSugerenciaAceptada(false);
+    }
   };
 
   const manejarCrearCategoria = async () => {
@@ -306,6 +318,7 @@ export default function FormularioMovimiento({
                 setSeleccionManualCategoria(false);
                 setSugerenciaCategoria(null);
                 setMostrandoComoSugerida(false);
+                setSugerenciaAceptada(false);
                 setAdvertenciaSaldoNegativo(false);
                 if (nuevoTipo === "gasto" && notaMovimiento.trim()) {
                   void actualizarSugerenciaParaNota(
@@ -327,16 +340,14 @@ export default function FormularioMovimiento({
             <label className="form-label" htmlFor="mov-monto">
               Monto ({cuenta.moneda})
             </label>
-            <input
+            <CampoMonto
               id="mov-monto"
-              type="text"
-              inputMode="decimal"
+              decimales={decimales}
               value={montoMovimiento}
-              onChange={(e) => {
-                setMontoMovimiento(e.target.value);
+              onValueChange={(valor) => {
+                setMontoMovimiento(valor);
                 setAdvertenciaSaldoNegativo(false);
               }}
-              placeholder="0.00"
               className={`form-control ${errorMovimiento?.campo === "monto" ? "input-error" : ""}`}
             />
           </div>
@@ -345,12 +356,14 @@ export default function FormularioMovimiento({
             <label className="form-label" htmlFor="mov-fecha">
               Fecha
             </label>
-            <input
+            <SelectorFecha
               id="mov-fecha"
-              type="date"
               value={fechaMovimiento}
-              onChange={(e) => setFechaMovimiento(e.target.value)}
-              className={`form-control ${errorMovimiento?.campo === "fecha" ? "input-error" : ""}`}
+              required
+              onChange={setFechaMovimiento}
+              className={
+                errorMovimiento?.campo === "fecha" ? "input-error" : ""
+              }
             />
           </div>
         </div>
@@ -385,8 +398,8 @@ export default function FormularioMovimiento({
             />
             {tipoMovimiento === "gasto" && (
               <span className="field-hint">
-                La sugerencia se calcula localmente con tu historial y el
-                diccionario, sin enviar datos al servidor.
+                La sugerencia se calcula localmente según tu historial y
+                palabras clave habituales, sin enviar datos al servidor.
               </span>
             )}
           </div>
@@ -427,6 +440,9 @@ export default function FormularioMovimiento({
                 setCategoriaMovimiento(siguiente.categoriaSeleccionada);
                 setSeleccionManualCategoria(siguiente.seleccionManual);
                 setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
+                if (valor !== sugerenciaCategoria?.categoriaValor) {
+                  setSugerenciaAceptada(false);
+                }
               }}
               className={`form-control ${errorMovimiento?.campo === "categoria" ? "input-error" : ""}`}
             >
@@ -482,8 +498,7 @@ export default function FormularioMovimiento({
         {tipoMovimiento === "gasto" && (
           <SugerenciaCategoriaBanner
             sugerencia={sugerenciaCategoria}
-            mostrandoComoSugerida={mostrandoComoSugerida}
-            categoriaActual={categoriaMovimiento}
+            aceptada={sugerenciaAceptada}
             onAceptar={() => {
               const siguiente = aceptarSugerenciaActual({
                 categoriaSeleccionada: categoriaMovimiento,
@@ -494,16 +509,12 @@ export default function FormularioMovimiento({
               setCategoriaMovimiento(siguiente.categoriaSeleccionada);
               setSeleccionManualCategoria(siguiente.seleccionManual);
               setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
-            }}
-            onCambiarManual={() => {
-              setSeleccionManualCategoria(true);
-              setMostrandoComoSugerida(false);
-              selectCategoriaRef.current?.focus();
+              setSugerenciaAceptada(true);
             }}
           />
         )}
 
-        <div className="form-actions">
+        <div className="form-actions form-actions-spaced">
           <button
             type="button"
             onClick={onCancelar}

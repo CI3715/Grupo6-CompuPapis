@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useAppContext } from "@/app/AppProvider";
-import DiagnosticoLibro from "@/app/diagnostico-libro";
+import DiagnosticoLibro from "@/components/ui/DiagnosticoLibro";
 import FormularioNuevaCuenta from "@/features/cuentas/FormularioNuevaCuenta";
 import IconoTipoCuenta from "@/features/cuentas/IconoTipoCuenta";
 import { formatearMontoLocal } from "@/lib/money";

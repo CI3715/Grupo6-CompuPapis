@@ -64,10 +64,7 @@ export default function FormularioCrearGrupo({
           onChange={(e) => setNombre(e.target.value)}
         />
 
-        <label
-          className="form-label social-label"
-          htmlFor="descripcion-grupo"
-        >
+        <label className="form-label mt-3.5" htmlFor="descripcion-grupo">
           Descripción (opcional)
         </label>
 
@@ -78,10 +75,7 @@ export default function FormularioCrearGrupo({
           onChange={(e) => setDescripcion(e.target.value)}
         />
 
-        <label
-          className="form-label social-label"
-          htmlFor="actividad-grupo"
-        >
+        <label className="form-label mt-3.5" htmlFor="actividad-grupo">
           Fecha o actividad (opcional)
         </label>
 
@@ -93,10 +87,7 @@ export default function FormularioCrearGrupo({
           onChange={(e) => setActividad(e.target.value)}
         />
 
-        <label
-          className="form-label social-label"
-          htmlFor="moneda-grupo"
-        >
+        <label className="form-label mt-3.5" htmlFor="moneda-grupo">
           Moneda del grupo
         </label>
 

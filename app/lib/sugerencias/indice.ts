@@ -297,11 +297,26 @@ export function sugerirDesdeIndice(
     }
   }
 
-  // Paso 4: Diccionario de fábrica
-  const palabrasSet = new Set(palabras);
+  // Paso 4: Palabras clave habituales (con soporte de singular/plural)
+  const palabrasExpandidas = new Map<string, string>();
+  for (const w of palabras) {
+    palabrasExpandidas.set(w, w);
+    if (w.length > 4 && w.endsWith("es")) {
+      const raizEs = w.slice(0, -2);
+      if (!palabrasExpandidas.has(raizEs)) palabrasExpandidas.set(raizEs, w);
+    }
+    if (w.length > 3 && w.endsWith("s")) {
+      const raizS = w.slice(0, -1);
+      if (!palabrasExpandidas.has(raizS)) palabrasExpandidas.set(raizS, w);
+    }
+  }
   for (const regla of DICCIONARIO_FABRICA) {
-    const coincidencia = regla.palabras.find((p) => palabrasSet.has(p));
-    if (!coincidencia) continue;
+    const claveCoincidencia = regla.palabras.find((p) =>
+      palabrasExpandidas.has(p),
+    );
+    if (!claveCoincidencia) continue;
+    const palabraMostrada =
+      palabrasExpandidas.get(claveCoincidencia) ?? claveCoincidencia;
 
     const meta =
       indice.categoriasActivasPorClave.get(
@@ -315,7 +330,7 @@ export function sugerirDesdeIndice(
         categoriaValor: meta.valor,
         etiqueta: meta.etiqueta,
         categoriaPadre: meta.padre,
-        motivo: `diccionario de fábrica («${coincidencia}»)`,
+        motivo: `relacionada con «${palabraMostrada}»`,
         origen: "diccionario",
       };
     }

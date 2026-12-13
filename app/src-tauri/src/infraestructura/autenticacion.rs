@@ -277,24 +277,8 @@ pub fn cerrar_sesion(
         });
     }
 
-    // Si solo vencio la sesion seguimos usando el libro
-    if mantener_libro == Some(true) {
-        *sesion = None;
-        return Ok(());
-    }
-
-    let mut repo = app
-        .repo
-        .lock()
-        .map_err(|_| ErrorAuth::general("No se pudo abrir el libro."))?;
-
-    // Volvemos al libro que usamos sin iniciar sesion
-    let libro = crate::sqlite_repo::RepositorioSqlite::abrir_libro_sin_sesion(&app.app_dir)
-        .map_err(|e| ErrorAuth::general(&e))?;
-
-    *repo = libro;
-
-    // Cerramos la sesion despues de cambiar el libro
+    // El libro personal permanece disponible sin sesión y sin conexión.
+    // El siguiente inicio de sesión selecciona el libro del usuario autenticado.
     *sesion = None;
 
     Ok(())

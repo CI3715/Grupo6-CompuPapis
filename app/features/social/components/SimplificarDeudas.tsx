@@ -28,13 +28,11 @@ interface Props {
 export default function SimplificarDeudas({
   grupoId,
   ocupado,
-  ejecutar
+  ejecutar,
 }: Props) {
-
   const [propuesta, setPropuesta] = useState<Propuesta | null>(null);
 
   async function consultar() {
-
     if (ocupado) {
       return;
     }
@@ -43,13 +41,12 @@ export default function SimplificarDeudas({
     setPropuesta(null);
 
     async function buscar() {
-
       // Le pedimos a Rust los pagos del grupo
       const resp = await invoke<Propuesta>("operacion_social", {
         accion: "simplificar_deudas",
         datos: {
-          id: grupoId
-        }
+          id: grupoId,
+        },
       });
 
       if (resp.grupo_id !== grupoId) {
@@ -66,50 +63,43 @@ export default function SimplificarDeudas({
 
   // Armamos la lista con los pagos que nos dio Rust
   if (propuesta !== null) {
-
     for (let i = 0; i < propuesta.pagos.length; i++) {
-
       const p = propuesta.pagos[i];
       const monto = formatearMontoLocal(p.monto, propuesta.moneda);
 
       pagos.push(
         <div className="social-row" key={i}>
-
           <div>
             <strong>{p.deudor}</strong>
             <p className="social-muted">Le paga a {p.acreedor}</p>
           </div>
 
           <strong>{monto}</strong>
-
-        </div>
+        </div>,
       );
     }
   }
 
   return (
     <section className="form-card social-wide">
-
       <h2 className="form-title">Simplificar deudas</h2>
 
       <p className="social-muted">
         Consulta cómo pueden pagarse las deudas del grupo con menos pagos.
       </p>
 
-      <button className="btn btn-primary"
+      <button
+        className="btn btn-primary"
         type="button"
         disabled={ocupado}
-        onClick={() => void consultar()}>
-
+        onClick={() => void consultar()}
+      >
         {ocupado ? "Espera..." : "Ver pagos sugeridos"}
-
       </button>
 
       {/* Mostramos los pagos sin cambiar los balances del grupo */}
       {propuesta !== null && (
-
         <div className="form-divider">
-
           {pagos.length === 0 ? (
             <p>No hay deudas pendientes entre los miembros.</p>
           ) : (
@@ -127,10 +117,8 @@ export default function SimplificarDeudas({
           )}
 
           <p>Estos son pagos sugeridos. Los balances no han cambiado.</p>
-
         </div>
       )}
-
     </section>
   );
 }

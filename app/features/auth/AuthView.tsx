@@ -293,6 +293,13 @@ export default function AuthView({
                     <strong>Campo «{error.campo}»: </strong>
                   )}
                   <span>{error.mensaje}</span>
+                  {error.mensaje.includes("Ya tienes otro libro guardado") && (
+                    <p>
+                      Para abrir el libro existente de esta cuenta, desmarca
+                      «Usar el libro anterior» e inicia sesión de nuevo. Tu
+                      libro anterior se conserva.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

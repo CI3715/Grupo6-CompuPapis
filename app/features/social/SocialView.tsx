@@ -109,13 +109,15 @@ export default function SocialView({
             Inicia sesión para gestionar amistades y grupos. Tus cuentas
             personales siguen disponibles sin conexión.
           </p>
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={iniciarSesion}
-          >
-            Iniciar sesión
-          </button>
+          <div className="form-actions form-actions-spaced">
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={iniciarSesion}
+            >
+              Iniciar sesión
+            </button>
+          </div>
         </section>
       ) : (
         <>

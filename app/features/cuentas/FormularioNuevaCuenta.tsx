@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 
+import CampoMonto from "@/components/ui/CampoMonto";
 import type { ErrorDominio, Moneda } from "@/lib/tipos";
 import { normalizarError } from "@/lib/utilidades";
 
@@ -119,13 +120,13 @@ export default function FormularioNuevaCuenta({
             <label className="form-label" htmlFor="cuenta-saldo-inicial">
               Saldo inicial
             </label>
-            <input
+            <CampoMonto
               id="cuenta-saldo-inicial"
-              type="text"
-              inputMode="decimal"
+              decimales={
+                monedas.find((m) => m.codigo === moneda)?.decimales ?? 2
+              }
               value={saldoInicial}
-              onChange={(e) => setSaldoInicial(e.target.value)}
-              placeholder="0.00"
+              onValueChange={setSaldoInicial}
               className={`form-control ${error?.campo === "saldo_inicial" ? "input-error" : ""}`}
             />
           </div>

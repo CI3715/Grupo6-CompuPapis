@@ -10,7 +10,7 @@ import FormularioMovimiento from "@/features/cuentas/FormularioMovimiento";
 import { formatearMontoLocal } from "@/lib/money";
 import { rutaDePantalla } from "@/lib/rutas";
 import type { DetalleCuenta, ErrorDominio, Movimiento } from "@/lib/tipos";
-import { normalizarError } from "@/lib/utilidades";
+import { formatearFecha, normalizarError } from "@/lib/utilidades";
 
 interface DetalleCuentaVistaProps {
   cuentaId: string;
@@ -21,6 +21,7 @@ export default function DetalleCuentaVista({
 }: DetalleCuentaVistaProps) {
   const {
     resumen,
+    monedas,
     categorias,
     setCategorias,
     cargarDatos,
@@ -246,6 +247,9 @@ export default function DetalleCuentaVista({
         <FormularioMovimiento
           key={`${cuenta.id}-${formMovimiento.tipo}-${formMovimiento.fecha}`}
           cuenta={cuenta}
+          decimales={
+            monedas.find((m) => m.codigo === cuenta.moneda)?.decimales ?? 2
+          }
           detalleCuenta={detalleCuenta}
           tipoInicial={formMovimiento.tipo}
           fechaInicial={formMovimiento.fecha}
@@ -272,6 +276,9 @@ export default function DetalleCuentaVista({
           key={movimientoACorregir.id}
           cuentaId={cuenta.id}
           monedaCuenta={cuenta.moneda}
+          decimales={
+            monedas.find((m) => m.codigo === cuenta.moneda)?.decimales ?? 2
+          }
           movimiento={movimientoACorregir}
           onCorregido={async (nuevoDetalle) => {
             setEstadoDetalle({
@@ -348,7 +355,7 @@ export default function DetalleCuentaVista({
                         )}
                       </div>
                       <p className="account-meta text-normal">
-                        Fecha: {mov.fecha}
+                        Fecha: {formatearFecha(mov.fecha)}
                         {mov.nota ? ` • ${mov.nota}` : ""} • ID: #
                         {mov.id.slice(0, 8)}
                       </p>

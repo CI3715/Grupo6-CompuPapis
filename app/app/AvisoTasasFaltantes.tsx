@@ -32,11 +32,11 @@ export default function AvisoTasasFaltantes({
         a.faltantes.map((f) => (
           <div
             key={`${a.mes}-${f.origen}-${f.destino}-${f.fecha}`}
-            className="budget-missing-rate-header"
+            className="flex flex-wrap items-center justify-between gap-2"
           >
-            <p>
-              {etiquetaMes(a.mes)}: falta la tasa de {f.origen} a {f.destino}{" "}
-              al {formatearFecha(f.fecha)}.
+            <p className="!m-0">
+              {etiquetaMes(a.mes)}: falta la tasa de {f.origen} a {f.destino} al{" "}
+              {formatearFecha(f.fecha)}.
             </p>
             <button
               type="button"

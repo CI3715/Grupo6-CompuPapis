@@ -24,6 +24,7 @@ export default function PresupuestosView({
     mes,
     setMes,
     monedaBase,
+    decimalesBase,
     simboloBase,
     obtenerSimbolo,
     categorias,
@@ -150,6 +151,7 @@ export default function PresupuestosView({
           modo={modoForm}
           gruposGasto={gruposGasto}
           monedaBase={monedaBase}
+          decimales={decimalesBase}
           simboloBase={simboloBase}
           categoriaId={categoriaIdForm}
           monto={montoForm}

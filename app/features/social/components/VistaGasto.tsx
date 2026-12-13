@@ -1,6 +1,9 @@
 "use client";
 
 import { dividirGasto, type ReglaDivision } from "@/lib/division";
+import { formatearMontoLocal } from "@/lib/money";
+import CampoMonto from "@/components/ui/CampoMonto";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { useRef, useState } from "react";
 
 type Miembro = {
@@ -79,12 +82,11 @@ export default function VistaGasto({
           <label className="form-label" htmlFor="fecha-gasto">
             Fecha
           </label>
-          <input
+          <SelectorFecha
             id="fecha-gasto"
-            className="form-control"
-            type="date"
             value={fecha}
-            onChange={(e) => setFecha(e.target.value)}
+            required
+            onChange={setFecha}
           />
         </div>
         <div>
@@ -109,13 +111,12 @@ export default function VistaGasto({
           <label className="form-label" htmlFor="monto-gasto">
             Monto ({moneda})
           </label>
-          <input
+          <CampoMonto
             className="form-control"
             id="monto-gasto"
-            inputMode="decimal"
-            placeholder="0.00"
+            decimales={2}
             value={monto}
-            onChange={(e) => setMonto(e.target.value)}
+            onValueChange={setMonto}
           />
         </div>
         <div>
@@ -154,12 +155,23 @@ export default function VistaGasto({
               <span className="social-muted">@{m.nombre_usuario}</span>
             </span>
           </label>
-          {regla !== "iguales" && participantes.includes(m.id) && (
+          {regla === "montos_fijos" && participantes.includes(m.id) && (
+            <CampoMonto
+              className="form-control social-value"
+              aria-label={`Monto de ${m.nombre_visible}`}
+              decimales={2}
+              value={valores[m.id] ?? ""}
+              onValueChange={(valor) =>
+                setValores((prev) => ({ ...prev, [m.id]: valor }))
+              }
+            />
+          )}
+          {regla === "porcentajes" && participantes.includes(m.id) && (
             <input
               className="form-control social-value"
               inputMode="decimal"
               aria-label={`${regla === "porcentajes" ? "Porcentaje" : "Monto"} de ${m.nombre_visible}`}
-              placeholder="0.00"
+              placeholder="0,00"
               value={valores[m.id] ?? ""}
               onChange={(e) =>
                 setValores((prev) => ({ ...prev, [m.id]: e.target.value }))
@@ -184,9 +196,7 @@ export default function VistaGasto({
                   <span className="badge badge-grupo">+0,01 de redondeo</span>
                 )}
               </span>
-              <strong>
-                {p.monto} {moneda}
-              </strong>
+              <strong>{formatearMontoLocal(p.monto, moneda)}</strong>
             </div>
           ))}
         </div>

@@ -1,4 +1,5 @@
 import type { Detalle } from "@/features/social/types";
+import { formatearFecha } from "@/lib/utilidades";
 
 interface Props {
   detalle: Detalle;
@@ -10,9 +11,7 @@ export default function ListaGastosGrupo({ detalle }: Props) {
       <h2 className="form-title">Gastos</h2>
 
       {detalle.gastos.length === 0 ? (
-        <p className="social-muted">
-          Todavía no hay gastos registrados.
-        </p>
+        <p className="social-muted">Todavía no hay gastos registrados.</p>
       ) : (
         detalle.gastos.map((g) => (
           <div className="social-row" key={g.id}>
@@ -20,7 +19,7 @@ export default function ListaGastosGrupo({ detalle }: Props) {
               <strong>{g.concepto}</strong>
 
               <p className="social-muted">
-                {g.fecha} · Pagó{" "}
+                {formatearFecha(g.fecha)} · Pagó{" "}
                 {detalle.miembros.find((m) => m.id === g.pagado_por)
                   ?.nombre_visible ?? "un miembro"}
               </p>

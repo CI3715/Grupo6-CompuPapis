@@ -4,9 +4,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
 import FormularioTasa from "@/app/FormularioTasa";
-import { GraficaBarras } from "@/app/graficas";
+import { GraficaBarras } from "@/features/informes/graficas";
 import AlertaError from "@/components/ui/AlertaError";
 import EstadoCarga from "@/components/ui/EstadoCarga";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { aplicarFiltroCuenta } from "@/lib/informes";
 import { formatearMontoLocal } from "@/lib/money";
 import type {
@@ -17,12 +18,17 @@ import type {
   TasaUsada,
 } from "@/lib/tipos";
 import {
+  actualizarFechaLocalCache,
   formatearFecha,
   normalizarError,
   obtenerClaseBadgeMoneda,
+  obtenerFechaLocalInicial,
 } from "@/lib/utilidades";
 
 import FormularioNuevaMoneda from "./FormularioNuevaMoneda";
+
+let monedasCache: Moneda[] = [];
+const patrimonioCache = new Map<string, Patrimonio>();
 
 export default function PatrimonioView({
   onIr,
@@ -30,23 +36,31 @@ export default function PatrimonioView({
   fechaConsulta,
   cuentaId = null,
   extra,
+  despuesDelHero,
   onBaseCambiada,
 }: PropsPantalla & {
   embebido?: boolean;
   fechaConsulta?: string;
   cuentaId?: string | null;
   extra?: React.ReactNode;
+  despuesDelHero?: React.ReactNode;
   onBaseCambiada?: () => void;
 }) {
-  const [monedas, setMonedas] = useState<Moneda[]>([]);
-  const [fecha, setFecha] = useState("");
+  const [monedas, setMonedas] = useState<Moneda[]>(() => monedasCache);
+  const [fechaInicial] = useState(obtenerFechaLocalInicial);
+  const [hoy, setHoy] = useState(fechaInicial);
+  const [fecha, setFecha] = useState(fechaInicial);
   const fechaEfectiva = fechaConsulta ?? fecha;
   const [version, setVersion] = useState(0);
   const [resultado, setResultado] = useState<{
     fecha: string;
     version: number;
     valor: Patrimonio;
-  } | null>(null);
+  } | null>(() => {
+    const fechaIni = fechaConsulta ?? fechaInicial;
+    const cacheado = fechaIni ? patrimonioCache.get(fechaIni) : undefined;
+    return cacheado ? { fecha: fechaIni, version: 0, valor: cacheado } : null;
+  });
   const [cambiandoBase, setCambiandoBase] = useState(false);
   const patrimonio =
     !cambiandoBase &&
@@ -54,7 +68,13 @@ export default function PatrimonioView({
     resultado.version === version
       ? resultado.valor
       : null;
-  const [monedaBase, setMonedaBase] = useState("USD");
+  const [monedaBase, setMonedaBase] = useState(() => {
+    const fechaIni = fechaConsulta ?? fechaInicial;
+    return (
+      (fechaIni ? patrimonioCache.get(fechaIni)?.monedaBase : undefined) ??
+      "USD"
+    );
+  });
   const baseElegida = useRef(false);
   const [error, setError] = useState<ErrorDominio | null>(null);
 
@@ -73,14 +93,21 @@ export default function PatrimonioView({
     let activo = true;
     invoke<Moneda[]>("listar_monedas")
       .then((lista) => {
-        if (activo) setMonedas(lista);
+        if (!activo) return;
+        monedasCache = lista;
+        setMonedas(lista);
       })
       .catch((err: unknown) => {
         if (activo) setError(normalizarError(err));
       });
     invoke<string>("fecha_local_actual")
-      .then((hoy) => {
-        if (activo) setFecha(hoy);
+      .then((fechaHoy) => {
+        if (!activo) return;
+        actualizarFechaLocalCache(fechaHoy);
+        setHoy((prev) => (prev === fechaHoy ? prev : fechaHoy));
+        setFecha((prev) =>
+          prev === "" || prev === fechaInicial ? fechaHoy : prev,
+        );
       })
       .catch((err: unknown) => {
         if (activo) setError(normalizarError(err));
@@ -88,7 +115,7 @@ export default function PatrimonioView({
     return () => {
       activo = false;
     };
-  }, []);
+  }, [fechaInicial]);
 
   useEffect(() => {
     if (!fechaEfectiva) return;
@@ -96,6 +123,7 @@ export default function PatrimonioView({
     invoke<Patrimonio>("consultar_patrimonio", { fecha: fechaEfectiva })
       .then((p) => {
         if (!activo) return;
+        patrimonioCache.set(fechaEfectiva, p);
         setResultado({ fecha: fechaEfectiva, version, valor: p });
         if (!baseElegida.current) setMonedaBase(p.monedaBase);
         setError(null);
@@ -113,6 +141,7 @@ export default function PatrimonioView({
     setCambiandoBase(true);
     try {
       await invoke("cambiar_moneda_base", { codigo: nueva });
+      patrimonioCache.clear();
       baseElegida.current = true;
       setMonedaBase(nueva);
       setError(null);
@@ -137,6 +166,13 @@ export default function PatrimonioView({
   const manejarCrearMoneda = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMoneda(null);
+    if (!/^[0-8]$/.test(decimales)) {
+      setErrorMoneda({
+        campo: "decimales",
+        mensaje: "Indica entre 0 y 8 decimales.",
+      });
+      return;
+    }
     try {
       await invoke("crear_moneda", {
         codigo,
@@ -145,7 +181,9 @@ export default function PatrimonioView({
         decimales,
       });
       setMostrarFormMoneda(false);
-      setMonedas(await invoke<Moneda[]>("listar_monedas"));
+      const listaActualizada = await invoke<Moneda[]>("listar_monedas");
+      monedasCache = listaActualizada;
+      setMonedas(listaActualizada);
     } catch (err: unknown) {
       setErrorMoneda(normalizarError(err));
     }
@@ -207,7 +245,7 @@ export default function PatrimonioView({
             <h1 className="hero-title">Total consolidado</h1>
             <div className="hero-meta-row">
               <span className="hero-badge">{base}</span>
-              <span className="hero-meta-text">
+              <span className="hero-meta-text" suppressHydrationWarning>
                 {fechaEfectiva
                   ? `Al ${formatearFecha(fechaEfectiva)}`
                   : "Fecha actual"}
@@ -223,7 +261,7 @@ export default function PatrimonioView({
             </p>
           </div>
         </div>
-        <div className="hero-pills">
+        <div className="hero-pills hero-pills-end">
           <button
             type="button"
             className="btn btn-hero btn-sm"
@@ -236,6 +274,8 @@ export default function PatrimonioView({
           </button>
         </div>
       </section>
+
+      {despuesDelHero}
 
       {error && (
         <AlertaError
@@ -269,12 +309,12 @@ export default function PatrimonioView({
               <label className="form-label" htmlFor="patrimonio-fecha">
                 Fecha de consulta
               </label>
-              <input
+              <SelectorFecha
                 id="patrimonio-fecha"
-                type="date"
                 value={fecha}
-                onChange={(e) => setFecha(e.target.value)}
-                className="form-control"
+                max={hoy || undefined}
+                required
+                onChange={setFecha}
               />
             </div>
           )}
@@ -304,38 +344,39 @@ export default function PatrimonioView({
           aria-label="Tasas faltantes para consolidar patrimonio"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong>No se puede mostrar el total consolidado.</strong>
+            <div>
+              <strong>No se puede mostrar el total consolidado.</strong>
+              {faltantes.map((f) => (
+                <div
+                  key={`${f.origen}-${f.destino}`}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <p>
+                    Falta una tasa de {f.origen} a {f.destino} que esté vigente
+                    el {formatearFecha(patrimonio.fecha)}.
+                  </p>
+                  {faltantes.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => setTasaFaltanteForm(f)}
+                    >
+                      Registrar {f.origen} → {f.destino}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
             <button
               type="button"
               className="btn btn-secondary btn-xs"
               onClick={() =>
-                faltantes[0]
-                  ? setTasaFaltanteForm(faltantes[0])
-                  : onIr()
+                faltantes[0] ? setTasaFaltanteForm(faltantes[0]) : onIr()
               }
             >
               Registrar tasa faltante
             </button>
           </div>
-          {faltantes.map((f) => (
-            <div
-              key={`${f.origen}-${f.destino}`}
-              className="flex flex-wrap items-center justify-between gap-2"
-            >
-              <p>
-                Falta una tasa de {f.origen} a {f.destino} que esté vigente el {formatearFecha(patrimonio.fecha)}.
-              </p>
-              {faltantes.length > 1 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-xs"
-                  onClick={() => setTasaFaltanteForm(f)}
-                >
-                  Registrar {f.origen} → {f.destino}
-                </button>
-              )}
-            </div>
-          ))}
 
           {tasaFaltanteForm && (
             <FormularioTasa
@@ -348,6 +389,7 @@ export default function PatrimonioView({
               }}
               onCancelar={() => setTasaFaltanteForm(null)}
               onGuardado={() => {
+                patrimonioCache.clear();
                 setTasaFaltanteForm(null);
                 setVersion((v) => v + 1);
                 onBaseCambiada?.();

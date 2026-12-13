@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import estilos from "@/components/layout/Shell.module.css";
 import { useEffect, type ReactNode } from "react";
 
-import type { EstadoSincronizacion } from "@/app/sincronizacion";
+import type { EstadoSincronizacion } from "@/lib/sincronizacion";
 import BarraSuperior from "@/components/layout/BarraSuperior";
 import NavegacionMovil from "@/components/layout/NavegacionMovil";
 import SidebarEscritorio from "@/components/layout/SidebarEscritorio";
@@ -62,7 +63,7 @@ export default function AppShell({
     : "";
 
   return (
-    <div className="fintech-shell">
+    <div className={`fintech-shell ${estilos.scope}`}>
       <a href="#contenido-principal" className="skip-link">
         Saltar al contenido principal
       </a>
