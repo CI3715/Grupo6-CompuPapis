@@ -34,3 +34,32 @@ assert.equal(
   "9999999999.99",
 );
 console.log("Vista previa de división: pruebas aprobadas.");
+
+// Un participante con 0 % nunca recibe céntimos residuales.
+const repartoConCero = dividirGasto("0.01", "porcentajes", [
+  { id: "ana", nombre_usuario: "ana", valor: "0" },
+  { id: "beto", nombre_usuario: "beto", valor: "33.33" },
+  { id: "carla", nombre_usuario: "carla", valor: "66.67" },
+]);
+
+assert.deepEqual(
+  repartoConCero.map((p) => ({
+    usuario: p.nombre_usuario,
+    monto: p.monto,
+    residuo: p.residuo,
+  })),
+  [
+    { usuario: "ana", monto: "0.00", residuo: false },
+    { usuario: "beto", monto: "0.01", residuo: true },
+    { usuario: "carla", monto: "0.00", residuo: false },
+  ],
+);
+
+// La suma sigue siendo exactamente 0.01.
+assert.equal(
+  repartoConCero.reduce(
+    (total, p) => total + BigInt(p.monto.replace(".", "")),
+    0n,
+  ),
+  1n,
+);

@@ -217,12 +217,22 @@ pub async fn operacion_social(
                 mensaje: "Tu sesión venció, inicia sesión de nuevo.".into(),
             });
         }
-        let body = response.json::<Value>().await.unwrap_or_default();
-        return Err(ErrorAuth::general(
-            body.get("mensaje")
-                .and_then(Value::as_str)
-                .unwrap_or("No se pudo completar la operación."),
-        ));
+
+        let texto = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "No se pudo leer la respuesta HTTP.".to_string());
+
+        let mensaje = serde_json::from_str::<Value>(&texto)
+            .ok()
+            .and_then(|body| {
+                body.get("mensaje")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "No se pudo completar la operación.".to_string());
+
+        return Err(ErrorAuth::general(&mensaje));
     }
     if response.status() == reqwest::StatusCode::NO_CONTENT
         && accion != "exportar_resumen_grupo"

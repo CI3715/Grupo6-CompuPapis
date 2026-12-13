@@ -79,6 +79,9 @@ interface AppContextValue {
   setAvisosPresupuesto: (avisos: AvisoPresupuesto[]) => void;
   irAPantalla: (destino: Pantalla) => void;
   irAAuth: (vista: VistaAuthRuta) => void;
+  versionVista: number;
+  refrescandoVista: boolean;
+  refrescarVista: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -122,6 +125,8 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   const [avisosPresupuesto, setAvisosPresupuesto] = useState<
     AvisoPresupuesto[]
   >([]);
+  const [versionVista, setVersionVista] = useState(0);
+  const [refrescandoVista, setRefrescandoVista] = useState(false);
   const [versionSync, setVersionSync] = useState(0);
 
   // --- PING DEL SERVIDOR ---
@@ -166,6 +171,16 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       setErrorDatos(normalizarError(err));
     }
   }, []);
+  
+  const refrescarVista = useCallback(async () => {
+    setRefrescandoVista(true);
+    try {
+      await cargarDatos();
+      setVersionVista((v) => v + 1);
+    } finally {
+      setRefrescandoVista(false);
+    }
+  }, [cargarDatos]);
 
   const manejarCerrarSesion = useCallback(async () => {
     try {
@@ -327,6 +342,9 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       setAvisosPresupuesto,
       irAPantalla,
       irAAuth,
+      versionVista,
+      refrescandoVista,
+      refrescarVista,
     }),
     [
       resumen,
@@ -346,6 +364,9 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       limpiarErrorSyncInicio,
       irAPantalla,
       irAAuth,
+      versionVista,
+      refrescandoVista,
+      refrescarVista,
     ],
   );
 
@@ -363,6 +384,8 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         estadoServidor={estadoServidor}
         probandoServidor={probandoServidor}
         onProbarServidor={() => void probarServidor()}
+        refrescandoVista={refrescandoVista}
+        onRefrescarVista={() => void refrescarVista()}
       >
         {errorSyncInicio && (
           <div className="error-alert" role="alert">
@@ -389,7 +412,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
           />
         </div>
 
-        {children}
+        <div key={versionVista}>{children}</div>
 
         {mostrarExtrasInformes && (
           <ExportarInformesCsv key={pantallaActual} cuentas={resumen.cuentas} />
