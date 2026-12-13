@@ -1,0 +1,12 @@
+.page :global(.social-grid) > *,
+.page :global(.form-group),
+.page :global(.form-control) {
+  min-width: 0;
+}
+
+.page :global(.success-alert),
+.page :global(.error-alert),
+.page :global(.field-hint),
+.page code {
+  overflow-wrap: anywhere;
+}
