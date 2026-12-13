@@ -13,6 +13,8 @@ pub struct DatosCuentaCreada {
     pub nombre: String,
     pub tipo: TipoCuenta,
     pub saldo_inicial: Monto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fecha_creacion: Option<chrono::NaiveDate>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -232,6 +234,7 @@ mod pruebas_categoria_gasto_grupo {
             nombre: "Efectivo".into(),
             tipo: TipoCuenta::Efectivo,
             saldo_inicial: Monto::nuevo(Decimal::new(10000, 2), "USD").unwrap(),
+            fecha_creacion: None,
         };
         EventoLibro {
             id: "ev-cuenta".into(),

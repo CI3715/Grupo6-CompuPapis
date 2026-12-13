@@ -300,6 +300,7 @@ fn test_seleccion_tasa_vigente_inversa_y_par_faltante() {
             destino: "VES".into(),
             valor: Decimal::from_str("880.00").unwrap(),
             fecha: "2026-10-19".into(),
+            vigente_hasta: None,
             fuente: "BCV".into(),
         },
         TasaCambio {
@@ -308,6 +309,7 @@ fn test_seleccion_tasa_vigente_inversa_y_par_faltante() {
             destino: "VES".into(),
             valor: Decimal::from_str("885.00").unwrap(),
             fecha: "2026-10-20".into(),
+            vigente_hasta: None,
             fuente: "BCV mañana".into(),
         },
         TasaCambio {
@@ -316,6 +318,7 @@ fn test_seleccion_tasa_vigente_inversa_y_par_faltante() {
             destino: "VES".into(),
             valor: Decimal::from_str("887.00").unwrap(),
             fecha: "2026-10-20".into(),
+            vigente_hasta: None,
             fuente: "BCV tarde".into(),
         },
         TasaCambio {
@@ -324,6 +327,7 @@ fn test_seleccion_tasa_vigente_inversa_y_par_faltante() {
             destino: "VES".into(),
             valor: Decimal::from_str("1000.00").unwrap(),
             fecha: "2026-10-21".into(),
+            vigente_hasta: None,
             fuente: "casa de cambio".into(),
         },
     ];
@@ -357,7 +361,7 @@ fn test_seleccion_tasa_vigente_inversa_y_par_faltante() {
     assert_eq!(err_faltante.campo, "tasa");
     assert_eq!(
         err_faltante.mensaje,
-        "Falta una tasa de USDT a USD con fecha igual o anterior al 23/10/2026"
+        "Falta una tasa de USDT a USD que este vigente el 23/10/2026"
     );
 }
 
@@ -402,6 +406,7 @@ fn test_consultar_patrimonio_seccion_2_3_y_redondeo_final() {
         destino: "VES".into(),
         valor: Decimal::from_str("887.00").unwrap(),
         fecha: "2026-10-20".into(),
+        vigente_hasta: None,
         fuente: "BCV".into(),
     };
     repo.guardar_evento(&EventoLibro {
@@ -419,6 +424,7 @@ fn test_consultar_patrimonio_seccion_2_3_y_redondeo_final() {
         destino: "VES".into(),
         valor: Decimal::from_str("1000.00").unwrap(),
         fecha: "2026-10-21".into(),
+        vigente_hasta: None,
         fuente: "casa de cambio".into(),
     };
     repo.guardar_evento(&EventoLibro {
@@ -464,7 +470,7 @@ fn test_consultar_patrimonio_seccion_2_3_y_redondeo_final() {
     assert!(pat_usd_incompleto.total.is_none());
     assert_eq!(
         aviso_faltante(&pat_usd_incompleto).as_deref(),
-        Some("Falta una tasa de USDT a USD con fecha igual o anterior al 23/10/2026")
+        Some("Falta una tasa de USDT a USD que este vigente el 23/10/2026")
     );
     assert_eq!(pat_usd_incompleto.subtotales.len(), 3);
 
@@ -475,6 +481,7 @@ fn test_consultar_patrimonio_seccion_2_3_y_redondeo_final() {
         destino: "USD".into(),
         valor: Decimal::from_str("1.00").unwrap(),
         fecha: "2026-10-23".into(),
+        vigente_hasta: None,
         fuente: "casa de cambio".into(),
     };
     repo.guardar_evento(&EventoLibro {

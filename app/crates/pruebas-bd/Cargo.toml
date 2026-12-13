@@ -25,3 +25,4 @@ base64 = "0.22"
 zeroize = "1"
 sha2 = "0.10"
 keyring = { version = "3.6", default-features = false }
+git2 = { version = "0.20", default-features = false, features = ["https", "vendored-openssl"] }

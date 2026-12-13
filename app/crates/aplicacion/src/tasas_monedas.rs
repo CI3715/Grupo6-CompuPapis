@@ -71,12 +71,32 @@ pub fn ejecutar_registrar_tasa<R: RepositorioEventos>(
     reloj: &impl Reloj,
     ids: &impl GeneradorId,
 ) -> Result<TasaCambio, ErrorDominio> {
+    // Las llamadas anteriores no tenian una fecha final
+    ejecutar_registrar_tasa_con_vigencia(
+        repo, origen, destino, valor, fecha, fuente, None, dispositivo_id, reloj, ids,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn ejecutar_registrar_tasa_con_vigencia<R: RepositorioEventos>(
+    repo: &mut R,
+    origen: &str,
+    destino: &str,
+    valor: &str,
+    fecha: &str,
+    fuente: &str,
+    vigente_hasta: Option<&str>,
+    dispositivo_id: &str,
+    reloj: &impl Reloj,
+    ids: &impl GeneradorId,
+) -> Result<TasaCambio, ErrorDominio> {
     let lista = ejecutar_listar_monedas(repo)?;
     let id = ids.nuevo_id();
     let hoy = reloj.ahora().with_timezone(&Local).date_naive();
 
     // Revisamos los datos de la tasa
-    let nueva = validar_tasa(&id, origen, destino, valor, fecha, fuente, &lista, hoy)?;
+    let nueva = validar_tasa(&id, origen, destino, valor, fecha, fuente, &lista, hoy)?
+        .con_fin_vigencia(vigente_hasta)?;
 
     let datos = match serde_json::to_string(&nueva) {
         Ok(dato) => dato,
@@ -253,6 +273,10 @@ pub struct EntradaTasa {
     pub valor: Option<String>,
     pub fecha: Option<String>,
     pub fuente: Option<String>,
+    #[serde(alias = "vigenteDesde")]
+    pub vigente_desde: Option<String>,
+    #[serde(alias = "vigenteHasta")]
+    pub vigente_hasta: Option<String>,
 }
 
 pub fn registrar_tasa_desde_entrada<R: RepositorioEventos>(
@@ -266,13 +290,30 @@ pub fn registrar_tasa_desde_entrada<R: RepositorioEventos>(
         valor
             .ok_or_else(|| ErrorDominio::nuevo(campo, &format!("El campo {campo} es obligatorio.")))
     };
-    ejecutar_registrar_tasa(
+    // Aceptamos la fecha de antes y la que manda el formulario nuevo
+    let fecha = match (entrada.fecha, entrada.vigente_desde) {
+        (Some(fecha), Some(desde)) => {
+            if fecha.trim() != desde.trim() {
+                return Err(ErrorDominio::nuevo(
+                    "vigenteDesde",
+                    "Las fechas de inicio no coinciden.",
+                ));
+            }
+            fecha
+        }
+        (Some(fecha), None) => fecha,
+        (None, Some(desde)) => desde,
+        (None, None) => obligatorio("fecha", None)?,
+    };
+
+    ejecutar_registrar_tasa_con_vigencia(
         repo,
         &obligatorio("origen", entrada.origen)?,
         &obligatorio("destino", entrada.destino)?,
         &obligatorio("valor", entrada.valor)?,
-        &obligatorio("fecha", entrada.fecha)?,
+        &fecha,
         &obligatorio("fuente", entrada.fuente)?,
+        entrada.vigente_hasta.as_deref(),
         dispositivo_id,
         reloj,
         ids,

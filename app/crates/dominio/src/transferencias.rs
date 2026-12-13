@@ -118,8 +118,8 @@ pub(crate) fn aplicar_transferencia(
     let dia = NaiveDate::parse_from_str(&d.fecha, "%Y-%m-%d").map_err(|_| error_transferencia())?;
 
     if dia.format("%Y-%m-%d").to_string() != d.fecha
-        || d.fecha < origen.fecha_creacion
-        || d.fecha < destino.fecha_creacion
+        || d.fecha < origen.fecha_minima_transferencia
+        || d.fecha < destino.fecha_minima_transferencia
     {
         return Err(error_transferencia());
     }
@@ -158,9 +158,16 @@ pub(crate) fn aplicar_transferencia(
 
     // El mismo evento resta de una cuenta y suma en la otra
     let cta = cuentas.get_mut(&d.cuenta_origen).ok_or_else(error_libro)?;
+    // Si tenemos una transferencia vieja sabemos que la cuenta ya existia ese dia
+    if d.fecha < cta.fecha_creacion {
+        cta.fecha_creacion = d.fecha.clone();
+    }
     guardar_parte(cta, id_o.clone(), id_d.clone(), &d, -sale, &moneda_o)?;
 
     let cta = cuentas.get_mut(&d.cuenta_destino).ok_or_else(error_libro)?;
+    if d.fecha < cta.fecha_creacion {
+        cta.fecha_creacion = d.fecha.clone();
+    }
     guardar_parte(cta, id_d, id_o, &d, entra, &moneda_d)?;
 
     Ok(())

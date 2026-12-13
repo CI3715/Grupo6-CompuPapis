@@ -32,3 +32,13 @@ El identificador predeterminado `com.tauri.dev` impide generar el ejecutable con
 Las bases existentes se pueden abrir sin migración destructiva. Se prueban ambos formatos, las correcciones entre formatos y la reapertura de SQLite. Un libro inconsistente requiere diagnóstico conservando el archivo; la aplicación no intenta repararlo silenciosamente. Cambiar la zona horaria del dispositivo puede cambiar la fecha civil inferida de eventos históricos sin fecha propia.
 
 El comando de red `ping_servidor` permanece separado del libro: solo realiza `GET /ping` cuando el usuario lo solicita y no transporta datos financieros.
+
+## Actualizacion 
+
+Ahora las horas de registro y de sincronizacion las manejamos en UTC. Las fechas de los gastos, las tasas y los presupuestos siguen siendo por dia o por mes, porque no queremos que cambien cuando alguien viaje a otro pais.
+
+Las cuentas nuevas tambien guardan el dia en el que se crearon. Para las cuentas y movimientos viejos que no tienen ese dato usamos el dia UTC del registro, lo que puede cambiar la fecha que se mostraba antes, pero no cambia el evento que tenemos guardado.
+
+Si una cuenta vieja tiene una transferencia del dia anterior al registro en UTC la seguimos aceptando, porque pudo haberse hecho ese mismo dia en la hora local.
+
+Tambien corregimos como se revisan las tasas al abrir un libro de otro dispositivo. Al registrar una tasa nueva seguimos revisando que su fecha no sea del futuro.

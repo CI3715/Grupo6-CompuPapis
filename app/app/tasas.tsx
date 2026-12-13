@@ -14,9 +14,9 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
   const [error, setError] = useState<ErrorDominio | null>(null);
 
   const [mostrarFormTasa, setMostrarFormTasa] = useState(false);
-  
+
   const [fecha, setFecha] = useState("");
-  
+
   const cargarTasas = async () => {
     try {
       setTasas(await invoke<Tasa[]>("listar_tasas"));

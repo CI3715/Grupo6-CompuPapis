@@ -201,17 +201,20 @@ pub fn ejecutar_crear_cuenta_con_puertos<R: RepositorioEventos>(
         monto_inicial.cantidad(),
     )?;
     let cuenta_id = ids.nuevo_id();
+    // Guardamos el instante y el dia en el que se creo la cuenta
+    let ahora = reloj.ahora();
     let datos = DatosCuentaCreada {
         cuenta_id: cuenta_id.clone(),
         nombre: nombre_limpio.to_string(),
         tipo: tipo.clone(),
         saldo_inicial: monto_inicial.clone(),
+        fecha_creacion: Some(ahora.with_timezone(&Local).date_naive()),
     };
 
     let evento = EventoLibro {
         id: ids.nuevo_id(),
         tipo: "CuentaCreada".to_string(),
-        momento_registro: reloj.ahora(),
+        momento_registro: ahora,
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
@@ -437,8 +440,8 @@ pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
             "La categoría es obligatoria.",
         ));
     }
-    // Buscamos la categoria que tenga el mismo nombre y tipo.
-    let arbol = proyectar_categorias(&eventos)?;
+    // Ya tenemos las categorias del libro
+    let arbol = &proyeccion.arbol_categorias;
     let seleccion = arbol
         .iter()
         .find(|c| !c.archivada && !c.eliminada && c.tipo == tipo && c.id == cat_limpia)
@@ -711,10 +714,33 @@ pub struct ResumenCuentas {
 pub fn ejecutar_listar_cuentas<R: RepositorioEventos>(
     repo: &R,
 ) -> Result<ResumenCuentas, ErrorDominio> {
-    let eventos = repo.obtener_eventos().map_err(|_| {
-        ErrorDominio::nuevo("general", "No se pudieron cargar las cuentas locales.")
-    })?;
-    let proyeccion = proyectar_libro(&eventos)?;
+    let eventos = match repo.obtener_eventos() {
+        Ok(e) => e,
+        Err(_) => {
+            return Err(ErrorDominio::nuevo("general", "No se pudieron cargar las cuentas locales."));
+        }
+    };
+
+    let libro = proyectar_libro(&eventos)?;
+
+    resumen_cuentas_de_proyeccion(&libro)
+}
+
+pub fn datos_para_gastos_grupo(
+    eventos: &[EventoLibro],
+) -> Result<(ResumenCuentas, Vec<Moneda>, Vec<CategoriaJerarquica>), ErrorDominio> {
+    // Asi no tenemos que proyectar el libro para cada cosa
+    let libro = proyectar_libro(eventos)?;
+    let cuentas = resumen_cuentas_de_proyeccion(&libro)?;
+    let monedas = libro.monedas;
+    let categorias = libro.arbol_categorias;
+
+    Ok((cuentas, monedas, categorias))
+}
+
+fn resumen_cuentas_de_proyeccion(
+    proyeccion: &ProyeccionLibro,
+) -> Result<ResumenCuentas, ErrorDominio> {
 
     let mut cuentas = Vec::new();
     let mut mapa_subtotales: BTreeMap<String, Decimal> = BTreeMap::new();

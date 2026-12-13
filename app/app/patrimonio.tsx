@@ -409,8 +409,7 @@ export default function PantallaPatrimonio({
               className="budget-missing-rate-header"
             >
               <p>
-                Falta una tasa de {f.origen} a {f.destino} con fecha igual o
-                anterior al {formatearFecha(patrimonio.fecha)}.
+                Falta una tasa de {f.origen} a {f.destino} que esté vigente el {formatearFecha(patrimonio.fecha)}.
               </p>
               {faltantes.length > 1 && (
                 <button

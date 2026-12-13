@@ -84,7 +84,7 @@ export default function PantallaSocial({
   const [amistades, setAmistades] = useState<Amistades | null>(null);
   const [grupos, setGrupos] = useState<Grupos | null>(null);
   const [detalle, setDetalle] = useState<Detalle | null>(null);
- 
+
   const [monedasDisponibles, setMonedasDisponibles] = useState<Moneda[]>([]);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -500,7 +500,7 @@ export default function PantallaSocial({
             />
           ) : (
             <div className="social-grid">
-              
+
               <FormularioCrearGrupo
                 monedasDisponibles={monedasDisponibles}
                 ocupado={ocupado}
@@ -525,7 +525,7 @@ export default function PantallaSocial({
                 }
               />
 
-              
+
             </div>
           )}
         </>

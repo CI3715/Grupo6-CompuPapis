@@ -97,7 +97,7 @@ async fn cargar_gasto_por_id(
         .map(|r| ParteGuardada {
             usuario_id: r.get("usuario_id"),
             nombre_usuario: r.get("nombre_usuario"),
-            monto: r.get("monto"),
+            monto: crate::montos_db::formato_monto(&r.get::<String, _>("monto")),
             recibio_residuo: r.get("recibio_residuo"),
         })
         .collect();
@@ -106,7 +106,7 @@ async fn cargar_gasto_por_id(
         id: fila.get("id"),
         pagado_por: fila.get("pagado_por"),
         concepto: fila.get("concepto"),
-        monto: fila.get("monto"),
+        monto: crate::montos_db::formato_monto(&fila.get::<String, _>("monto")),
         fecha: fila.get("fecha"),
         regla: fila.get("regla_division"),
         partes,
@@ -193,6 +193,9 @@ pub async fn registrar_con_idempotencia(
         .collect::<Result<_, ErrorGasto>>()?;
     let partes = division::dividir(&datos.monto, &datos.regla, &participantes)
         .map_err(ErrorGasto::Invalido)?;
+
+    // Guardamos el monto sin perder los decimales que tenia
+    let monto_guardado = crate::montos_db::normalizar_monto(&datos.monto);
     let regla = match datos.regla {
         Regla::Iguales => "iguales",
         Regla::Porcentajes => "porcentajes",
@@ -204,7 +207,7 @@ pub async fn registrar_con_idempotencia(
         .bind(datos.grupo_id)
         .bind(datos.pagado_por)
         .bind(datos.concepto.trim())
-        .bind(&datos.monto)
+        .bind(&monto_guardado)
         .bind(datos.fecha)
         .bind(regla)
         .execute(&mut *tx)
@@ -221,7 +224,7 @@ pub async fn registrar_con_idempotencia(
         guardadas.push(ParteGuardada {
             usuario_id: parte.usuario_id,
             nombre_usuario: nombres[&parte.usuario_id].clone(),
-            monto: parte.monto,
+            monto: crate::montos_db::formato_monto(&parte.monto),
             recibio_residuo: Some(parte.recibio_residuo),
         });
     }
@@ -246,7 +249,7 @@ pub async fn registrar_con_idempotencia(
         id,
         pagado_por: datos.pagado_por,
         concepto: datos.concepto.trim().into(),
-        monto: division::formato(division::centesimas(&datos.monto).map_err(ErrorGasto::Invalido)?),
+        monto: monto_guardado,
         fecha: datos.fecha.to_string(),
         regla: Some(regla.into()),
         partes: guardadas,
@@ -319,7 +322,14 @@ impl HuellaGasto {
             .iter()
             .map(|p| ParticipanteCanonico {
                 usuario_id: p.usuario_id,
-                valor: p.valor.as_deref().map(normalizar_decimal),
+                valor: p.valor.as_deref().map(|valor| {
+                    // Los montos fijos pueden tener mas decimales que los porcentajes
+                    if matches!(datos.regla, Regla::MontosFijos) {
+                        crate::montos_db::normalizar_monto(valor)
+                    } else {
+                        normalizar_decimal(valor)
+                    }
+                }),
             })
             .collect();
 
@@ -330,7 +340,7 @@ impl HuellaGasto {
             grupo_id: datos.grupo_id,
             pagado_por: datos.pagado_por,
             concepto: datos.concepto.trim(),
-            monto: normalizar_decimal(&datos.monto),
+            monto: crate::montos_db::normalizar_monto(&datos.monto),
             fecha: datos.fecha.to_string(),
             regla,
             participantes,
@@ -391,7 +401,7 @@ pub async fn consultar(
             .push(ParteGuardada {
                 usuario_id: r.get("usuario_id"),
                 nombre_usuario: r.get("nombre_usuario"),
-                monto: r.get("monto"),
+                monto: crate::montos_db::formato_monto(&r.get::<String, _>("monto")),
                 recibio_residuo: r.get("recibio_residuo"),
             });
     }
@@ -403,23 +413,51 @@ pub async fn consultar(
                 id,
                 pagado_por: fila.get("pagado_por"),
                 concepto: fila.get("concepto"),
-                monto: fila.get("monto"),
+                monto: crate::montos_db::formato_monto(&fila.get::<String, _>("monto")),
                 fecha: fila.get("fecha"),
                 regla: fila.get("regla_division"),
                 partes: partes_por_gasto.remove(&id).unwrap_or_default(),
             }
         })
         .collect();
-    let filas=sqlx::query("SELECT u.id,u.nombre_usuario,u.nombre_visible, COALESCE(p.pagado,0)::numeric(30,2)::text AS pagado, COALESCE(d.corresponde,0)::numeric(30,2)::text AS corresponde, (COALESCE(p.pagado,0)-COALESCE(d.corresponde,0))::numeric(30,2)::text AS balance FROM grupo_miembros m JOIN usuarios u ON u.id=m.usuario_id LEFT JOIN (SELECT pagado_por,SUM(monto) pagado FROM gastos WHERE grupo_id=$1 GROUP BY pagado_por) p ON p.pagado_por=u.id LEFT JOIN (SELECT gp.usuario_id,SUM(gp.monto_parte) corresponde FROM gasto_participantes gp JOIN gastos g ON g.id=gp.gasto_id WHERE g.grupo_id=$1 GROUP BY gp.usuario_id) d ON d.usuario_id=u.id WHERE m.grupo_id=$1 AND m.estado_invitacion='aceptada' ORDER BY u.nombre_usuario,u.id").bind(grupo).fetch_all(&mut *tx).await?;
+    // Sacamos los balances sin reducir los montos a 2 decimales
+    let filas = sqlx::query(
+        "SELECT u.id, u.nombre_usuario, u.nombre_visible,
+                COALESCE(p.pagado, 0)::text AS pagado,
+                COALESCE(d.corresponde, 0)::text AS corresponde,
+                (COALESCE(p.pagado, 0) - COALESCE(d.corresponde, 0))::text AS balance
+         FROM grupo_miembros m
+         JOIN usuarios u ON u.id = m.usuario_id
+         LEFT JOIN (
+             SELECT pagado_por, SUM(monto) AS pagado
+             FROM gastos
+             WHERE grupo_id = $1
+             GROUP BY pagado_por
+         ) p ON p.pagado_por = u.id
+         LEFT JOIN (
+             SELECT gp.usuario_id, SUM(gp.monto_parte) AS corresponde
+             FROM gasto_participantes gp
+             JOIN gastos g ON g.id = gp.gasto_id
+             WHERE g.grupo_id = $1
+             GROUP BY gp.usuario_id
+         ) d ON d.usuario_id = u.id
+         WHERE m.grupo_id = $1
+           AND m.estado_invitacion = 'aceptada'
+         ORDER BY u.nombre_usuario, u.id",
+    )
+    .bind(grupo)
+    .fetch_all(&mut *tx)
+    .await?;
+
     let balances = filas
         .into_iter()
         .map(|r| Balance {
             usuario_id: r.get("id"),
             nombre_usuario: r.get("nombre_usuario"),
             nombre_visible: r.get("nombre_visible"),
-            pagado: r.get("pagado"),
-            corresponde: r.get("corresponde"),
-            balance: r.get("balance"),
+            pagado: crate::montos_db::formato_monto(&r.get::<String, _>("pagado")),
+            corresponde: crate::montos_db::formato_monto(&r.get::<String, _>("corresponde")),
+            balance: crate::montos_db::formato_monto(&r.get::<String, _>("balance")),
         })
         .collect();
     tx.commit().await?;

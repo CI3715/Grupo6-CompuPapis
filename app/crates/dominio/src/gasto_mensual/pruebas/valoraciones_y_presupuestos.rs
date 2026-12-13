@@ -196,6 +196,7 @@ fn tasa_prueba(id: &str, origen: &str, destino: &str, valor: &str, fecha: &str) 
         destino: destino.to_string(),
         valor: valor.parse().unwrap(),
         fecha: fecha.to_string(),
+        vigente_hasta: None,
         fuente: "BCV".to_string(),
     }
 }

@@ -899,11 +899,16 @@ export function registrarAprendizajeLocal(
     }
   }
   const siguienteOrden = DATOS_PRUEBA_HISTORIAL.length + propios.length + 1;
+  // Si no nos pasan una fecha usamos la del dispositivo
+  const hoy = new Date();
+  const dia = String(hoy.getDate()).padStart(2, "0");
+  const mes = String(hoy.getMonth() + 1).padStart(2, "0");
+  const fechaLocal = `${hoy.getFullYear()}-${mes}-${dia}`;
   propios.push({
     nota: notaLimpia,
     categoriaValor: catLimpia,
     categoriaEtiqueta: catLimpia,
-    fecha: fecha || new Date().toISOString().slice(0, 10),
+    fecha: fecha || fechaLocal,
     orden: siguienteOrden,
   });
   if (storage) {

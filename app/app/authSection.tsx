@@ -18,6 +18,7 @@ export interface UsuarioSesion {
   fecha_alta?: string;
   expira_en?: string;
   vencimiento?: string;
+  id_sesion?: string;
 }
 
 interface ErrorDominio {
@@ -173,6 +174,7 @@ export function AuthScreens({
   const [correoLogin, setCorreoLogin] = useState("");
   const [passwordLogin, setPasswordLogin] = useState("");
   const [mostrarPasswordLogin, setMostrarPasswordLogin] = useState(false);
+  const [usarLibroAnterior, setUsarLibroAnterior] = useState(false);
 
   // Estados Registro
   const [nombreUsuario, setNombreUsuario] = useState("");
@@ -322,14 +324,17 @@ export function AuthScreens({
       const respuesta = await invoke<{
         usuario: UsuarioSesion;
         vencimiento: string;
+        id_sesion: string;
       }>("iniciar_sesion", {
         correo: correoLogin,
         password: passwordLogin,
+        usarLibroAnterior,
       });
 
       const sesionNormalizada: UsuarioSesion = {
         ...respuesta.usuario,
         vencimiento: respuesta.vencimiento,
+        id_sesion: respuesta.id_sesion,
       };
 
       // Limpiamos contraseña de memoria inmediatamente (RNF-05)
@@ -627,7 +632,14 @@ export function AuthScreens({
                   </button>
                 </div>
               </div>
-
+              <label>
+                <input
+                  type="checkbox"
+                  checked={usarLibroAnterior}
+                  onChange={(e) => setUsarLibroAnterior(e.target.checked)}
+                />{" "}
+                Usar el libro anterior (solo si todos sus datos son tuyos)
+              </label>
               <div className="form-actions auth-form-actions">
                 <button
                   type="button"

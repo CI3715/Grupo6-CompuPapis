@@ -100,7 +100,7 @@ pub async fn exportar_informe_csv(
         }
     };
 
-    let carpeta = state.app_dir.join("informes");
+    let carpeta = repo.directorio_libro().join("informes");
 
     // Hacemos esto aparte para no dejar pegada la interfaz
     tokio::task::spawn_blocking(move || {

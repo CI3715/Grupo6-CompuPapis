@@ -473,7 +473,7 @@ export default function AppShell({
               </span>
             </div>
           </div>
-          
+
           <div className="app-topbar-actions">
             {onRefrescarVista && (
               <button

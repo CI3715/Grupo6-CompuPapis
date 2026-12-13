@@ -6,7 +6,7 @@ use crate::{
     buscar_moneda_en, convertir_monto_a_base, error_libro, formatear_aviso_tasa_faltante,
     id_categoria_historica, ordenar_eventos_determinista, proyectar_libro, sumar_exacto,
 };
-use chrono::{Local, NaiveDate};
+use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};

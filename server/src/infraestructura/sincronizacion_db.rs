@@ -252,7 +252,7 @@ pub async fn consultar_cambios(
             concepto,
             fecha,
             moneda,
-            monto_parte,
+            monto_parte: crate::montos_db::formato_monto(&monto_parte),
             recibio_residuo,
         };
 
@@ -379,7 +379,7 @@ pub async fn consultar_cambios_paginados(
                     concepto,
                     fecha,
                     moneda,
-                    monto_parte,
+                    monto_parte: crate::montos_db::formato_monto(&monto_parte),
                     recibio_residuo,
                 },
                 grupo_nombre,

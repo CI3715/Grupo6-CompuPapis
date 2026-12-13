@@ -23,6 +23,7 @@ pub struct TasaAplicadaGasto {
 struct RegistroTasa {
     tasa: TasaCambio,
     fecha: NaiveDate,
+    fin: Option<NaiveDate>,
     alta: usize,
     baja: Option<usize>,
 }
@@ -42,8 +43,7 @@ impl HistorialValoraciones {
         tasa: &TasaCambio,
         orden: usize,
     ) -> Result<(), ErrorDominio> {
-        let fecha =
-            NaiveDate::parse_from_str(&tasa.fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
+        let (fecha, fin) = tasa.periodo().map_err(|_| error_libro())?;
 
         self.indices.insert(tasa.id.clone(), self.tasas.len());
         // Guardamos donde queda cada tasa segun sus monedas
@@ -57,6 +57,7 @@ impl HistorialValoraciones {
         self.tasas.push(RegistroTasa {
             tasa: tasa.clone(),
             fecha,
+            fin,
             alta: orden,
             baja: None,
         });
@@ -129,8 +130,8 @@ impl HistorialValoraciones {
             for &i in indices {
                 let r = &self.tasas[i];
 
-                // No nos sirven las tasas con fecha posterior al movimiento
-                if r.fecha > fecha {
+                // La fecha del movimiento debe estar dentro del periodo
+                if r.fecha > fecha || r.fin.is_some_and(|f| fecha > f) {
                     continue;
                 }
 
@@ -417,6 +418,7 @@ mod pruebas_busqueda_tasas {
             destino: destino.into(),
             fecha: fecha.into(),
             valor: Decimal::ONE,
+            vigente_hasta: None,
             fuente: "prueba".into(),
         }
     }
@@ -462,5 +464,90 @@ mod pruebas_busqueda_tasas {
             .buscar_movimiento("despues", "EUR", fecha, "GBP")
             .unwrap_err();
         assert_eq!(e.campo, "tasa");
+    }
+    #[test]
+    fn busca_tasas_dentro_de_su_periodo() {
+        let a = tasa("a", "EUR", "USD", "2026-10-10")
+            .con_fin_vigencia(Some("2026-10-20"))
+            .unwrap();
+
+        let b = tasa("b", "EUR", "USD", "2026-10-15")
+            .con_fin_vigencia(Some("2026-10-25"))
+            .unwrap();
+
+        let c = tasa("c", "USD", "EUR", "2026-10-26")
+            .con_fin_vigencia(Some("2026-10-28"))
+            .unwrap();
+
+        let tasas = vec![a, b, c];
+
+        // Guardamos los dias que queremos revisar
+        let casos = [
+            (10, "a", false),
+            (14, "a", false),
+            (15, "b", false),
+            (20, "b", false),
+            (25, "b", false),
+            (26, "c", true),
+            (28, "c", true),
+        ];
+
+        // Vemos que tasa nos sale para cada dia
+        for dato in casos {
+            let dia = dato.0;
+            let fecha = NaiveDate::from_ymd_opt(2026, 10, dia).unwrap();
+
+            let resp = buscar_tasa_aplicable("EUR", "USD", fecha, &tasas).unwrap();
+            let encontrada = resp.tasa.unwrap();
+
+            assert_eq!(encontrada.id, dato.1);
+            assert_eq!(resp.inversa, dato.2);
+        }
+
+        // En estos dias no hay ninguna tasa que nos sirva
+        let dias = [9, 29];
+
+        for dia in dias {
+            let fecha = NaiveDate::from_ymd_opt(2026, 10, dia).unwrap();
+            let resp = buscar_tasa_aplicable("EUR", "USD", fecha, &tasas);
+
+            assert_eq!(resp.unwrap_err().campo, "tasa");
+        }
+    }
+
+    #[test]
+    fn historial_no_usa_tasas_vencidas() {
+        let mut h = HistorialValoraciones::default();
+        let fecha = NaiveDate::from_ymd_opt(2026, 10, 20).unwrap();
+
+        let a = tasa("a", "EUR", "USD", "2026-10-01")
+            .con_fin_vigencia(Some("2026-10-10"))
+            .unwrap();
+
+        let b = tasa("b", "EUR", "USD", "2026-10-15")
+            .con_fin_vigencia(Some("2026-10-19"))
+            .unwrap();
+
+        let c = tasa("c", "EUR", "USD", "2026-10-15")
+            .con_fin_vigencia(Some("2026-10-25"))
+            .unwrap();
+
+        // Guardamos las primeras tasas y el gasto
+        h.registrar_tasa(&a, 1).unwrap();
+        h.registrar_movimiento("gasto", 2);
+        h.registrar_tasa(&b, 3).unwrap();
+
+        // Las 2 tasas ya vencieron para el dia del gasto
+        let resp = h.buscar_movimiento("gasto", "EUR", fecha, "USD");
+
+        assert_eq!(resp.unwrap_err().campo, "tasa");
+
+        // Agregamos otra tasa que si nos sirve
+        h.registrar_tasa(&c, 4).unwrap();
+
+        let resp = h.buscar_movimiento("gasto", "EUR", fecha, "USD").unwrap();
+        let encontrada = resp.tasa.unwrap();
+
+        assert_eq!(encontrada.id, "c");
     }
 }
