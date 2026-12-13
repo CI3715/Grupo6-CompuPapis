@@ -4077,3 +4077,188 @@ fn presupuesto_del_mes_hasta_hoy() {
         Decimal::from(115)
     );
 }
+
+#[test]
+fn libro_anterior_y_tasas_con_vigencia() {
+    use crate::respaldo::{exportar_a_archivo, importar_desde_archivo};
+    use cuentas_claras_aplicacion::tasas_monedas::registrar_tasa_desde_entrada;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let cta = cuenta(&mut repo, "Euros", "EUR");
+    let id = uuid::Uuid::new_v4().to_string();
+
+    // Armamos una tasa como las que se guardaban antes
+    let vieja = EventoLibro {
+        id: id.clone(),
+        tipo: "TasaRegistrada".into(),
+        momento_registro: INICIO.ahora(),
+        dispositivo_origen: "prueba".into(),
+        datos_json: json!({
+            "id": id,
+            "origen": "EUR",
+            "destino": "USD",
+            "valor": "1.20",
+            "fecha": "2026-10-01",
+            "fuente": "manual"
+        }).to_string(),
+    };
+
+    repo.guardar_evento_local(&vieja).unwrap();
+
+    let t = ejecutar_listar_tasas(&repo).unwrap().remove(0);
+
+    assert_eq!(t.vigente_hasta, None);
+
+    assert_eq!(
+        serde_json::to_value(&t).unwrap(),
+        serde_json::from_str::<Value>(&vieja.datos_json).unwrap()
+    );
+
+    let gasto = movimiento(
+        &mut repo,
+        &cta,
+        "gasto",
+        "20.00",
+        "2026-10-20",
+        "Alimentación",
+        "Comida",
+    );
+
+    let anteriores = repo.obtener_eventos().unwrap();
+
+    // Chequeamos que una fecha final invalida no cambie el libro
+    for fin in ["2026-10-09", "2026-02-30"] {
+        let entrada = serde_json::from_value(json!({
+            "origen": "EUR",
+            "destino": "USD",
+            "valor": "1.40",
+            "vigenteDesde": "2026-10-10",
+            "vigenteHasta": fin,
+            "fuente": "manual"
+        })).unwrap();
+
+        let err = registrar_tasa_desde_entrada(
+            &mut repo,
+            entrada,
+            "prueba",
+            &RELOJ,
+            &GeneradorUuid,
+        ).unwrap_err();
+
+        assert_eq!(err.campo, "vigenteHasta");
+        assert_eq!(repo.obtener_eventos().unwrap(), anteriores);
+    }
+
+    // Registramos una tasa que nada mas sirve para una parte de Octubre
+    let entrada = serde_json::from_value(json!({
+        "origen": "EUR",
+        "destino": "USD",
+        "valor": "1.40",
+        "fecha": "2026-10-10",
+        "vigenteDesde": "2026-10-10",
+        "vigenteHasta": "2026-10-31",
+        "fuente": "manual"
+    })).unwrap();
+
+    let nueva = registrar_tasa_desde_entrada(
+        &mut repo,
+        entrada,
+        "prueba",
+        &RELOJ,
+        &GeneradorUuid,
+    ).unwrap();
+
+    assert_eq!(
+        nueva.vigente_hasta.as_deref(),
+        Some("2026-10-31")
+    );
+
+    // Cerramos y volvemos a abrir la bd
+    drop(repo);
+
+    let repo = dir.abrir();
+    let eventos = repo.obtener_eventos().unwrap();
+
+    for ev in &anteriores {
+        assert!(eventos.iter().any(|e| e == ev));
+    }
+
+    let tasas = ejecutar_listar_tasas(&repo).unwrap();
+
+    let resp = buscar_tasa_aplicable(
+        "EUR",
+        "USD",
+        dia_cierre("2026-10-31"),
+        &tasas,
+    ).unwrap();
+
+    assert_eq!(resp.tasa.unwrap().id, nueva.id);
+
+    let resp = buscar_tasa_aplicable(
+        "EUR",
+        "USD",
+        dia_cierre("2026-11-01"),
+        &tasas,
+    ).unwrap();
+
+    assert_eq!(resp.tasa.unwrap().id, vieja.id);
+
+    // El gasto sigue valorado con la tasa que tenia antes
+    let datos = consultar_datos_informes_locales(&repo).unwrap();
+    let gastos = &datos.datos_gastos;
+
+    let g = gastos.gastos.iter()
+        .find(|g| g.movimiento_id == gasto)
+        .unwrap();
+
+    let resp = tasa_para_gasto(g, "USD", gastos)
+        .unwrap()
+        .tasa
+        .unwrap();
+
+    assert_eq!(resp.id, vieja.id);
+    assert_eq!(resp.valor, Decimal::new(120, 2));
+
+    // Guardamos el libro y vemos que al importarlo siga igual
+    let ruta = dir.0.join("tasas.ndjson");
+
+    exportar_a_archivo(&repo, &ruta, false, None, None).unwrap();
+
+    let dir2 = LibroPrueba::nuevo();
+    let mut otro = dir2.abrir();
+
+    let resp = importar_desde_archivo(&mut otro, &ruta, None).unwrap();
+
+    assert_eq!(resp.nuevos, eventos.len());
+    assert!(resp.rechazados.is_empty());
+
+    let importados = otro.obtener_eventos().unwrap();
+
+    assert_eq!(importados.len(), eventos.len());
+
+    for ev in &eventos {
+        assert!(importados.iter().any(|e| eventos_equivalentes(e, ev)));
+    }
+
+    // Si importamos de nuevo no se tienen que repetir los eventos
+    let resp = importar_desde_archivo(&mut otro, &ruta, None).unwrap();
+
+    assert_eq!(resp.nuevos, 0);
+    assert_eq!(otro.obtener_eventos().unwrap(), importados);
+
+    assert_eq!(
+        graficas_respaldo(
+            &repo,
+            "2026-10-01",
+            "2026-11-30",
+            Some(&cta),
+        ),
+        graficas_respaldo(
+            &otro,
+            "2026-10-01",
+            "2026-11-30",
+            Some(&cta),
+        )
+    );
+}

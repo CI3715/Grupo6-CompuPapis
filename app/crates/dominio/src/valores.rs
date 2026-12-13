@@ -102,6 +102,8 @@ pub struct TasaCambio {
     #[serde(with = "rust_decimal::serde::str")]
     pub valor: Decimal,
     pub fecha: String,
+    #[serde(default, rename = "vigenteHasta", skip_serializing_if = "Option::is_none")]
+    pub vigente_hasta: Option<String>,
     pub fuente: String,
 }
 
