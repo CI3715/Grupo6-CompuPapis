@@ -137,6 +137,13 @@ export default function PatrimonioView({
   const manejarCrearMoneda = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMoneda(null);
+    if (!/^[0-8]$/.test(decimales)) {
+      setErrorMoneda({
+        campo: "decimales",
+        mensaje: "Indica entre 0 y 8 decimales.",
+      });
+      return;
+    }
     try {
       await invoke("crear_moneda", {
         codigo,

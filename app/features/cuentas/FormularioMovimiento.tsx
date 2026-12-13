@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
 
+import CampoMonto from "@/components/ui/CampoMonto";
 import { leerNodosCategorias } from "@/app/AppProvider";
 import SugerenciaCategoriaBanner from "@/app/SugerenciaCategoriaBanner";
 import {
@@ -40,6 +41,7 @@ interface EvaluacionMovimiento {
 
 interface FormularioMovimientoProps {
   cuenta: Cuenta;
+  decimales: number;
   detalleCuenta: DetalleCuenta;
   tipoInicial: "gasto" | "ingreso";
   fechaInicial: string;
@@ -51,6 +53,7 @@ interface FormularioMovimientoProps {
 
 export default function FormularioMovimiento({
   cuenta,
+  decimales,
   detalleCuenta,
   tipoInicial,
   fechaInicial,
@@ -327,16 +330,14 @@ export default function FormularioMovimiento({
             <label className="form-label" htmlFor="mov-monto">
               Monto ({cuenta.moneda})
             </label>
-            <input
+            <CampoMonto
               id="mov-monto"
-              type="text"
-              inputMode="decimal"
+              decimales={decimales}
               value={montoMovimiento}
-              onChange={(e) => {
-                setMontoMovimiento(e.target.value);
+              onValueChange={(valor) => {
+                setMontoMovimiento(valor);
                 setAdvertenciaSaldoNegativo(false);
               }}
-              placeholder="0.00"
               className={`form-control ${errorMovimiento?.campo === "monto" ? "input-error" : ""}`}
             />
           </div>

@@ -122,7 +122,7 @@ export default function SidebarEscritorio({
             </Link>
             <button
               type="button"
-              className="btn btn-ghost btn-xs sidebar-logout-btn"
+              className="btn btn-danger btn-xs sidebar-logout-btn"
               onClick={onCerrarSesion}
             >
               Cerrar sesión

@@ -54,11 +54,13 @@ export default function RespaldoView({
     null,
   );
   const [tipoDestino, setTipoDestino] = useState<TipoDestinoSync>("carpeta");
-  const [destino, setDestino] = useState("");
+  const [destinos, setDestinos] = useState({ carpeta: "", git: "" });
+  const destino = destinos[tipoDestino];
   const [ramaGit, setRamaGit] = useState("main");
   const [usuarioGit, setUsuarioGit] = useState("");
   const [credencialGit, setCredencialGit] = useState("");
-  const [fraseSync, setFraseSync] = useState("");
+  const [frasesSync, setFrasesSync] = useState({ carpeta: "", git: "" });
+  const fraseSync = frasesSync[tipoDestino];
   const [guardandoConfig, setGuardandoConfig] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
   const [errorSync, setErrorSync] = useState<ErrorDominio | null>(null);
@@ -83,7 +85,8 @@ export default function RespaldoView({
       );
       setEstadoSync(est);
       if (est.tipo) setTipoDestino(est.tipo);
-      if (est.destino) setDestino(est.destino);
+      if (est.tipo && est.destino)
+        setDestinos((prev) => ({ ...prev, [est.tipo!]: est.destino! }));
       if (est.rama) setRamaGit(est.rama);
       if (est.usuarioGit) setUsuarioGit(est.usuarioGit);
     } catch (err: unknown) {
@@ -105,7 +108,8 @@ export default function RespaldoView({
         if (!activo) return;
         setEstadoSync(est);
         if (est.tipo) setTipoDestino(est.tipo);
-        if (est.destino) setDestino(est.destino);
+        if (est.tipo && est.destino)
+          setDestinos((prev) => ({ ...prev, [est.tipo!]: est.destino! }));
         if (est.rama) setRamaGit(est.rama);
         if (est.usuarioGit) setUsuarioGit(est.usuarioGit);
       })
@@ -186,6 +190,18 @@ export default function RespaldoView({
     e.preventDefault();
     setErrorSync(null);
     setAvisoConfig("");
+    if (
+      estadoSync?.configurado &&
+      estadoSync.tipo !== tipoDestino &&
+      !fraseSync
+    ) {
+      setErrorSync({
+        campo: "frase",
+        mensaje:
+          "Escribe la frase de cifrado para el nuevo destino de sincronización.",
+      });
+      return;
+    }
     setGuardandoConfig(true);
     try {
       const est = await invoke<EstadoConfigSyncPersonal>(
@@ -203,7 +219,7 @@ export default function RespaldoView({
             tipoDestino === "git" && credencialGit ? credencialGit : null,
         },
       );
-      setFraseSync("");
+      setFrasesSync((prev) => ({ ...prev, [tipoDestino]: "" }));
       setCredencialGit("");
       setEstadoSync(est);
       setAvisoConfig(
@@ -239,10 +255,10 @@ export default function RespaldoView({
     setAvisoConfig("");
     try {
       await invoke("limpiar_config_sync_personal");
-      setDestino("");
+      setDestinos({ carpeta: "", git: "" });
       setUsuarioGit("");
       setCredencialGit("");
-      setFraseSync("");
+      setFrasesSync({ carpeta: "", git: "" });
       setInformeSync(null);
       await cargarConfig();
       setAvisoConfig(
@@ -362,11 +378,15 @@ export default function RespaldoView({
             errorSync={errorSync}
             avisoConfig={avisoConfig}
             onCambiarTipoDestino={setTipoDestino}
-            onCambiarDestino={setDestino}
+            onCambiarDestino={(valor) =>
+              setDestinos((prev) => ({ ...prev, [tipoDestino]: valor }))
+            }
             onCambiarRamaGit={setRamaGit}
             onCambiarUsuarioGit={setUsuarioGit}
             onCambiarCredencialGit={setCredencialGit}
-            onCambiarFraseSync={setFraseSync}
+            onCambiarFraseSync={(valor) =>
+              setFrasesSync((prev) => ({ ...prev, [tipoDestino]: valor }))
+            }
             onQuitarDestino={() => void manejarQuitarDestino()}
             onGuardarConfig={(e) => void manejarGuardarConfig(e)}
           />

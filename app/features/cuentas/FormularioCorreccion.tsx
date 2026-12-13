@@ -3,12 +3,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 
+import CampoMonto from "@/components/ui/CampoMonto";
+import { formatearMontoLocal } from "@/lib/money";
 import type { DetalleCuenta, ErrorDominio, Movimiento } from "@/lib/tipos";
 import { normalizarError } from "@/lib/utilidades";
 
 interface FormularioCorreccionProps {
   cuentaId: string;
   monedaCuenta: string;
+  decimales: number;
   movimiento: Movimiento;
   onCorregido: (nuevoDetalle: DetalleCuenta) => Promise<void>;
   onCancelar: () => void;
@@ -17,6 +20,7 @@ interface FormularioCorreccionProps {
 export default function FormularioCorreccion({
   cuentaId,
   monedaCuenta,
+  decimales,
   movimiento,
   onCorregido,
   onCancelar,
@@ -71,15 +75,13 @@ export default function FormularioCorreccion({
         <div className="form-group">
           <label className="form-label" htmlFor="monto-correcto">
             Monto correcto ({monedaCuenta}) — Valor vigente actual:{" "}
-            {movimiento.montoVigente}
+            {formatearMontoLocal(movimiento.montoVigente, monedaCuenta)}
           </label>
-          <input
+          <CampoMonto
             id="monto-correcto"
-            type="text"
-            inputMode="decimal"
+            decimales={decimales}
             value={montoCorrecto}
-            onChange={(e) => setMontoCorrecto(e.target.value)}
-            placeholder="0.00"
+            onValueChange={setMontoCorrecto}
             className={`form-control ${errorCorreccion?.campo === "monto" ? "input-error" : ""}`}
           />
         </div>

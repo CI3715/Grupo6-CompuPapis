@@ -143,7 +143,7 @@ function FormularioTasaContenido({
               inputMode="decimal"
               value={valor}
               onChange={(e) => setValor(e.target.value)}
-              placeholder="0.00"
+              placeholder="0,00"
               className={`form-control ${errorTasa?.campo === "valor" ? "input-error" : ""}`}
             />
           </div>

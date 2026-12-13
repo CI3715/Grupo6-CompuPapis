@@ -1,6 +1,8 @@
 "use client";
 
 import { RechazadoItem } from "@/app/ResolverConflictoGasto";
+import CampoSecreto from "@/components/ui/CampoSecreto";
+
 import type {
   ErrorDominio,
   ResultadoFusion,
@@ -140,9 +142,9 @@ export default function SeccionCopiasSeguridad({
                 <label className="form-label" htmlFor="frase-exportar">
                   Frase de paso (mínimo 12 caracteres)
                 </label>
-                <input
+                <CampoSecreto
                   id="frase-exportar"
-                  type="password"
+                  nombre="frase de exportación"
                   autoComplete="new-password"
                   className={`form-control ${errorExportar?.campo === "frase" ? "input-error" : ""}`}
                   value={fraseExportar}
@@ -158,9 +160,9 @@ export default function SeccionCopiasSeguridad({
                 >
                   Repite la frase de paso
                 </label>
-                <input
+                <CampoSecreto
                   id="confirmar-frase-exportar"
-                  type="password"
+                  nombre="confirmación de la frase"
                   autoComplete="new-password"
                   className={`form-control ${errorExportar?.campo === "confirmacion" ? "input-error" : ""}`}
                   value={confirmarFraseExportar}
@@ -260,9 +262,9 @@ export default function SeccionCopiasSeguridad({
               <label className="form-label" htmlFor="frase-importar">
                 Frase de paso (solo si el archivo está cifrado)
               </label>
-              <input
+              <CampoSecreto
                 id="frase-importar"
-                type="password"
+                nombre="frase de importación"
                 autoComplete="current-password"
                 className={`form-control ${errorImportar?.campo === "frase" ? "input-error" : ""}`}
                 value={fraseImportar}

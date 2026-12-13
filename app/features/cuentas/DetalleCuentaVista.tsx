@@ -21,6 +21,7 @@ export default function DetalleCuentaVista({
 }: DetalleCuentaVistaProps) {
   const {
     resumen,
+    monedas,
     categorias,
     setCategorias,
     cargarDatos,
@@ -246,6 +247,9 @@ export default function DetalleCuentaVista({
         <FormularioMovimiento
           key={`${cuenta.id}-${formMovimiento.tipo}-${formMovimiento.fecha}`}
           cuenta={cuenta}
+          decimales={
+            monedas.find((m) => m.codigo === cuenta.moneda)?.decimales ?? 2
+          }
           detalleCuenta={detalleCuenta}
           tipoInicial={formMovimiento.tipo}
           fechaInicial={formMovimiento.fecha}
@@ -272,6 +276,9 @@ export default function DetalleCuentaVista({
           key={movimientoACorregir.id}
           cuentaId={cuenta.id}
           monedaCuenta={cuenta.moneda}
+          decimales={
+            monedas.find((m) => m.codigo === cuenta.moneda)?.decimales ?? 2
+          }
           movimiento={movimientoACorregir}
           onCorregido={async (nuevoDetalle) => {
             setEstadoDetalle({

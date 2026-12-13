@@ -240,6 +240,7 @@ export function usePresupuestos() {
     mes,
     setMes,
     monedaBase,
+    decimalesBase: monedas.find((m) => m.codigo === monedaBase)?.decimales ?? 2,
     simboloBase,
     obtenerSimbolo,
     categorias,
