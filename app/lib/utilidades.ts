@@ -51,9 +51,9 @@ let fechaLocalCache: string | null = null;
 
 export function obtenerFechaLocalNavegador(): string {
   const ahora = new Date();
-  const anio = String(ahora.getFullYear());
-  const mes = String(ahora.getMonth() + 1).padStart(2, "0");
-  const dia = String(ahora.getDate()).padStart(2, "0");
+  const anio = String(ahora.getUTCFullYear());
+  const mes = String(ahora.getUTCMonth() + 1).padStart(2, "0");
+  const dia = String(ahora.getUTCDate()).padStart(2, "0");
   return `${anio}-${mes}-${dia}`;
 }
 

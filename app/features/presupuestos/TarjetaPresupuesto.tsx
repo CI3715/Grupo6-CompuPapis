@@ -57,7 +57,7 @@ export default function TarjetaPresupuesto({
             <h3 className="account-name">{nombreVisible}</h3>
             <span className={vista.claseBadge}>{vista.etiquetaEstado}</span>
           </div>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">
+          <p className="mt-1 text-[13px] text-(--text-muted)">
             Límite: <strong>{limiteFmt}</strong> · Umbral de aviso:{" "}
             <strong>{presupuesto.umbralAviso}%</strong> · Vigente desde{" "}
             {presupuesto.vigenteDesde} · {gasto.cantidadGastos}{" "}
@@ -87,7 +87,7 @@ export default function TarjetaPresupuesto({
 
       {resultado.tipo === "calculado" ? (
         <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-[var(--text-main)]">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-(--text-main)">
             <span>
               Gastado:{" "}
               <strong>
@@ -98,7 +98,7 @@ export default function TarjetaPresupuesto({
               </strong>{" "}
               de {limiteFmt}
             </span>
-            <strong className="text-[15px] font-extrabold tabular-nums text-[var(--text-main)]">
+            <strong className="text-[15px] font-extrabold tabular-nums text-(--text-main)">
               {vista.porcentajeTexto}
             </strong>
           </div>
@@ -121,7 +121,7 @@ export default function TarjetaPresupuesto({
 
           {resultado.estado === "excedido" && resultado.montoExcedido && (
             <p
-              className="m-0 text-[13px] text-[var(--text-danger)]"
+              className="m-0 text-[13px] text-(--text-danger)"
               role="status"
             >
               Excedido por{" "}
@@ -137,7 +137,7 @@ export default function TarjetaPresupuesto({
 
           {resultado.estado === "cerca_del_limite" && (
             <p
-              className="m-0 text-[13px] text-[var(--warning-text)]"
+              className="m-0 text-[13px] text-(--warning-text)"
               role="status"
             >
               Alcanzaste el umbral del {presupuesto.umbralAviso}% de este

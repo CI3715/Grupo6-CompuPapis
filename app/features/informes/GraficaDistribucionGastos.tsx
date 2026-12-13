@@ -73,13 +73,13 @@ export default function GraficaDistribucionGastos({
           return (
             <li key={cat.categoriaId} className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="inline-flex flex-wrap items-center gap-1.5 font-bold text-[var(--text-main)]">
+                <span className="inline-flex flex-wrap items-center gap-1.5 font-bold text-(--text-main)">
                   {cat.categoriaNombre}
                   {cat.archivada && (
                     <span className="badge badge-archivada">Archivada</span>
                   )}
                 </span>
-                <span className="font-bold tabular-nums text-[var(--text-main)]">
+                <span className="font-bold tabular-nums text-(--text-main)">
                   {valorFmt ?? (
                     <span className="badge badge-tasa-faltante">
                       Tasa faltante
@@ -97,7 +97,7 @@ export default function GraficaDistribucionGastos({
                 />
               ) : (
                 <p
-                  className="m-0 text-[12.5px] text-[var(--warning-text)]"
+                  className="m-0 text-[12.5px] text-(--warning-text)"
                   aria-label={descripcionAccesible}
                 >
                   Sin barra por tasa faltante ({tasaFaltanteTexto}).
@@ -108,11 +108,11 @@ export default function GraficaDistribucionGastos({
         })}
       </ul>
 
-      <details className="border-t border-[var(--border-subtle)] pt-3">
-        <summary className="cursor-pointer select-none text-[13.5px] font-bold text-[var(--brand-primary)]">
+      <details className="border-t border-(--border-subtle) pt-3">
+        <summary className="cursor-pointer select-none text-[13.5px] font-bold text-(--brand-primary)">
           Ver tabla de valores exactos ({informe.categorias.length})
         </summary>
-        <div className="mt-3 overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border-subtle)]">
+        <div className="mt-3 overflow-x-auto rounded-(--radius-sm) border border-(--border-subtle)">
           <table className={styles.exactValuesTable}>
             <caption className="sr-only">
               Valores exactos de gasto por categoría del{" "}

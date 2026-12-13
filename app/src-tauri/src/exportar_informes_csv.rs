@@ -104,7 +104,7 @@ pub async fn exportar_informe_csv(
 
     // Hacemos esto aparte para no dejar pegada la interfaz
     tokio::task::spawn_blocking(move || {
-        let hoy = chrono::Local::now().date_naive();
+        let hoy = chrono::Utc::now().date_naive();
 
         let csv = generar_csv(&repo, &tipo, &desde, &hasta, cuenta_id.as_deref(), hoy)?;
 

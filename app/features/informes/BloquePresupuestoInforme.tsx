@@ -29,7 +29,7 @@ export default function BloquePresupuestoInforme({
     return (
       <div className={styles.budgetStrip}>
         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-          <span className="text-[var(--text-muted)]">
+          <span className="text-(--text-muted)">
             Presupuesto: <strong>{limiteFmt}</strong> (umbral{" "}
             {presupuesto.umbralAviso}%)
           </span>
@@ -45,12 +45,12 @@ export default function BloquePresupuestoInforme({
   return (
     <div className={styles.budgetStrip}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-        <span className="text-[var(--text-muted)]">
+        <span className="text-(--text-muted)">
           Presupuesto: <strong>{limiteFmt}</strong> (umbral{" "}
           {presupuesto.umbralAviso}%)
         </span>
         <div className="flex items-center gap-2">
-          <strong className="text-[15px] font-extrabold tabular-nums text-[var(--text-main)]">
+          <strong className="text-[15px] font-extrabold tabular-nums text-(--text-main)">
             {vista.porcentajeTexto}
           </strong>
           <span className={vista.claseBadge}>{vista.etiquetaEstado}</span>
@@ -75,7 +75,7 @@ export default function BloquePresupuestoInforme({
 
       {presupuesto.resultado.estado === "excedido" &&
         presupuesto.resultado.montoExcedido && (
-          <p className="m-0 text-[13px] text-[var(--text-danger)]">
+          <p className="m-0 text-[13px] text-(--text-danger)">
             Excedido por{" "}
             <strong>
               {formatearMontoLocal(

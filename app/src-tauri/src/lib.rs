@@ -185,7 +185,7 @@ async fn ping_servidor(
 
 #[tauri::command]
 fn fecha_local_actual() -> String {
-    chrono::Local::now().date_naive().to_string()
+    chrono::Utc::now().date_naive().to_string()
 }
 
 #[tauri::command]
@@ -341,7 +341,7 @@ fn consultar_patrimonio(
     domain::ejecutar_consultar_patrimonio(
         &*repo,
         fecha.as_deref(),
-        chrono::Local::now().date_naive(),
+        chrono::Utc::now().date_naive(),
     )
 }
 
@@ -892,7 +892,7 @@ fn consultar_informe_gastos(
         desde.as_deref(),
         hasta.as_deref(),
         cuenta_id.as_deref(),
-        chrono::Local::now().date_naive(),
+        chrono::Utc::now().date_naive(),
     )
 }
 
@@ -912,7 +912,7 @@ fn consultar_informe_patrimonio(
         desde.as_deref(),
         hasta.as_deref(),
         cuenta_id.as_deref(),
-        chrono::Local::now().date_naive(),
+        chrono::Utc::now().date_naive(),
     )
 }
 
@@ -932,7 +932,7 @@ fn consultar_informe_evolucion(
         desde.as_deref(),
         hasta.as_deref(),
         cuenta_id.as_deref(),
-        chrono::Local::now().date_naive(),
+        chrono::Utc::now().date_naive(),
     )
 }
 
@@ -1062,7 +1062,7 @@ pub(crate) fn ruta_respaldo_sugerida_con_estado(
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "No se pudo abrir el libro."))?;
 
-    let fecha = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let fecha = chrono::Utc::now().format("%Y%m%d-%H%M%SZ");
     let ext = if cifrado { "ccbackup" } else { "ndjson" };
 
     let ruta = repo

@@ -100,9 +100,9 @@ export default function SelectorFecha({
   const [hoyLocal] = useState(obtenerFechaLocalInicial);
   const baseInicial = parsearIso(valorActual) ??
     parsearIso(max || hoyLocal) ?? {
-      anio: new Date().getFullYear(),
-      mes: new Date().getMonth() + 1,
-      dia: new Date().getDate(),
+      anio: new Date().getUTCFullYear(),
+      mes: new Date().getUTCMonth() + 1,
+      dia: new Date().getUTCDate(),
     };
 
   const [abierto, setAbierto] = useState(false);

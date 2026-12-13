@@ -34,7 +34,7 @@ export default function AvisoTasasFaltantes({
             key={`${a.mes}-${f.origen}-${f.destino}-${f.fecha}`}
             className="flex flex-wrap items-center justify-between gap-2"
           >
-            <p className="!m-0">
+            <p className="m-0!">
               {etiquetaMes(a.mes)}: falta la tasa de {f.origen} a {f.destino} al{" "}
               {formatearFecha(f.fecha)}.
             </p>
