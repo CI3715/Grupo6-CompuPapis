@@ -14,15 +14,12 @@ import {
 
 import AppShell from "@/app/AppShell";
 import AvisosPresupuestoBanner from "@/app/AvisosPresupuestoBanner";
-import CompararPeriodos from "@/app/CompararPeriodos";
-import ExportarInformesCsv from "@/app/ExportarInformesCsv";
-import type { UsuarioSesion } from "@/app/authSection";
+import type { UsuarioSesion } from "@/features/auth/tipos";
 import {
   useSincronizacion,
   type EstadoSincronizacion,
 } from "@/app/sincronizacion";
 import {
-  esRutaInformesConExtras,
   pantallaDesdeRuta,
   rutaDeAuth,
   rutaDePantalla,
@@ -349,8 +346,6 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  const mostrarExtrasInformes = esRutaInformesConExtras(pathname);
-
   return (
     <AppContext.Provider value={valorContexto}>
       <AppShell
@@ -390,16 +385,6 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         </div>
 
         {children}
-
-        {mostrarExtrasInformes && (
-          <ExportarInformesCsv key={pantallaActual} cuentas={resumen.cuentas} />
-        )}
-        {mostrarExtrasInformes && (
-          <CompararPeriodos
-            key={`comparacion-${pantallaActual}`}
-            cuentas={resumen.cuentas}
-          />
-        )}
       </AppShell>
     </AppContext.Provider>
   );

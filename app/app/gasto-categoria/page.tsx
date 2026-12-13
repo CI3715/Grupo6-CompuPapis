@@ -1,14 +1,18 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import PantallaInformeGastos from "@/app/informe-gastos";
+import InformeGastosView from "@/features/informes/InformeGastosView";
+import PanelesAuxiliaresInforme from "@/features/informes/PanelesAuxiliaresInforme";
 
 export default function GastoCategoriaPage() {
   const { irAPantalla } = useAppContext();
   return (
-    <PantallaInformeGastos
-      onIrPresupuestos={() => irAPantalla("presupuestos")}
-      onIrTasas={() => irAPantalla("tasas")}
-    />
+    <>
+      <InformeGastosView
+        onIrPresupuestos={() => irAPantalla("presupuestos")}
+        onIrTasas={() => irAPantalla("tasas")}
+      />
+      <PanelesAuxiliaresInforme claveRuta="informe" />
+    </>
   );
 }

@@ -3,10 +3,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 
-import EvolucionPatrimonio from "@/app/informePatrimonio";
-import InformeGastosPantalla from "@/app/informeGastos";
 import InformeEvolucionPantalla from "@/app/informeEvolucion";
-import PantallaPatrimonio from "@/app/patrimonio";
+import InformeGastosPantalla from "@/app/informeGastos";
+import EvolucionPatrimonio from "@/app/informePatrimonio";
+import AlertaError from "@/components/ui/AlertaError";
 import { rangoPorDefecto, validarRango } from "@/lib/informes";
 import { formatearMontoLocal } from "@/lib/money";
 import type {
@@ -19,13 +19,15 @@ import type {
 } from "@/lib/tipos";
 import { normalizarError } from "@/lib/utilidades";
 
+import PatrimonioView from "./PatrimonioView";
+
 const INFORMES: { id: TipoInforme; etiqueta: string }[] = [
   { id: "patrimonio", etiqueta: "Patrimonio" },
   { id: "gastos", etiqueta: "Gasto por categoría" },
   { id: "evolucion", etiqueta: "Evolución mensual" },
 ];
 
-function Filtros({
+function FiltrosInformesGenerales({
   filtros,
   cuentas,
   onCambiar,
@@ -93,19 +95,17 @@ function Filtros({
   );
 }
 
-interface PropsInformes {
+interface InformesViewProps {
   onIrTasas: () => void;
 }
 
-export default function PantallaInformes({ onIrTasas }: PropsInformes) {
+export default function InformesView({ onIrTasas }: InformesViewProps) {
   const [informe, setInforme] = useState<TipoInforme>("patrimonio");
   const [filtros, setFiltros] = useState<FiltrosInforme | null>(null);
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [monedas, setMonedas] = useState<Moneda[]>([]);
-  // Cambia al elegir otra moneda base: obliga a recargar la evolución del patrimonio.
   const [versionBase, setVersionBase] = useState(0);
 
-  // Formato de un monto exacto en una moneda, con sus decimales.
   const formatearEnBase = (codigo: string, valor: string) => {
     const m = monedas.find((x) => x.codigo === codigo);
     return formatearMontoLocal(
@@ -119,7 +119,6 @@ export default function PantallaInformes({ onIrTasas }: PropsInformes) {
   const [error, setError] = useState<ErrorDominio | null>(null);
   const actual = INFORMES.find((i) => i.id === informe) ?? INFORMES[0];
 
-  // Fecha y cuentas se cargan por separado: si una falla, la otra sigue.
   useEffect(() => {
     let activo = true;
     invoke<string>("fecha_local_actual")
@@ -165,19 +164,19 @@ export default function PantallaInformes({ onIrTasas }: PropsInformes) {
         ))}
       </div>
 
-      {error && (
-        <div className="error-alert" role="alert">
-          {error.mensaje}
-        </div>
-      )}
+      {error && <AlertaError error={error.mensaje} />}
 
       {filtros && (
-        <Filtros filtros={filtros} cuentas={cuentas} onCambiar={setFiltros} />
+        <FiltrosInformesGenerales
+          filtros={filtros}
+          cuentas={cuentas}
+          onCambiar={setFiltros}
+        />
       )}
 
       <div role="tabpanel" aria-label={actual.etiqueta}>
         {informe === "patrimonio" && (
-          <PantallaPatrimonio
+          <PatrimonioView
             onVolver={() => undefined}
             onIr={onIrTasas}
             embebido
