@@ -77,16 +77,23 @@ pub struct RespuestaCambiosServidor {
     pub hay_mas: bool,
 }
 
-fn repo_usuario(state: &AppState, auth: &AuthState) -> Result<RepositorioSqlite, ErrorDominio> {
-    let sesion = auth
-        .sesion_actual()
+fn repo_usuario<'a>(
+    state: &AppState,
+    auth: &'a AuthState,
+) -> Result<(std::sync::MutexGuard<'a, Option<SesionLocal>>, RepositorioSqlite), ErrorDominio> {
+    let sesion = auth.sesion_actual()
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
-    state
-        .repo
-        .lock()
+
+    // No cambiamos de usuario mientras se trabaja con su repositorio
+    let guardia = auth.proteger_sesion(&sesion)
+        .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
+
+    let repo = state.repo.lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
         .para_usuario(&sesion.usuario_id)
-        .map_err(|e| ErrorDominio::nuevo("general", &e))
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
+    Ok((guardia, repo))
 }
 
 #[tauri::command]
@@ -96,6 +103,8 @@ pub fn vincular_datos_anteriores(
 ) -> Result<(), ErrorDominio> {
     let sesion = auth
         .sesion_actual()
+        .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
+    let _sesion = auth.proteger_sesion(&sesion)
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
     state
         .repo
@@ -110,7 +119,8 @@ pub fn obtener_ultima_sincronizacion(
     state: State<'_, AppState>,
     auth: State<'_, AuthState>,
 ) -> Result<Option<String>, ErrorDominio> {
-    repo_usuario(&state, &auth)?
+    let (_sesion, repo) = repo_usuario(&state, &auth)?;
+    repo
         .obtener_ultima_sincronizacion()
         .map_err(|e| ErrorDominio::nuevo("general", &e))
 }
@@ -121,7 +131,7 @@ pub fn obtener_cuenta_grupo(
     auth: State<'_, AuthState>,
     grupo_id: String,
 ) -> Result<Option<String>, ErrorDominio> {
-    let repo = repo_usuario(&state, &auth)?;
+    let (_sesion, repo) = repo_usuario(&state, &auth)?;
     repo.obtener_cuenta_grupo(&grupo_id)
         .map_err(|e| ErrorDominio::nuevo("general", &e))
 }
@@ -133,7 +143,7 @@ pub fn elegir_cuenta_grupo(
     grupo_id: String,
     cuenta_id: String,
 ) -> Result<(), ErrorDominio> {
-    let mut repo = repo_usuario(&state, &auth)?;
+    let (_sesion, mut repo) = repo_usuario(&state, &auth)?;
     repo.elegir_cuenta_grupo_verificada(&grupo_id, &cuenta_id)
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
     Ok(())
@@ -145,7 +155,7 @@ pub fn obtener_categoria_grupo(
     auth: State<'_, AuthState>,
     grupo_id: String,
 ) -> Result<Option<String>, ErrorDominio> {
-    let repo = repo_usuario(&state, &auth)?;
+    let (_sesion, repo) = repo_usuario(&state, &auth)?;
     cuentas_claras_aplicacion::sugerencias::obtener_categoria_grupo(&repo, &grupo_id)
 }
 
@@ -156,7 +166,7 @@ pub fn elegir_categoria_grupo(
     grupo_id: String,
     categoria: Option<String>,
 ) -> Result<Option<String>, ErrorDominio> {
-    let repo = repo_usuario(&state, &auth)?;
+    let (_sesion, repo) = repo_usuario(&state, &auth)?;
     cuentas_claras_aplicacion::sugerencias::elegir_categoria_grupo(
         &repo,
         &grupo_id,
@@ -169,7 +179,7 @@ pub fn listar_pendientes_aplicar(
     state: State<'_, AppState>,
     auth: State<'_, AuthState>,
 ) -> Result<Vec<PendienteAplicar>, ErrorDominio> {
-    let repo = repo_usuario(&state, &auth)?;
+    let (_sesion, repo) = repo_usuario(&state, &auth)?;
     let pendientes = repo
         .listar_pendientes_aplicar()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
@@ -181,7 +191,7 @@ pub fn listar_cola_gastos(
     state: State<'_, AppState>,
     auth: State<'_, AuthState>,
 ) -> Result<Vec<GastoEnCola>, ErrorDominio> {
-    let repo = repo_usuario(&state, &auth)?;
+    let (_sesion, repo) = repo_usuario(&state, &auth)?;
     let cola = repo
         .listar_cola_gastos()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
@@ -194,7 +204,7 @@ pub fn descartar_rechazo(
     auth: State<'_, AuthState>,
     clave: String,
 ) -> Result<(), ErrorDominio> {
-    let mut repo = repo_usuario(&state, &auth)?;
+    let (_sesion, mut repo) = repo_usuario(&state, &auth)?;
     repo.eliminar_de_cola(&clave)
         .map_err(|e| ErrorDominio::nuevo("general", &e))
 }
@@ -204,7 +214,7 @@ pub fn reiniciar_cursor(
     state: State<'_, AppState>,
     auth: State<'_, AuthState>,
 ) -> Result<(), ErrorDominio> {
-    let mut repo = repo_usuario(&state, &auth)?;
+    let (_sesion, mut repo) = repo_usuario(&state, &auth)?;
     repo.reiniciar_cursor_sincronizacion()
         .map_err(|e| ErrorDominio::nuevo("general", &e))
 }
@@ -218,12 +228,14 @@ pub async fn sincronizar(
     let sesion = auth
         .sesion_actual()
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
-    let repo = state
-        .repo
-        .lock()
-        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
-        .para_usuario(&sesion.usuario_id)
-        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+    let repo = {
+        let _sesion = auth.proteger_sesion(&sesion)
+            .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
+        state.repo.lock()
+            .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
+            .para_usuario(&sesion.usuario_id)
+            .map_err(|e| ErrorDominio::nuevo("general", &e))?
+    };
 
     let cliente = ClienteSocialHttp {
         cliente: &ping.http_client,
@@ -247,19 +259,9 @@ fn proteger_sesion<'a>(
     let Some((auth, original)) = sesion else {
         return Ok(None);
     };
-    let guardia = auth
-        .sesion
-        .lock()
-        .map_err(|_| ErrorDominio::nuevo("sesion", "No se pudo consultar la sesión."))?;
-    if !guardia.as_ref().is_some_and(|actual| {
-        actual.usuario_id == original.usuario_id && actual.token == original.token
-    }) {
-        return Err(ErrorDominio::nuevo(
-            "sesion",
-            "La sesión cambió; vuelve a sincronizar con el usuario actual.",
-        ));
-    }
-    Ok(Some(guardia))
+    auth.proteger_sesion(original)
+        .map(Some)
+        .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))
 }
 
 async fn sincronizar_con_cliente_con_sesion<C: ClienteSocial>(
@@ -292,6 +294,7 @@ async fn sincronizar_con_cliente_con_sesion<C: ClienteSocial>(
             .enviar_gasto(&item.grupo_id, &item.clave, &payload)
             .await;
 
+        drop(proteger_sesion(sesion)?);
         match resp {
             Ok(response) => {
                 if response.estado == StatusCode::UNAUTHORIZED {
@@ -364,6 +367,7 @@ async fn sincronizar_con_cliente_con_sesion<C: ClienteSocial>(
             }
         };
 
+        drop(proteger_sesion(sesion)?);
         if response.estado == StatusCode::UNAUTHORIZED {
             return Err(ErrorDominio::nuevo(
                 "sesion",
@@ -448,7 +452,8 @@ async fn sincronizar_con_cliente_con_sesion<C: ClienteSocial>(
             break;
         }
     }
-
+    
+    let _sesion = proteger_sesion(sesion)?;
     let ultima_sync = {
         let repo = repo
             .lock()
@@ -661,7 +666,7 @@ mod pruebas_motor {
         )
         .await
         .unwrap_err();
-        assert_eq!(error.campo, "sesion");
+        assert_eq!(error.campo, "sesion_cambiada");
         assert_eq!(
             repo.lock()
                 .unwrap()

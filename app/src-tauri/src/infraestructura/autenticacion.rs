@@ -24,6 +24,30 @@ impl AuthState {
                 mensaje: "Inicia sesión para continuar.".into(),
             })
     }
+    pub(crate) fn proteger_sesion(
+        &self,
+        anterior: &SesionLocal,
+    ) -> Result<std::sync::MutexGuard<'_, Option<SesionLocal>>, ErrorAuth> {
+        let guardia = match self.sesion.lock() {
+            Ok(g) => g,
+            Err(_) => return Err(ErrorAuth::general("No se pudo consultar la sesión.")),
+        };
+
+        if let Some(actual) = guardia.as_ref() {
+            // Vemos si seguimos con el mismo usuario
+            if actual.usuario_id == anterior.usuario_id {
+                // Vemos tambien el token por si volvio a iniciar sesion
+                if actual.token == anterior.token {
+                    return Ok(guardia);
+                }
+            }
+        }
+
+        Err(ErrorAuth {
+            campo: "sesion_cambiada".into(),
+            mensaje: "La sesión cambió. Vuelve a realizar la operación.".into(),
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -178,15 +202,18 @@ pub async fn obtener_perfil(
     auth: State<'_, AuthState>,
     app: State<'_, super::AppState>,
 ) -> Result<UsuarioAuth, ErrorAuth> {
-    let token = auth.sesion_actual()?.token;
-    respuesta(
+    let sesion = auth.sesion_actual()?;
+    let resp = respuesta(
         state
             .http_client
             .get(format!("{}/usuarios/yo", app.server_url))
-            .bearer_auth(token),
+            .bearer_auth(&sesion.token),
         true,
     )
-    .await
+    .await;
+
+    drop(auth.proteger_sesion(&sesion)?);
+    resp
 }
 
 #[tauri::command]

@@ -524,6 +524,12 @@ impl RepositorioSqlite {
         let id = uuid::Uuid::parse_str(usuario_id).map_err(|_| "Usuario inválido.".to_string())?;
 
         let usuario = id.simple().to_string();
+        // Si el repo ya es de un usuario no lo usamos para otro
+        if let Some(actual) = &self.usuario {
+            if actual != &usuario {
+                return Err("El repositorio pertenece a otro usuario.".into());
+            }
+        }
 
         let mut conn = self.abrir()?;
 
