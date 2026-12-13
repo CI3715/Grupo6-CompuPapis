@@ -280,7 +280,8 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
                 .unwrap_or(false)
         }
         "MonedaCreada" => serde_json::from_str::<Moneda>(datos).is_ok(),
-        "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos).is_ok(),
+        "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos)
+            .is_ok_and(|t| t.periodo().is_ok()),
         "TasaEliminada" => serde_json::from_str::<DatosTasaEliminada>(datos).is_ok(),
         "MonedaBaseCambiada" => serde_json::from_str::<DatosMonedaBaseCambiada>(datos).is_ok(),
         _ => crate::eventos_e9::leer_cambio(tipo, datos).is_ok_and(|c| c.is_some()),
@@ -369,7 +370,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     &t.fuente,
                     &monedas,
                     ev.momento_registro.with_timezone(&Local).date_naive(),
-                ) {
+                )
+                .and_then(|nueva| nueva.con_fin_vigencia(t.vigente_hasta.as_deref()))
+                {
                     Ok(nueva) => {
                         if nueva == t {
                             historial_valoraciones.registrar_tasa(&nueva, orden)?;

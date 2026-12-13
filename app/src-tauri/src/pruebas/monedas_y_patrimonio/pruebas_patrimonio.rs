@@ -161,6 +161,7 @@ fn inversa_divide_sin_aproximacion_previa_y_conversion_fuera_de_rango_es_error()
         destino: "VES".into(),
         valor: "887".parse().unwrap(),
         fecha: "2026-10-20".into(),
+        vigente_hasta: None,
         fuente: "BCV".into(),
     };
     let (valor, usada, inversa) = convertir_monto_a_base(

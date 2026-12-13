@@ -278,12 +278,18 @@ pub fn buscar_tasa_aplicable(
             .iter()
             .filter(|t| &t.origen == desde && &t.destino == hasta)
         {
-            let dia =
-                NaiveDate::parse_from_str(&tasa.fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
+            let (dia, fin) = tasa.periodo().map_err(|_| error_libro())?;
+
             if tasa.valor <= Decimal::ZERO || tasa.valor.scale() > 8 {
                 return Err(error_libro());
             }
-            if dia <= fecha && mejor.as_ref().is_none_or(|(anterior, _)| dia >= *anterior) {
+
+            // No usamos tasas que aun no empiezan o que ya vencieron
+            if fecha < dia || fin.is_some_and(|f| fecha > f) {
+                continue;
+            }
+
+            if mejor.as_ref().is_none_or(|(anterior, _)| dia >= *anterior) {
                 mejor = Some((dia, tasa));
             }
         }

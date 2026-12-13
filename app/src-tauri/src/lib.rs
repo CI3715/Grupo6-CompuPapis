@@ -245,6 +245,8 @@ fn crear_moneda(
     Ok(moneda)
 }
 
+#[allow(clippy::too_many_arguments)]
+
 #[tauri::command]
 fn registrar_tasa(
     state: State<'_, AppState>,
@@ -253,6 +255,8 @@ fn registrar_tasa(
     valor: Option<String>,
     fecha: Option<String>,
     fuente: Option<String>,
+    vigente_desde: Option<String>,
+    vigente_hasta: Option<String>,
 ) -> Result<TasaCambio, ErrorDominio> {
     let mut repo = match state.repo.lock() {
         Ok(r) => r,
@@ -272,6 +276,8 @@ fn registrar_tasa(
             valor,
             fecha,
             fuente,
+            vigente_desde,
+            vigente_hasta,
         },
         &state.dispositivo_id,
         &RelojSistema,

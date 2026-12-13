@@ -105,6 +105,51 @@ pub struct TasaCambio {
     pub fuente: String,
 }
 
+impl TasaCambio {
+    fn leer_periodo(
+        fecha: &str,
+        fin: Option<&str>,
+    ) -> Result<(NaiveDate, Option<NaiveDate>), ErrorDominio> {
+        let desde = match NaiveDate::parse_from_str(fecha, "%Y-%m-%d") {
+            Ok(d) => d,
+            Err(_) => return Err(ErrorDominio::nuevo("fecha", "Revisa la fecha de inicio.")),
+        };
+
+        // Las tasas viejas no tienen fecha final
+        let Some(fin) = fin else {
+            return Ok((desde, None));
+        };
+
+        let hasta = match NaiveDate::parse_from_str(fin, "%Y-%m-%d") {
+            Ok(d) => d,
+            Err(_) => return Err(ErrorDominio::nuevo("vigenteHasta", "Revisa la fecha final.")),
+        };
+
+        if hasta < desde {
+            return Err(ErrorDominio::nuevo(
+                "vigenteHasta",
+                "La fecha final no puede ser menor que la inicial.",
+            ));
+        }
+
+        Ok((desde, Some(hasta)))
+    }
+
+    pub(crate) fn periodo(&self) -> Result<(NaiveDate, Option<NaiveDate>), ErrorDominio> {
+        Self::leer_periodo(&self.fecha, self.vigente_hasta.as_deref())
+    }
+
+    pub fn con_fin_vigencia(mut self, fin: Option<&str>) -> Result<Self, ErrorDominio> {
+        let fin = fin.map(str::trim);
+        let (_, hasta) = Self::leer_periodo(&self.fecha, fin)?;
+
+        // Guardamos la fecha solo despues de validarla
+        self.vigente_hasta = hasta.map(|d| d.to_string());
+
+        Ok(self)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DatosTasaEliminada {
     pub tasa_id: String,
@@ -211,6 +256,7 @@ pub fn validar_tasa(
         destino: m2.codigo,
         valor: num,
         fecha: dia.to_string(),
+        vigente_hasta: None,
         fuente: fuente.trim().to_string(),
     })
 }
