@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
 
 import CampoMonto from "@/components/ui/CampoMonto";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { leerNodosCategorias } from "@/app/AppProvider";
 import SugerenciaCategoriaBanner from "@/app/SugerenciaCategoriaBanner";
 import {
@@ -355,12 +356,12 @@ export default function FormularioMovimiento({
             <label className="form-label" htmlFor="mov-fecha">
               Fecha
             </label>
-            <input
+            <SelectorFecha
               id="mov-fecha"
-              type="date"
               value={fechaMovimiento}
-              onChange={(e) => setFechaMovimiento(e.target.value)}
-              className={`form-control ${errorMovimiento?.campo === "fecha" ? "input-error" : ""}`}
+              required
+              onChange={setFechaMovimiento}
+              className={errorMovimiento?.campo === "fecha" ? "input-error" : ""}
             />
           </div>
         </div>

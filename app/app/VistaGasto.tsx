@@ -3,6 +3,7 @@
 import { dividirGasto, type ReglaDivision } from "@/lib/division";
 import { formatearMontoLocal } from "@/lib/money";
 import CampoMonto from "@/components/ui/CampoMonto";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { useRef, useState } from "react";
 
 type Miembro = {
@@ -81,12 +82,11 @@ export default function VistaGasto({
           <label className="form-label" htmlFor="fecha-gasto">
             Fecha
           </label>
-          <input
+          <SelectorFecha
             id="fecha-gasto"
-            className="form-control"
-            type="date"
             value={fecha}
-            onChange={(e) => setFecha(e.target.value)}
+            required
+            onChange={setFecha}
           />
         </div>
         <div>

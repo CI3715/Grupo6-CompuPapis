@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import CampoMonto from "@/components/ui/CampoMonto";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { formatearMontoLocal } from "@/lib/money";
 
 import { validarFormularioTasa } from "@/lib/tasas";
@@ -174,24 +175,30 @@ function FormularioTasaContenido({
             <label className="form-label" htmlFor="tasa-vigente-desde">
               Inicio de vigencia
             </label>
-            <input
+            <SelectorFecha
               id="tasa-vigente-desde"
-              type="date"
               value={vigenteDesde}
-              onChange={(e) => setVigenteDesde(e.target.value)}
-              className={`form-control ${errorTasa?.campo === "vigenteDesde" || errorTasa?.campo === "fecha" ? "input-error" : ""}`}
+              required
+              onChange={setVigenteDesde}
+              className={
+                errorTasa?.campo === "vigenteDesde" ||
+                errorTasa?.campo === "fecha"
+                  ? "input-error"
+                  : ""
+              }
             />
           </div>
           <div>
             <label className="form-label" htmlFor="tasa-vigente-hasta">
               Fin de vigencia (opcional)
             </label>
-            <input
+            <SelectorFecha
               id="tasa-vigente-hasta"
-              type="date"
               value={vigenteHasta}
-              onChange={(e) => setVigenteHasta(e.target.value)}
-              className={`form-control ${errorTasa?.campo === "vigenteHasta" ? "input-error" : ""}`}
+              onChange={setVigenteHasta}
+              className={
+                errorTasa?.campo === "vigenteHasta" ? "input-error" : ""
+              }
             />
           </div>
           <div>

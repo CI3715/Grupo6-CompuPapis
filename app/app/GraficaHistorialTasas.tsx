@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import type { ErrorDominio, Tasa } from "@/lib/tipos";
 import { formatearFecha, normalizarError } from "@/lib/utilidades";
 
@@ -235,11 +236,9 @@ export default function GraficaHistorialTasas({ grupos }: Props) {
               <label className="form-label" htmlFor="grafica-tasa-desde">
                 Desde
               </label>
-              <input
+              <SelectorFecha
                 id="grafica-tasa-desde"
                 name="desde"
-                type="date"
-                className="form-control"
               />
             </div>
 
@@ -247,11 +246,9 @@ export default function GraficaHistorialTasas({ grupos }: Props) {
               <label className="form-label" htmlFor="grafica-tasa-hasta">
                 Hasta
               </label>
-              <input
+              <SelectorFecha
                 id="grafica-tasa-hasta"
                 name="hasta"
-                type="date"
-                className="form-control"
               />
             </div>
           </div>

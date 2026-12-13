@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import type { Cuenta } from "@/lib/tipos";
 import {
   actualizarFechaLocalCache,
@@ -282,12 +283,10 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
                 <label className="form-label" htmlFor="comp-desde1">
                   Desde
                 </label>
-                <input
+                <SelectorFecha
                   id="comp-desde1"
                   name="desde1"
-                  type="date"
                   max={hoy || undefined}
-                  className="form-control"
                   required
                 />
               </div>
@@ -296,12 +295,10 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
                 <label className="form-label" htmlFor="comp-hasta1">
                   Hasta
                 </label>
-                <input
+                <SelectorFecha
                   id="comp-hasta1"
                   name="hasta1"
-                  type="date"
                   max={hoy || undefined}
-                  className="form-control"
                   required
                 />
               </div>
@@ -314,12 +311,10 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
                 <label className="form-label" htmlFor="comp-desde2">
                   Desde
                 </label>
-                <input
+                <SelectorFecha
                   id="comp-desde2"
                   name="desde2"
-                  type="date"
                   max={hoy || undefined}
-                  className="form-control"
                   required
                 />
               </div>
@@ -328,12 +323,10 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
                 <label className="form-label" htmlFor="comp-hasta2">
                   Hasta
                 </label>
-                <input
+                <SelectorFecha
                   id="comp-hasta2"
                   name="hasta2"
-                  type="date"
                   max={hoy || undefined}
-                  className="form-control"
                   required
                 />
               </div>

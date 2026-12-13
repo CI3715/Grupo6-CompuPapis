@@ -7,6 +7,7 @@ import InformeEvolucionPantalla from "@/app/informeEvolucion";
 import InformeGastosPantalla from "@/app/informeGastos";
 import EvolucionPatrimonio from "@/app/informePatrimonio";
 import AlertaError from "@/components/ui/AlertaError";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { rangoPorDefecto, validarRango } from "@/lib/informes";
 import { formatearMontoLocal } from "@/lib/money";
 import type {
@@ -51,26 +52,26 @@ function FiltrosInformesGenerales({
           <label className="form-label" htmlFor="informe-desde">
             Desde
           </label>
-          <input
+          <SelectorFecha
             id="informe-desde"
-            type="date"
             value={filtros.desde}
             max={hoy || undefined}
-            onChange={(e) => onCambiar({ ...filtros, desde: e.target.value })}
-            className={`form-control ${errorRango ? "input-error" : ""}`}
+            required
+            onChange={(val) => onCambiar({ ...filtros, desde: val })}
+            className={errorRango ? "input-error" : ""}
           />
         </div>
         <div>
           <label className="form-label" htmlFor="informe-hasta">
             Hasta
           </label>
-          <input
+          <SelectorFecha
             id="informe-hasta"
-            type="date"
             value={filtros.hasta}
             max={hoy || undefined}
-            onChange={(e) => onCambiar({ ...filtros, hasta: e.target.value })}
-            className={`form-control ${errorRango ? "input-error" : ""}`}
+            required
+            onChange={(val) => onCambiar({ ...filtros, hasta: val })}
+            className={errorRango ? "input-error" : ""}
           />
         </div>
         <div>

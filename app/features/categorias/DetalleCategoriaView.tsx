@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import AlertaError from "@/components/ui/AlertaError";
 import EstadoCarga from "@/components/ui/EstadoCarga";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { formatearMontoLocal } from "@/lib/money";
 import type {
   CategoriaNodo,
@@ -150,25 +151,24 @@ export default function DetalleCategoriaView({
               )}
             </div>
           </div>
-        </div>
-
-        <div className="hero-pills hero-pills-end">
-          <button
-            type="button"
-            className="btn btn-hero btn-sm"
-            onClick={onVolver}
-          >
-            ← Volver a categorías
-          </button>
-          {esGasto && onIrInformeGastos && (
+          <div className="hero-actions">
             <button
               type="button"
-              className="btn btn-hero btn-sm"
-              onClick={onIrInformeGastos}
+              className="btn btn-hero-ghost"
+              onClick={onVolver}
             >
-              Gasto por categoría →
+              ← Volver a categorías
             </button>
-          )}
+            {esGasto && onIrInformeGastos && (
+              <button
+                type="button"
+                className="btn btn-hero-light"
+                onClick={onIrInformeGastos}
+              >
+                Gasto por categoría →
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
@@ -178,26 +178,22 @@ export default function DetalleCategoriaView({
             <label className="form-label" htmlFor="cat-det-desde">
               Desde
             </label>
-            <input
+            <SelectorFecha
               id="cat-det-desde"
-              type="date"
               value={desde}
               max={hoy || undefined}
-              onChange={(e) => setDesde(e.target.value)}
-              className="form-control"
+              onChange={setDesde}
             />
           </div>
           <div>
             <label className="form-label" htmlFor="cat-det-hasta">
               Hasta
             </label>
-            <input
+            <SelectorFecha
               id="cat-det-hasta"
-              type="date"
               value={hasta}
               max={hoy || undefined}
-              onChange={(e) => setHasta(e.target.value)}
-              className="form-control"
+              onChange={setHasta}
             />
           </div>
           <div>

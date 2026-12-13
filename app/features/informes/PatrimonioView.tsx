@@ -7,6 +7,7 @@ import FormularioTasa from "@/app/FormularioTasa";
 import { GraficaBarras } from "@/features/informes/graficas";
 import AlertaError from "@/components/ui/AlertaError";
 import EstadoCarga from "@/components/ui/EstadoCarga";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import { aplicarFiltroCuenta } from "@/lib/informes";
 import { formatearMontoLocal } from "@/lib/money";
 import type {
@@ -308,13 +309,12 @@ export default function PatrimonioView({
               <label className="form-label" htmlFor="patrimonio-fecha">
                 Fecha de consulta
               </label>
-              <input
+              <SelectorFecha
                 id="patrimonio-fecha"
-                type="date"
                 value={fecha}
                 max={hoy || undefined}
-                onChange={(e) => setFecha(e.target.value)}
-                className="form-control"
+                required
+                onChange={setFecha}
               />
             </div>
           )}

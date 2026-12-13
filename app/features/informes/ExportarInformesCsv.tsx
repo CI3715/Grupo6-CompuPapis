@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type FormEvent } from "react";
+import SelectorFecha from "@/components/ui/SelectorFecha";
 import type { Cuenta } from "@/lib/tipos";
 import {
   actualizarFechaLocalCache,
@@ -147,14 +148,13 @@ export default function ExportarInformesCsv({
                   <label className="form-label" htmlFor="csv-desde">
                     Desde
                   </label>
-                  <input
+                  <SelectorFecha
                     id="csv-desde"
                     name="desde"
-                    type="date"
-                    className="form-control"
                     defaultValue={inicio}
                     max={hoy}
                     required
+                    onChange={limpiar}
                   />
                 </div>
 
@@ -162,14 +162,13 @@ export default function ExportarInformesCsv({
                   <label className="form-label" htmlFor="csv-hasta">
                     Hasta
                   </label>
-                  <input
+                  <SelectorFecha
                     id="csv-hasta"
                     name="hasta"
-                    type="date"
-                    className="form-control"
                     defaultValue={hoy}
                     max={hoy}
                     required
+                    onChange={limpiar}
                   />
                 </div>
               </div>
