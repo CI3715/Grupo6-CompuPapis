@@ -1,12 +1,12 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import PantallaPresupuestos from "@/app/presupuestos";
+import PresupuestosView from "@/features/presupuestos/PresupuestosView";
 
 export default function PresupuestosPage() {
   const { irAPantalla } = useAppContext();
   return (
-    <PantallaPresupuestos
+    <PresupuestosView
       onIrTasas={() => irAPantalla("tasas")}
       onIrInforme={() => irAPantalla("informe")}
       onIrCategorias={() => irAPantalla("categorias")}

@@ -1,7 +1,7 @@
 "use client";
 
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { validarFormularioTasa } from "@/lib/tasas";
 import type { DatosFormularioTasa, ErrorDominio, Moneda } from "@/lib/tipos";
@@ -15,7 +15,7 @@ interface FormularioTasaProps {
   onGuardado: () => Promise<void> | void;
 }
 
-export default function FormularioTasa({
+function FormularioTasaContenido({
   monedas,
   valoresIniciales,
   titulo = "Registrar tasa de cambio",
@@ -34,18 +34,6 @@ export default function FormularioTasa({
   const [fuente, setFuente] = useState(valoresIniciales?.fuente ?? "");
   const [guardando, setGuardando] = useState(false);
   const [errorTasa, setErrorTasa] = useState<ErrorDominio | null>(null);
-
-  useEffect(() => {
-    setOrigen(valoresIniciales?.origen ?? "");
-    setDestino(valoresIniciales?.destino ?? "");
-    setValor(valoresIniciales?.valor ?? "");
-    setVigenteDesde(
-      valoresIniciales?.vigenteDesde ?? valoresIniciales?.fecha ?? "",
-    );
-    setVigenteHasta(valoresIniciales?.vigenteHasta ?? "");
-    setFuente(valoresIniciales?.fuente ?? "");
-    setErrorTasa(null);
-  }, [valoresIniciales]);
 
   const manejarSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,8 +75,8 @@ export default function FormularioTasa({
     <section className="form-card" aria-label={titulo}>
       <h2 className="form-title">{titulo}</h2>
       <p className="form-subtitle">
-        Valor: cuántas unidades de la moneda destino equivalen a 1 unidad de
-        la moneda origen. Se guarda únicamente en este dispositivo.
+        Valor: cuántas unidades de la moneda destino equivalen a 1 unidad de la
+        moneda origen. Se guarda únicamente en este dispositivo.
       </p>
 
       {errorTasa && (
@@ -210,15 +198,17 @@ export default function FormularioTasa({
           >
             Cancelar
           </button>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={guardando}
-          >
+          <button type="submit" className="btn btn-primary" disabled={guardando}>
             {guardando ? "Guardando…" : "Guardar tasa"}
           </button>
         </div>
       </form>
     </section>
   );
+}
+
+export default function FormularioTasa(props: FormularioTasaProps) {
+  const vi = props.valoresIniciales;
+  const claveInicial = `${vi?.origen ?? ""}|${vi?.destino ?? ""}|${vi?.valor ?? ""}|${vi?.vigenteDesde ?? vi?.fecha ?? ""}|${vi?.vigenteHasta ?? ""}|${vi?.fuente ?? ""}`;
+  return <FormularioTasaContenido key={claveInicial} {...props} />;
 }

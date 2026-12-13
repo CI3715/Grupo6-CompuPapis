@@ -3,10 +3,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
-import { formatearMontoLocal } from "@/lib/money";
-import { GraficaBarras } from "@/app/graficas";
 import FormularioTasa from "@/app/FormularioTasa";
+import { GraficaBarras } from "@/app/graficas";
+import AlertaError from "@/components/ui/AlertaError";
+import EstadoCarga from "@/components/ui/EstadoCarga";
 import { aplicarFiltroCuenta } from "@/lib/informes";
+import { formatearMontoLocal } from "@/lib/money";
 import type {
   ErrorDominio,
   Moneda,
@@ -20,7 +22,9 @@ import {
   obtenerClaseBadgeMoneda,
 } from "@/lib/utilidades";
 
-export default function PantallaPatrimonio({
+import FormularioNuevaMoneda from "./FormularioNuevaMoneda";
+
+export default function PatrimonioView({
   onIr,
   embebido = false,
   fechaConsulta,
@@ -29,10 +33,10 @@ export default function PantallaPatrimonio({
   onBaseCambiada,
 }: PropsPantalla & {
   embebido?: boolean;
-  fechaConsulta?: string; // en Informes: la fecha «Hasta»
-  cuentaId?: string | null; // en Informes: la cuenta del filtro
-  extra?: React.ReactNode; // en Informes: la evolución mensual
-  onBaseCambiada?: () => void; // en Informes: avisa para recargar la evolución
+  fechaConsulta?: string;
+  cuentaId?: string | null;
+  extra?: React.ReactNode;
+  onBaseCambiada?: () => void;
 }) {
   const [monedas, setMonedas] = useState<Moneda[]>([]);
   const [fecha, setFecha] = useState("");
@@ -50,8 +54,8 @@ export default function PantallaPatrimonio({
     resultado.version === version
       ? resultado.valor
       : null;
-  const [monedaBase, setMonedaBase] = useState("USD"); // USD por defecto
-  const baseElegida = useRef(false); // true cuando el usuario ya eligió una base
+  const [monedaBase, setMonedaBase] = useState("USD");
+  const baseElegida = useRef(false);
   const [error, setError] = useState<ErrorDominio | null>(null);
 
   const [mostrarFormMoneda, setMostrarFormMoneda] = useState(false);
@@ -65,7 +69,6 @@ export default function PantallaPatrimonio({
     destino: string;
   } | null>(null);
 
-  // Cada dato se carga por separado: si uno falla, el resto de la pantalla sigue visible.
   useEffect(() => {
     let activo = true;
     invoke<Moneda[]>("listar_monedas")
@@ -148,21 +151,17 @@ export default function PantallaPatrimonio({
     }
   };
 
-  // ---- Datos para las tablas: del backend si hay conversión, de listar_cuentas si no ----
   const conversionDisponible = patrimonio !== null;
   const base = patrimonio?.monedaBase ?? monedaBase;
 
   const obtenerSimbolo = (cod: string) =>
     monedas.find((m) => m.codigo === cod)?.simbolo ?? cod;
 
-  // Decimales de la moneda; undefined mientras el catálogo no ha cargado.
   const decimalesDe = (cod: string) => {
     const d = monedas.find((m) => m.codigo === cod)?.decimales;
     return d === undefined ? undefined : Number(d);
   };
 
-  // En Informes, el filtro de cuenta aplica a toda la pantalla (total, subtotales,
-  // lista y composición), no solo a la gráfica.
   const { filas, subtotales, faltantes, total, consolidado, filtrada } =
     aplicarFiltroCuenta(
       patrimonio,
@@ -190,7 +189,6 @@ export default function PantallaPatrimonio({
     if (moneda === base)
       return formatearMontoLocal(monto, obtenerSimbolo(base));
     if (enBase === null || enBase === undefined) return "—";
-    // enBase llega exacto desde el dominio: se redondea solo al mostrarlo.
     return formatearMontoLocal(
       enBase,
       obtenerSimbolo(base),
@@ -198,11 +196,10 @@ export default function PantallaPatrimonio({
       decimalesDe(base),
     );
   };
-  // Dentro de Informes no es una página propia: sin <main> ni relleno doble.
+
   const Contenedor = embebido ? "div" : "main";
   return (
     <Contenedor className={embebido ? undefined : "page-view"}>
-      {/* Tarjeta Hero Total Consolidado estilo Cashea */}
       <section className="hero-card" aria-label="Total consolidado">
         <div className="hero-top">
           <div>
@@ -241,19 +238,12 @@ export default function PantallaPatrimonio({
       </section>
 
       {error && (
-        <div className="error-alert error-alert-with-action" role="alert">
-          <span>{error.mensaje}</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-xs"
-            onClick={() => setVersion((v) => v + 1)}
-          >
-            Reintentar
-          </button>
-        </div>
+        <AlertaError
+          error={error.mensaje}
+          onReintentar={() => setVersion((v) => v + 1)}
+        />
       )}
 
-      {/* Moneda base, fecha de consulta y monedas propias */}
       <section className="form-card" aria-label="Filtros de patrimonio">
         <div className="form-row form-row-flush">
           <div>
@@ -264,7 +254,7 @@ export default function PantallaPatrimonio({
               id="patrimonio-moneda-base"
               value={monedaBase}
               disabled={cambiandoBase}
-              onChange={(e) => cambiarBase(e.target.value)}
+              onChange={(e) => void cambiarBase(e.target.value)}
               className="form-control"
             >
               {monedas.map((m) => (
@@ -291,95 +281,19 @@ export default function PantallaPatrimonio({
         </div>
 
         {mostrarFormMoneda && (
-          <div className="form-divider">
-            <h2 className="form-title">Registrar moneda propia</h2>
-            <p className="form-subtitle">
-              Una vez creada podrás usarla en cuentas nuevas y en tasas.
-            </p>
-
-            {errorMoneda && (
-              <div className="error-alert" role="alert">
-                <div className="error-alert-body">
-                  <strong aria-hidden="true">!</strong>
-                  <div>
-                    <strong>Revisa el campo «{errorMoneda.campo}»: </strong>
-                    <span>{errorMoneda.mensaje}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <form onSubmit={manejarCrearMoneda}>
-              <div className="form-row">
-                <div>
-                  <label className="form-label" htmlFor="moneda-codigo">
-                    Código (3 a 5 letras)
-                  </label>
-                  <input
-                    id="moneda-codigo"
-                    type="text"
-                    value={codigo}
-                    onChange={(e) => setCodigo(e.target.value.toUpperCase())}
-                    placeholder="Ej: BTC"
-                    className={`form-control ${errorMoneda?.campo === "codigo" ? "input-error" : ""}`}
-                  />
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="moneda-nombre">
-                    Nombre
-                  </label>
-                  <input
-                    id="moneda-nombre"
-                    type="text"
-                    value={nombreMoneda}
-                    onChange={(e) => setNombreMoneda(e.target.value)}
-                    placeholder="Ej: Bitcoin"
-                    className={`form-control ${errorMoneda?.campo === "nombre" ? "input-error" : ""}`}
-                  />
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="moneda-simbolo">
-                    Símbolo
-                  </label>
-                  <input
-                    id="moneda-simbolo"
-                    type="text"
-                    value={simboloMoneda}
-                    onChange={(e) => setSimboloMoneda(e.target.value)}
-                    placeholder="Ej: ₿"
-                    className={`form-control ${errorMoneda?.campo === "simbolo" ? "input-error" : ""}`}
-                  />
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="moneda-decimales">
-                    Decimales (0 a 8)
-                  </label>
-                  <input
-                    id="moneda-decimales"
-                    type="text"
-                    inputMode="numeric"
-                    value={decimales}
-                    onChange={(e) => setDecimales(e.target.value)}
-                    placeholder="2"
-                    className={`form-control ${errorMoneda?.campo === "decimales" ? "input-error" : ""}`}
-                  />
-                </div>
-              </div>
-
-              <div className="form-actions">
-                <button
-                  type="button"
-                  onClick={() => setMostrarFormMoneda(false)}
-                  className="btn btn-ghost"
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Guardar moneda
-                </button>
-              </div>
-            </form>
-          </div>
+          <FormularioNuevaMoneda
+            codigo={codigo}
+            nombre={nombreMoneda}
+            simbolo={simboloMoneda}
+            decimales={decimales}
+            error={errorMoneda}
+            onCambiarCodigo={setCodigo}
+            onCambiarNombre={setNombreMoneda}
+            onCambiarSimbolo={setSimboloMoneda}
+            onCambiarDecimales={setDecimales}
+            onCancelar={() => setMostrarFormMoneda(false)}
+            onSubmit={(e) => void manejarCrearMoneda(e)}
+          />
         )}
       </section>
 
@@ -389,7 +303,7 @@ export default function PantallaPatrimonio({
           role="alert"
           aria-label="Tasas faltantes para consolidar patrimonio"
         >
-          <div className="budget-missing-rate-header">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <strong>No se puede mostrar el total consolidado.</strong>
             <button
               type="button"
@@ -406,7 +320,7 @@ export default function PantallaPatrimonio({
           {faltantes.map((f) => (
             <div
               key={`${f.origen}-${f.destino}`}
-              className="budget-missing-rate-header"
+              className="flex flex-wrap items-center justify-between gap-2"
             >
               <p>
                 Falta una tasa de {f.origen} a {f.destino} que esté vigente el {formatearFecha(patrimonio.fecha)}.
@@ -444,10 +358,7 @@ export default function PantallaPatrimonio({
       )}
 
       {!patrimonio && !error && (
-        <div className="status-loading-card" role="status" aria-live="polite">
-          <span className="status-loading-dot" aria-hidden="true" />
-          <span>Consultando patrimonio consolidado…</span>
-        </div>
+        <EstadoCarga mensaje="Consultando patrimonio consolidado…" />
       )}
 
       {embebido && patrimonio && (
@@ -484,7 +395,6 @@ export default function PantallaPatrimonio({
 
       {extra}
 
-      {/* Subtotales por moneda */}
       <section className="form-card" aria-label="Subtotales por moneda">
         <h2 className="section-title">Subtotales por moneda</h2>
         {subtotales.length === 0 ? (
@@ -523,7 +433,6 @@ export default function PantallaPatrimonio({
         )}
       </section>
 
-      {/* Cuentas */}
       <section className="form-card">
         <h2 className="section-title">Cuentas ({filas.length})</h2>
         {filas.length === 0 ? (

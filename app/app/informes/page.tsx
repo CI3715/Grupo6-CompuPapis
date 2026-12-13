@@ -1,9 +1,15 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import PantallaInformes from "@/app/informes";
+import InformesView from "@/features/informes/InformesView";
+import PanelesAuxiliaresInforme from "@/features/informes/PanelesAuxiliaresInforme";
 
 export default function InformesPage() {
   const { irAPantalla } = useAppContext();
-  return <PantallaInformes onIrTasas={() => irAPantalla("tasas")} />;
+  return (
+    <>
+      <InformesView onIrTasas={() => irAPantalla("tasas")} />
+      <PanelesAuxiliaresInforme claveRuta="informes" />
+    </>
+  );
 }

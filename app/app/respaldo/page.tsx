@@ -1,14 +1,14 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import PantallaRespaldo from "@/app/respaldo";
+import RespaldoView from "@/features/respaldo/RespaldoView";
 
 export default function RespaldoPage() {
   const { limpiarErrorSyncInicio, cargarDatos, informeSyncPersonal } =
     useAppContext();
 
   return (
-    <PantallaRespaldo
+    <RespaldoView
       alCambiarLibro={async () => {
         limpiarErrorSyncInicio();
         await cargarDatos();

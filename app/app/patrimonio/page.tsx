@@ -1,14 +1,18 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import PantallaPatrimonio from "@/app/patrimonio";
+import PanelesAuxiliaresInforme from "@/features/informes/PanelesAuxiliaresInforme";
+import PatrimonioView from "@/features/informes/PatrimonioView";
 
 export default function PatrimonioPage() {
   const { irAPantalla } = useAppContext();
   return (
-    <PantallaPatrimonio
-      onVolver={() => irAPantalla("cuentas")}
-      onIr={() => irAPantalla("tasas")}
-    />
+    <>
+      <PatrimonioView
+        onVolver={() => irAPantalla("cuentas")}
+        onIr={() => irAPantalla("tasas")}
+      />
+      <PanelesAuxiliaresInforme claveRuta="patrimonio" />
+    </>
   );
 }
