@@ -10,6 +10,9 @@ use cuentas_claras_dominio::{
     extraer_gastos_vigentes_del_libro, filtrar_gastos_de_categoria_en_mes,
     ids_categoria_con_subcategorias, proyectar_categorias, proyectar_presupuestos_en_mes,
 };
+use cuentas_claras_dominio::{
+    DatosConsultaGastos, reconstruir_datos_gastos, tasa_para_gasto,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -186,6 +189,61 @@ pub fn consultar_gasto_mensual_categoria_con_valoraciones<
     )
 }
 
+fn valorar_categoria_del_libro(
+    categoria_id: &str,
+    mes: MesPresupuesto,
+    moneda: &Moneda,
+    datos: &DatosConsultaGastos,
+) -> Result<ResumenGastoMensual, ErrorDominio> {
+    let (categoria, ids) =
+        ids_categoria_con_subcategorias(categoria_id, &datos.categorias)?;
+
+    // Nos quedamos con los gastos de la categoria y sus subcategorias
+    let gastos = filtrar_gastos_de_categoria_en_mes(&datos.gastos, mes, &ids);
+    let mut tasas = HashMap::new();
+
+    for gasto in &gastos {
+        // Buscamos la tasa que corresponde a la fecha de este gasto
+        let resp = match tasa_para_gasto(gasto, &moneda.codigo, datos) {
+            Ok(t) => t,
+            Err(e) => {
+                // Si falta una tasa seguimos revisando los demas gastos
+                if e.campo == "tasa" {
+                    continue;
+                }
+
+                return Err(e);
+            }
+        };
+
+        if let Some(t) = resp.tasa {
+            let aplicada = TasaAplicadaGasto {
+                tasa_id: t.id,
+                origen: t.origen,
+                destino: t.destino,
+                valor: t.valor,
+                fecha: t.fecha,
+                inversa: resp.inversa,
+            };
+
+            tasas.insert(gasto.movimiento_id.clone(), aplicada);
+        }
+    }
+
+    // No buscamos otras tasas porque podriamos cambiar el valor de un gasto viejo
+    let resp = calcular_resumen_gasto_mensual(
+        &categoria,
+        mes,
+        moneda,
+        &datos.monedas,
+        &gastos,
+        &[],
+        &tasas,
+    )?;
+
+    Ok(resp)
+}
+
 /// Consulta el gasto mensual de una categoría usando solo tasas históricas.
 pub fn consultar_gasto_mensual_categoria<R: RepositorioEventos>(
     repo: &R,
@@ -193,14 +251,15 @@ pub fn consultar_gasto_mensual_categoria<R: RepositorioEventos>(
     mes_opt: Option<&str>,
     reloj: &impl Reloj,
 ) -> Result<ResumenGastoMensual, ErrorDominio> {
-    let mut sin_persistencia = SinPersistenciaValoraciones;
-    consultar_gasto_mensual_categoria_con_valoraciones(
-        repo,
-        &mut sin_persistencia,
-        categoria_id,
-        mes_opt,
-        reloj,
-    )
+    let mes = resolver_mes(mes_opt, reloj)?;
+
+    // Leemos los gastos junto a las tasas que ya tenian
+    let eventos = leer_eventos(repo)?;
+    let datos = reconstruir_datos_gastos(&eventos)?;
+
+    let moneda = buscar_moneda_en(&datos.moneda_base, &datos.monedas)?;
+
+    valorar_categoria_del_libro(categoria_id, mes, &moneda, &datos)
 }
 
 /// Consulta el avance mensual de los presupuestos coordinando tasas conservadas.
@@ -252,14 +311,43 @@ pub fn consultar_avance_presupuestos_mes_con_valoraciones<
     Ok(avances)
 }
 
-/// Consulta el avance mensual de los presupuestos usando solo tasas históricas.
+/// Revisa el avance mensual de los presupuestos usando solo tasas históricas.
 pub fn consultar_avance_presupuestos_mes<R: RepositorioEventos>(
     repo: &R,
     mes_opt: Option<&str>,
     reloj: &impl Reloj,
 ) -> Result<Vec<AvancePresupuestoMensual>, ErrorDominio> {
-    let mut sin_persistencia = SinPersistenciaValoraciones;
-    consultar_avance_presupuestos_mes_con_valoraciones(repo, &mut sin_persistencia, mes_opt, reloj)
+    let mes = resolver_mes(mes_opt, reloj)?;
+    let eventos = leer_eventos(repo)?;
+    let presupuestos = proyectar_presupuestos_en_mes(&eventos, mes)?;
+
+    // Si no tenemos presupuestos salimos de una vez
+    if presupuestos.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Sacamos los datos de los gastos
+    let datos = reconstruir_datos_gastos(&eventos)?;
+    let mut resp = Vec::new();
+
+    for p in presupuestos {
+        // Buscamos la moneda que se uso para ese presupuesto
+        let moneda = buscar_moneda_en(p.monto.moneda(), &datos.monedas)?;
+        let gasto = valorar_categoria_del_libro(&p.categoria_id, mes, &moneda, &datos)?;
+
+        // Vemos cuanto se ha gastado hasta ahora
+        let avance = evaluar_avance_presupuesto(&p, &gasto, &moneda)?;
+
+        let resultado = AvancePresupuestoMensual {
+            presupuesto: p,
+            gasto,
+            resultado: avance,
+        };
+
+        resp.push(resultado);
+    }
+
+    Ok(resp)
 }
 
 #[cfg(test)]
@@ -1001,15 +1089,13 @@ mod tests {
         );
         assert_eq!(valoraciones.llamadas_guardar, 1);
 
-        let sin_conservacion =
+        // La consulta normal tambien debe mantener el valor anterior
+        let resp =
             consultar_gasto_mensual_categoria(&repo, &cat.id, Some("2026-11"), &reloj).unwrap();
+
         assert_eq!(
-            sin_conservacion
-                .total_en_base
-                .unwrap()
-                .cantidad()
-                .to_string(),
-            "28200.00"
+            resp.total_en_base.unwrap().cantidad().to_string(),
+            "26610.00"
         );
     }
 

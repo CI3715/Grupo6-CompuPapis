@@ -396,8 +396,7 @@ export default function PantallaPatrimonio({
           </div>
           {faltantes.map((f) => (
             <p key={`${f.origen}-${f.destino}`}>
-              Falta una tasa de {f.origen} a {f.destino} con fecha igual o
-              anterior al {formatearFecha(patrimonio.fecha)}.
+              Falta una tasa de {f.origen} a {f.destino} que esté vigente el {formatearFecha(patrimonio.fecha)}.
             </p>
           ))}
         </div>

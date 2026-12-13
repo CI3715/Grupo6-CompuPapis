@@ -2019,6 +2019,25 @@ fn tasas_faltantes_del_presupuesto_van_aparte() {
         assert_eq!(tasa.destino, "USD");
         assert_eq!(tasa.fecha, dia_cierre("2026-10-15"));
     }
+
+    // Aunque tengamos una tasa vieja sigue faltando la del dia del gasto
+    cuentas_claras_aplicacion::tasas_monedas::ejecutar_registrar_tasa_con_vigencia(
+        &mut repo,
+        "EUR",
+        "USD",
+        "1.20",
+        "2026-10-01",
+        "manual",
+        Some("2026-10-10"),
+        "prueba",
+        &RELOJ,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let resp = consultar_gastos_por_categoria(&repo, rango, None).unwrap();
+
+    assert_eq!(resp, datos);
 }
 
 #[test]
@@ -4261,4 +4280,277 @@ fn libro_anterior_y_tasas_con_vigencia() {
             Some(&cta),
         )
     );
+}
+
+#[test]
+fn informes_con_tasas_vencidas() {
+    use cuentas_claras_aplicacion::comparacion_periodos::consultar_comparacion_periodos;
+    use cuentas_claras_aplicacion::exportar_informes_csv::generar_csv;
+    use cuentas_claras_aplicacion::gasto_mensual::{
+        consultar_avance_presupuestos_mes, consultar_gasto_mensual_categoria,
+    };
+    use cuentas_claras_aplicacion::presupuestos::definir_presupuesto;
+    use cuentas_claras_aplicacion::tasas_monedas::ejecutar_registrar_tasa_con_vigencia;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let euros = cuenta(&mut repo, "Euros", "EUR");
+
+    let cat = crear_categoria_jerarquica(
+        &mut repo,
+        "Compras",
+        "gasto",
+        None,
+        "prueba",
+        &INICIO,
+        &GeneradorUuid,
+    )
+    .unwrap()
+    .id;
+
+    definir_presupuesto(
+        &mut repo,
+        &cat,
+        "100.00",
+        "USD",
+        Some(80),
+        "prueba",
+        &INICIO,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // La primera tasa solo sirve hasta el 20 de Octubre
+    ejecutar_registrar_tasa_con_vigencia(
+        &mut repo,
+        "EUR",
+        "USD",
+        "1.20",
+        "2026-10-01",
+        "manual",
+        Some("2026-10-20"),
+        "prueba",
+        &RELOJ,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    // Para Noviembre tenemos una tasa en sentido inverso
+    ejecutar_registrar_tasa_con_vigencia(
+        &mut repo,
+        "USD",
+        "EUR",
+        "0.80",
+        "2026-11-01",
+        "manual",
+        Some("2026-11-30"),
+        "prueba",
+        &RELOJ,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let gastos = [
+        ("10.00", "2026-10-15"),
+        ("5.00", "2026-10-25"),
+        ("10.00", "2026-11-15"),
+    ];
+
+    // Guardamos un gasto para cada caso
+    for (monto, fecha) in gastos {
+        movimiento(
+            &mut repo,
+            &euros,
+            "gasto",
+            monto,
+            fecha,
+            &cat,
+            fecha,
+        );
+    }
+
+    let desde = "2026-10-01";
+    let hasta = "2026-11-30";
+    let hoy = dia_cierre(hasta);
+    let antes = repo.obtener_eventos().unwrap();
+
+    let [pat, gastos, evo] =
+        graficas_respaldo(&repo, desde, hasta, Some(&euros));
+
+    // En Octubre no tenemos tasa para el cierre ni para el segundo gasto
+    assert!(pat["evolucion"][0]["valor"].is_null());
+    assert_eq!(
+        pat["evolucion"][0]["tasaFaltante"]["fecha"],
+        "2026-10-31"
+    );
+
+    assert!(gastos["total"].is_null());
+    assert_eq!(gastos["sinDatos"], false);
+    assert_eq!(gastos["faltantes"].as_array().unwrap().len(), 1);
+    assert_eq!(gastos["faltantes"][0]["fecha"], "2026-10-25");
+
+    assert!(evo["meses"][0]["gastos"].is_null());
+    assert_eq!(
+        evo["meses"][0]["tasaFaltante"]["fecha"],
+        "2026-10-25"
+    );
+
+    let valor = evo["meses"][1]["gastos"].as_str().unwrap();
+
+    assert_eq!(
+        Decimal::from_str_exact(valor).unwrap(),
+        Decimal::new(1250, 2)
+    );
+
+    // Tambien chequeamos el saldo de una fecha que no cierra el mes
+    let datos = graficas_respaldo(
+        &repo,
+        desde,
+        "2026-10-25",
+        Some(&euros),
+    );
+
+    assert!(datos[0]["saldoAlFinal"]["valor"].is_null());
+    assert_eq!(
+        datos[0]["saldoAlFinal"]["tasaFaltante"]["fecha"],
+        "2026-10-25"
+    );
+
+    // El presupuesto queda pendiente mientras falte la tasa
+    let avances =
+        consultar_avance_presupuestos_mes(&repo, Some("2026-10"), &RELOJ).unwrap();
+
+    assert!(matches!(
+        &avances[0].resultado,
+        ResultadoAvancePresupuesto::PendientePorTasasFaltantes { .. }
+    ));
+
+    let tipos = ["patrimonio", "gastos", "evolucion"];
+
+    for tipo in tipos {
+        let csv =
+            generar_csv(&repo, tipo, desde, hasta, Some(&euros), hoy).unwrap();
+
+        assert!(csv.contains("\"tasa_faltante\""));
+        assert!(csv.contains("EUR -> USD"));
+    }
+
+    let resp = consultar_comparacion_periodos(
+        &repo,
+        desde,
+        "2026-10-31",
+        "2026-11-01",
+        hasta,
+        Some(&euros),
+        hoy,
+    )
+    .unwrap();
+
+    assert!(resp.resumen[1].primero.is_none());
+    assert!(!resp.periodo1.faltantes.is_empty());
+
+    // Revisar los informes no debe cambiar el libro
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    // Ponemos la tasa que faltaba y volvemos a revisar
+    ejecutar_registrar_tasa_con_vigencia(
+        &mut repo,
+        "EUR",
+        "USD",
+        "1.50",
+        "2026-10-10",
+        "manual",
+        Some("2026-10-31"),
+        "prueba",
+        &RELOJ,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let antes = repo.obtener_eventos().unwrap();
+
+    let [pat, gastos, evo] =
+        graficas_respaldo(&repo, desde, hasta, Some(&euros));
+
+    let valor = pat["evolucion"][0]["valor"].as_str().unwrap();
+
+    assert_eq!(
+        Decimal::from_str_exact(valor).unwrap(),
+        Decimal::new(12750, 2)
+    );
+
+    let valor = pat["saldoAlFinal"]["valor"].as_str().unwrap();
+
+    assert_eq!(
+        Decimal::from_str_exact(valor).unwrap(),
+        Decimal::new(9375, 2)
+    );
+
+    // El primer gasto conserva su tasa de 1.20
+    let valor = evo["meses"][0]["gastos"].as_str().unwrap();
+
+    assert_eq!(
+        Decimal::from_str_exact(valor).unwrap(),
+        Decimal::new(1950, 2)
+    );
+
+    let valor = gastos["total"].as_str().unwrap();
+
+    assert_eq!(
+        Decimal::from_str_exact(valor).unwrap(),
+        Decimal::from(32)
+    );
+
+    assert!(gastos["faltantes"].as_array().unwrap().is_empty());
+
+    let resumen = consultar_gasto_mensual_categoria(
+        &repo,
+        &cat,
+        Some("2026-10"),
+        &RELOJ,
+    )
+    .unwrap();
+
+    assert_eq!(
+        resumen.total_en_base.unwrap().cantidad(),
+        Decimal::new(1950, 2)
+    );
+
+    let avances =
+        consultar_avance_presupuestos_mes(&repo, Some("2026-10"), &RELOJ).unwrap();
+
+    assert_eq!(
+        avances[0].gasto.total_en_base.as_ref().unwrap().cantidad(),
+        Decimal::new(1950, 2)
+    );
+
+    // Los archivos tampoco deben mostrar tasas faltantes luego de corregirlas
+    for tipo in tipos {
+        let csv =
+            generar_csv(&repo, tipo, desde, hasta, Some(&euros), hoy).unwrap();
+
+        assert!(!csv.contains("\"tasa_faltante\""));
+    }
+
+    let resp = consultar_comparacion_periodos(
+        &repo,
+        desde,
+        "2026-10-31",
+        "2026-11-01",
+        hasta,
+        Some(&euros),
+        hoy,
+    )
+    .unwrap();
+
+    let valor = resp.resumen[1].primero.as_deref().unwrap();
+
+    assert_eq!(
+        Decimal::from_str_exact(valor).unwrap(),
+        Decimal::new(1950, 2)
+    );
+
+    assert!(resp.periodo1.faltantes.is_empty());
+    assert!(resp.periodo2.faltantes.is_empty());
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
 }

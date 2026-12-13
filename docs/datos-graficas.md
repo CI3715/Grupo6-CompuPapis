@@ -12,6 +12,10 @@ Las 3 reciben el repositorio, `desde`, `hasta`, `cuenta_id` y `hoy`. En el front
 
 Los montos van como texto decimal con punto, sin simbolos ni separadores de miles y si un monto es 0 sigue siendo un dato, si llega a faltar una tasa el valor va como `null` y no debe dibujarse como 0. Para saber si no hay datos usamos `sinDatos`, no revisamos si todos los montos son 0 o nulos.
 
+Ahora tambien tomamos en cuenta el inicio y el fin de vigencia de las tasas. Para los ingresos y gastos usamos la tasa segun el dia de cada movimiento y para el patrimonio usamos la del dia que estamos reviando o la del cierre del mes. Si la tasa ya vencio avisamos que falta una para esa fecha y dejamos los montos en su moneda original.
+
+Al registrar la tasa que faltaba podemos volver a revisar los informes, pero sin cambiar el valor de los movimientos que ya tenian una tasa guardada, esto tambien pasa en los presupuestos, los archivos CSV y la comparacion entre periodos, pues todos deben mostrar los mismos montos cuando revisamos los mismos datos.
+
 ## Patrimonio
 
 - `monedaBase`, `evolucion`: un punto por cierre con `mes`, `fecha`, `valor`, `tasaFaltante` y `faltantes`.

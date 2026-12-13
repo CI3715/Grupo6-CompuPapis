@@ -478,7 +478,7 @@ fn test_esc_01_y_ejemplo_seccion_2_3_en_memoria() {
     assert!(pat_usd_incompleto.total.is_none());
     assert_eq!(
         aviso_faltante(&pat_usd_incompleto).as_deref(),
-        Some("Falta una tasa de USDT a USD con fecha igual o anterior al 23/10/2026")
+        Some("Falta una tasa de USDT a USD que este vigente el 23/10/2026")
     );
     assert_eq!(pat_usd_incompleto.subtotales.len(), 3);
 
@@ -518,7 +518,7 @@ fn test_esc_01_y_ejemplo_seccion_2_3_en_memoria() {
     assert!(pat_tras_eliminar.total.is_none());
     assert_eq!(
         aviso_faltante(&pat_tras_eliminar).as_deref(),
-        Some("Falta una tasa de USDT a USD con fecha igual o anterior al 23/10/2026")
+        Some("Falta una tasa de USDT a USD que este vigente el 23/10/2026")
     );
 }
 
@@ -630,7 +630,7 @@ fn test_patrimonio_en_fechas_pasadas_y_desempate_mismo_dia() {
     assert!(pat_10.total.is_none());
     assert_eq!(
         aviso_faltante(&pat_10).as_deref(),
-        Some("Falta una tasa de USD a VES con fecha igual o anterior al 10/10/2026")
+        Some("Falta una tasa de USD a VES que este vigente el 10/10/2026")
     );
 }
 

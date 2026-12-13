@@ -235,8 +235,7 @@ pub(crate) fn calcular_saldos_en_fecha(
     })
 }
 
-/// Tasa original seleccionada y sentido de aplicación. Las tasas se reciben
-/// en orden de inserción del libro, con las anuladas ya excluidas.
+/// Tasa original seleccionada y sentido de aplicación. Las tasas se reciben en orden de inserción del libro, con las anuladas ya excluidas.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TasaAplicable {
     pub tasa: Option<TasaCambio>,
@@ -245,7 +244,7 @@ pub struct TasaAplicable {
 
 pub fn formatear_aviso_tasa_faltante(origen: &str, base: &str, fecha: NaiveDate) -> String {
     format!(
-        "Falta una tasa de {} a {} con fecha igual o anterior al {}",
+        "Falta una tasa de {} a {} que este vigente el {}",
         origen.trim().to_uppercase(),
         base.trim().to_uppercase(),
         fecha.format("%d/%m/%Y")
