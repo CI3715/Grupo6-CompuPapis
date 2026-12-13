@@ -3,7 +3,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Cuenta } from "@/lib/tipos";
-import { normalizarError } from "@/lib/utilidades";
+import {
+  actualizarFechaLocalCache,
+  normalizarError,
+  obtenerFechaLocalInicial,
+} from "@/lib/utilidades";
 import { rangoMesEnCurso, validarRangoInforme } from "@/lib/presupuestos";
 
 export default function ExportarInformesCsv({
@@ -11,7 +15,7 @@ export default function ExportarInformesCsv({
 }: {
   cuentas: Cuenta[];
 }) {
-  const [hoy, setHoy] = useState("");
+  const [hoy, setHoy] = useState(obtenerFechaLocalInicial);
   const [error, setError] = useState("");
   const [archivo, setArchivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -23,7 +27,8 @@ export default function ExportarInformesCsv({
     invoke<string>("fecha_local_actual")
       .then((fecha) => {
         if (activo) {
-          setHoy(fecha);
+          actualizarFechaLocalCache(fecha);
+          setHoy((prev) => (prev === fecha ? prev : fecha));
         }
       })
       .catch((err) => {

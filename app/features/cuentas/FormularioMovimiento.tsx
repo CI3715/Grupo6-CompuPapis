@@ -76,6 +76,7 @@ export default function FormularioMovimiento({
   const [sugerenciaCategoria, setSugerenciaCategoria] =
     useState<SugerenciaCategoria | null>(null);
   const [mostrandoComoSugerida, setMostrandoComoSugerida] = useState(false);
+  const [sugerenciaAceptada, setSugerenciaAceptada] = useState(false);
   const [notaMovimiento, setNotaMovimiento] = useState("");
   const [errorMovimiento, setErrorMovimiento] = useState<ErrorDominio | null>(
     null,
@@ -113,6 +114,7 @@ export default function FormularioMovimiento({
       setCategoriaMovimiento(siguiente.categoriaSeleccionada);
       setSugerenciaCategoria(null);
       setMostrandoComoSugerida(false);
+      setSugerenciaAceptada(false);
       return;
     }
 
@@ -159,6 +161,12 @@ export default function FormularioMovimiento({
     setCategoriaMovimiento(siguiente.categoriaSeleccionada);
     setSugerenciaCategoria(siguiente.sugerencia);
     setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
+    if (
+      siguiente.sugerencia?.categoriaValor !==
+      sugerenciaCategoria?.categoriaValor
+    ) {
+      setSugerenciaAceptada(false);
+    }
   };
 
   const manejarCrearCategoria = async () => {
@@ -309,6 +317,7 @@ export default function FormularioMovimiento({
                 setSeleccionManualCategoria(false);
                 setSugerenciaCategoria(null);
                 setMostrandoComoSugerida(false);
+                setSugerenciaAceptada(false);
                 setAdvertenciaSaldoNegativo(false);
                 if (nuevoTipo === "gasto" && notaMovimiento.trim()) {
                   void actualizarSugerenciaParaNota(
@@ -428,6 +437,9 @@ export default function FormularioMovimiento({
                 setCategoriaMovimiento(siguiente.categoriaSeleccionada);
                 setSeleccionManualCategoria(siguiente.seleccionManual);
                 setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
+                if (valor !== sugerenciaCategoria?.categoriaValor) {
+                  setSugerenciaAceptada(false);
+                }
               }}
               className={`form-control ${errorMovimiento?.campo === "categoria" ? "input-error" : ""}`}
             >
@@ -483,8 +495,7 @@ export default function FormularioMovimiento({
         {tipoMovimiento === "gasto" && (
           <SugerenciaCategoriaBanner
             sugerencia={sugerenciaCategoria}
-            mostrandoComoSugerida={mostrandoComoSugerida}
-            categoriaActual={categoriaMovimiento}
+            aceptada={sugerenciaAceptada}
             onAceptar={() => {
               const siguiente = aceptarSugerenciaActual({
                 categoriaSeleccionada: categoriaMovimiento,
@@ -495,16 +506,12 @@ export default function FormularioMovimiento({
               setCategoriaMovimiento(siguiente.categoriaSeleccionada);
               setSeleccionManualCategoria(siguiente.seleccionManual);
               setMostrandoComoSugerida(siguiente.mostrandoComoSugerida);
-            }}
-            onCambiarManual={() => {
-              setSeleccionManualCategoria(true);
-              setMostrandoComoSugerida(false);
-              selectCategoriaRef.current?.focus();
+              setSugerenciaAceptada(true);
             }}
           />
         )}
 
-        <div className="form-actions">
+        <div className="form-actions form-actions-spaced">
           <button
             type="button"
             onClick={onCancelar}

@@ -91,15 +91,43 @@ textarea.form-control {
   min-height: 88px;
 }
 
+select.form-control {
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1.4;
+}
+
 details.form-card > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   cursor: pointer;
   font-size: 17px;
   font-weight: 700;
+  line-height: 1.3;
   color: var(--text-main);
   letter-spacing: -0.01em;
-  list-style-position: outside;
-  margin-left: 18px;
-  padding-left: 8px;
+  list-style: none;
+}
+
+details.form-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.form-card > summary::before {
+  content: "▸";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--text-secondary);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+details.form-card[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 details.form-card[open] > summary {

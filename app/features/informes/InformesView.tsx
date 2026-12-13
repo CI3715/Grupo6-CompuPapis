@@ -17,7 +17,11 @@ import type {
   ResumenCuentas,
   TipoInforme,
 } from "@/lib/tipos";
-import { normalizarError } from "@/lib/utilidades";
+import {
+  actualizarFechaLocalCache,
+  normalizarError,
+  obtenerFechaLocalInicial,
+} from "@/lib/utilidades";
 
 import PatrimonioView from "./PatrimonioView";
 
@@ -105,8 +109,12 @@ interface InformesViewProps {
 
 export default function InformesView({ onIrTasas }: InformesViewProps) {
   const [informe, setInforme] = useState<TipoInforme>("patrimonio");
-  const [hoy, setHoy] = useState("");
-  const [filtros, setFiltros] = useState<FiltrosInforme | null>(null);
+  const [fechaInicial] = useState(obtenerFechaLocalInicial);
+  const [hoy, setHoy] = useState(fechaInicial);
+  const [filtros, setFiltros] = useState<FiltrosInforme>(() => ({
+    ...rangoPorDefecto(fechaInicial),
+    cuentaId: null,
+  }));
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [monedas, setMonedas] = useState<Moneda[]>([]);
   const [versionBase, setVersionBase] = useState(0);
@@ -128,9 +136,17 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
     let activo = true;
     invoke<string>("fecha_local_actual")
       .then((fechaHoy) => {
-        if (activo) {
-          setHoy(fechaHoy);
-          setFiltros({ ...rangoPorDefecto(fechaHoy), cuentaId: null });
+        if (!activo) return;
+        actualizarFechaLocalCache(fechaHoy);
+        setHoy((prev) => (prev === fechaHoy ? prev : fechaHoy));
+        if (fechaHoy !== fechaInicial) {
+          const rangoInicial = rangoPorDefecto(fechaInicial);
+          setFiltros((prev) =>
+            prev.desde === rangoInicial.desde &&
+            prev.hasta === rangoInicial.hasta
+              ? { ...prev, ...rangoPorDefecto(fechaHoy) }
+              : prev,
+          );
         }
       })
       .catch((err: unknown) => {
@@ -153,11 +169,15 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
     return () => {
       activo = false;
     };
-  }, []);
+  }, [fechaInicial]);
 
   const controlesInforme = (
     <>
-      <div className="social-tabs" role="tablist" aria-label="Tipo de informe">
+      <div
+        className="social-tabs social-tabs-centered"
+        role="tablist"
+        aria-label="Tipo de informe"
+      >
         {INFORMES.map((i) => (
           <button
             key={i.id}

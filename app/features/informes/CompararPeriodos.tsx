@@ -3,7 +3,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type { Cuenta } from "@/lib/tipos";
-import { formatearFecha, normalizarError } from "@/lib/utilidades";
+import {
+  actualizarFechaLocalCache,
+  formatearFecha,
+  normalizarError,
+  obtenerFechaLocalInicial,
+} from "@/lib/utilidades";
 import { formatearMontoLocal } from "@/lib/money";
 
 interface Fila {
@@ -183,7 +188,7 @@ function Grafica({ datos }: { datos: Comparacion }) {
 }
 
 export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
-  const [hoy, setHoy] = useState("");
+  const [hoy, setHoy] = useState(obtenerFechaLocalInicial);
   const [datos, setDatos] = useState<Comparacion | null>(null);
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -192,7 +197,9 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
     let activo = true;
     invoke<string>("fecha_local_actual")
       .then((fecha) => {
-        if (activo) setHoy(fecha);
+        if (!activo) return;
+        actualizarFechaLocalCache(fecha);
+        setHoy((prev) => (prev === fecha ? prev : fecha));
       })
       .catch(() => {
         // Si no se puede consultar la fecha local, la validación del núcleo sigue activa.

@@ -166,7 +166,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 10px;
+  margin: 12px 0 18px;
   padding: 12px 14px;
   background-color: var(--brand-soft);
   border: 1px solid var(--brand-border);

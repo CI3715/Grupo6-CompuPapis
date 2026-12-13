@@ -4,23 +4,16 @@ import type { SugerenciaCategoria } from "@/lib/tipos";
 
 interface SugerenciaCategoriaBannerProps {
   sugerencia: SugerenciaCategoria | null;
-  mostrandoComoSugerida: boolean;
-  categoriaActual: string;
+  aceptada: boolean;
   onAceptar: () => void;
-  onCambiarManual: () => void;
 }
 
 export default function SugerenciaCategoriaBanner({
   sugerencia,
-  mostrandoComoSugerida,
-  categoriaActual,
+  aceptada,
   onAceptar,
-  onCambiarManual,
 }: SugerenciaCategoriaBannerProps) {
-  if (!sugerencia) return null;
-
-  const estaAplicada =
-    mostrandoComoSugerida && categoriaActual === sugerencia.categoriaValor;
+  if (!sugerencia || aceptada) return null;
 
   return (
     <div
@@ -34,32 +27,17 @@ export default function SugerenciaCategoriaBanner({
           <span className="badge badge-sugerida">Sugerida</span>
           <strong className="suggestion-category">{sugerencia.etiqueta}</strong>
         </div>
-        <p className="suggestion-reason">
-          Motivo: {sugerencia.motivo}.{" "}
-          {estaAplicada
-            ? "Puedes aceptarla al confirmar el gasto o cambiarla antes de guardar."
-            : "Mantienes tu selección manual; puedes aplicarla si lo prefieres."}
-        </p>
+        <p className="suggestion-reason">Motivo: {sugerencia.motivo}.</p>
       </div>
 
       <div className="suggestion-box-actions">
-        {estaAplicada ? (
-          <button
-            type="button"
-            className="btn btn-secondary btn-xs"
-            onClick={onCambiarManual}
-          >
-            Cambiar categoría
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-primary btn-xs"
-            onClick={onAceptar}
-          >
-            Aceptar sugerencia
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn-primary btn-xs"
+          onClick={onAceptar}
+        >
+          Aceptar sugerencia
+        </button>
       </div>
     </div>
   );
