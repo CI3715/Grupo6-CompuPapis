@@ -849,3 +849,35 @@ Para estas pruebas lo primero que hacemos es provocar fallos al guardar los even
 También vemos qué pasa si falla la publicación después de recibir los eventos del otro libro, pues al volver a sincronizar no se deberían perder los conflictos ni crear otro lote con los mismos eventos. Hacemos algo parecido con una carpeta compartida, pero esta vez el lote ya está escrito y el fallo ocurre al guardar los marcadores o la fecha de la última sincronización.
 
 Y por último usamos un repositorio Git local para ver qué pasa si dejamos un lote sin publicar mientras otro dispositivo manda nuevos eventos. La idea es que los 2 libros acaben con los mismos eventos y saldos, que no se dupliquen los lotes y que no se mande el archivo que quedó a medio escribir. 
+
+#### 12. Monedas, montos y fechas en SQLite
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml montos_con_varios_decimales_en_sqlite
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml fechas_de_cuentas_y_transferencias_anteriores
+```
+
+Creamos una moneda de 8 decimales y una cuenta en USDT. Hacemos varios movimientos y recibimos un gasto de grupo para ver si se guardan bien los montos. Tambien mandamos el mismo gasto de nuevo y probamos con montos invalidos. Al volver a abrir la bd vemos que los saldos y el cursor sigan como estaban.
+
+Para las fechas probamos con una cuenta vieja que no tenia guardado el dia en que se creo y otra que si, la idea es que podamos seguir abriendo los libros anteriores sin aceptar transferencias con fechas erroneas en los libros nuevos.
+
+#### 13. Migraciones de monedas y montos en PostgreSQL
+
+```bash
+cargo test --manifest-path server/Cargo.toml migraciones_monedas_y_precision -- --ignored
+```
+
+Primero armamos las tablas que teniamos de antes y guardamos un gasto en USD, luego aplicamos las migraciones nuevas y vemos que los datos anteriores sigan iguales y tambien probamos con USDT, una moneda de 5 letras y montos de hasta 8 decimales.
+
+Ya luego intentamos guardar montos negativos, montos con muchos decimales y codigos de monedas invalidos en la bd de pruebas y ya al acabar deshacemos los cambios.
+
+Para ejecutar esta prueba hay que tener E5_TEST_DATABASE_URL configurada con la bd cuentas_claras_pruebas. No se puede usar la bd de produccion.
+
+#### 14. Cierre de sesion y cambio de libro
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml --lib cierre_anterior_no_cambia_el_libro
+```
+
+Para esta prueba hicimos una cuenta y simulamos que llega una peticion para cerrar una sesion anterior. Corroboramos que no se cierre la sesion actual ni se cambie el libro y luego cerramos la sesion que estamos usando y vemos que podamos recuperar la cuenta al volver a abrir su libro.
+

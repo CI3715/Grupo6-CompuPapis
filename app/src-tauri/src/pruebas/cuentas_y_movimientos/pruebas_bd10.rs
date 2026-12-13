@@ -4918,3 +4918,198 @@ fn fechas_de_sincronizacion_en_utc() {
 
     assert_eq!(cursor, 1);
 }
+
+#[test]
+fn montos_con_varios_decimales_en_sqlite() {
+    use cuentas_claras_aplicacion::tasas_monedas::ejecutar_crear_moneda;
+
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    // Creamos una moneda que nos deje usar los 8 decimales
+    ejecutar_crear_moneda(
+        &mut repo, "PRUEB", "Moneda de prueba", "P", 8,
+        "prueba", &INICIO, &GeneradorUuid,
+    ).unwrap();
+
+    let cta = cuenta(&mut repo, "Cuenta de prueba", "PRUEB");
+    let usdt = cuenta(&mut repo, "Cuenta USDT", "USDT");
+
+    // Hacemos varios movimientos para ver si se pierden decimales
+    movimiento(
+        &mut repo, &cta, "ingreso", "0.12345678",
+        "2026-10-15", "Salario", "Ingreso",
+    );
+
+    movimiento(
+        &mut repo, &cta, "gasto", "0.00000001",
+        "2026-10-16", "Alimentación", "Compra",
+    );
+
+    movimiento(
+        &mut repo, &usdt, "gasto", "0.01",
+        "2026-10-16", "Alimentación", "Compra USDT",
+    );
+
+    repo.guardar_moneda_grupo("grupo-prueba", "PRUEB").unwrap();
+    repo.elegir_cuenta_grupo_verificada("grupo-prueba", &cta).unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-decimales".into(),
+        cursor: 1,
+        tipo: "gasto_grupo".into(),
+        grupo_id: "grupo-prueba".into(),
+        grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-decimales".into(),
+        concepto: "Compra".into(),
+        fecha: "2026-10-17".into(),
+        moneda: "PRUEB".into(),
+        monto_parte: "0.00000001".into(),
+        incluye_centimos_redondeo: false,
+    };
+
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+
+    let antes = repo.obtener_eventos().unwrap();
+
+    // Mandamos otra vez el mismo gasto para ver que no se repita
+    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 0);
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    // Probamos montos con mas decimales de los que permite cada moneda
+    for (id, monto) in [
+        (&cta, "0.000000001"),
+        (&usdt, "0.001"),
+        (&cta, "-1.00"),
+    ] {
+        let resp = ejecutar_registrar_movimiento_con_puertos(
+            &mut repo,
+            RegistrarMovimiento {
+                cuenta_id: id,
+                tipo_str: "gasto",
+                monto_str: monto,
+                fecha_str: "2026-10-18",
+                categoria_str: "Alimentación",
+                nota_opt: None,
+                dispositivo_id: "prueba",
+            },
+            &RELOJ,
+            &GeneradorUuid,
+        );
+
+        assert!(resp.is_err());
+    }
+
+    // Tampoco queremos guardar una parte con 9 decimales
+    let mut mala = parte;
+    mala.id = "parte-invalida".into();
+    mala.gasto_id = "gasto-invalido".into();
+    mala.cursor = 2;
+    mala.monto_parte = "0.000000001".into();
+
+    assert!(repo.aplicar_lote_cambios(2, vec![mala]).is_err());
+    assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 1);
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    // Volvemos a abrir la bd y revisamos los saldos
+    drop(repo);
+    let repo = dir.abrir();
+
+    let cuentas = ejecutar_listar_cuentas(&repo).unwrap();
+
+    let a = cuentas.cuentas.iter().find(|c| c.id() == cta.as_str()).unwrap();
+    let b = cuentas.cuentas.iter().find(|c| c.id() == usdt.as_str()).unwrap();
+
+    assert_eq!(a.saldo().cantidad(), Decimal::new(10012345676, 8));
+    assert_eq!(b.saldo().cantidad(), Decimal::new(9999, 2));
+
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+    assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 1);
+}
+
+#[test]
+fn fechas_de_cuentas_y_transferencias_anteriores() {
+    for anterior in [true, false] {
+        let dir = LibroPrueba::nuevo();
+        let mut repo = dir.abrir();
+        let reloj = RelojPrueba("2026-12-01T00:30:00Z");
+
+        // Probamos primero con un libro viejo y luego con uno nuevo
+        let fecha = if anterior {
+            None
+        } else {
+            Some(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap())
+        };
+
+        for nombre in ["Origen", "Destino"] {
+            let datos = DatosCuentaCreada {
+                cuenta_id: nombre.into(),
+                nombre: nombre.into(),
+                tipo: TipoCuenta::Banco,
+                saldo_inicial: Monto::desde_str("100.00", "USD").unwrap(),
+                fecha_creacion: fecha,
+            };
+
+            let ev = EventoLibro {
+                id: uuid::Uuid::new_v4().to_string(),
+                tipo: "CuentaCreada".into(),
+                momento_registro: reloj.ahora(),
+                dispositivo_origen: "prueba".into(),
+                datos_json: serde_json::to_string(&datos).unwrap(),
+            };
+
+            repo.guardar_evento_local(&ev).unwrap();
+        }
+
+        let antes = repo.obtener_eventos().unwrap();
+
+        // La transferencia tiene la fecha del dia anterior en UTC
+        let mut datos = DatosTransferenciaRegistrada {
+            cuenta_origen: "Origen".into(),
+            cuenta_destino: "Destino".into(),
+            monto_origen: Monto::desde_str("10.00", "USD").unwrap(),
+            monto_destino: Monto::desde_str("10.00", "USD").unwrap(),
+            tasa: TasaTransferencia {
+                numerador: Decimal::ONE,
+                denominador: Decimal::ONE,
+            },
+            fecha: "2026-11-30".into(),
+            nota: None,
+        };
+
+        let resp = registrar_transferencia_local(
+            &mut repo, datos.clone(), "prueba", &RELOJ, &GeneradorUuid,
+        );
+
+        if anterior {
+            // En un libro viejo puede que esa fuera la fecha local
+            assert!(resp.is_ok());
+        } else {
+            // En uno nuevo sabemos que la cuenta aun no existia ese dia
+            assert!(resp.is_err());
+            assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+            datos.fecha = "2026-12-01".into();
+
+            registrar_transferencia_local(
+                &mut repo, datos, "prueba", &RELOJ, &GeneradorUuid,
+            ).unwrap();
+        }
+
+        let eventos = repo.obtener_eventos().unwrap();
+
+        // Vemos que no cambien los saldos al abrir el libro de nuevo
+        drop(repo);
+        let repo = dir.abrir();
+
+        let cuentas = ejecutar_listar_cuentas(&repo).unwrap();
+
+        let origen = cuentas.cuentas.iter().find(|c| c.id() == "Origen").unwrap();
+        let destino = cuentas.cuentas.iter().find(|c| c.id() == "Destino").unwrap();
+
+        assert_eq!(origen.saldo().cantidad(), Decimal::from(90));
+        assert_eq!(destino.saldo().cantidad(), Decimal::from(110));
+
+        assert_eq!(repo.obtener_eventos().unwrap(), eventos);
+    }
+}

@@ -1016,4 +1016,91 @@ mod pruebas_motor {
         drop(repo);
         let _ = std::fs::remove_file(ruta);
     }
+
+    #[test]
+    fn cierre_anterior_no_cambia_el_libro() {
+        use crate::domain::RepositorioEventos;
+        use tauri::Manager;
+
+        let dir = std::env::temp_dir().join(
+            format!("prueba-sesion-{}", Uuid::new_v4())
+        );
+
+        let usuario = Uuid::new_v4().to_string();
+
+        let mut repo = RepositorioSqlite::abrir_libro_usuario(
+            &dir, &usuario, false,
+        ).unwrap();
+
+        // Creamos una cuenta para ver si se conserva al cambiar de sesion
+        crate::domain::ejecutar_crear_cuenta(
+            &mut repo, "Banco", "banco", "USD", "100.00", "prueba",
+        ).unwrap();
+
+        let antes = repo.obtener_eventos().unwrap();
+        let dispositivo_id = repo.dispositivo_id().unwrap();
+
+        let app = tauri::test::mock_app();
+
+        app.manage(AppState {
+            repo: Mutex::new(repo),
+            server_url: String::new(),
+            ruta_token_fallback: dir.join("token"),
+            app_dir: dir.clone(),
+            dispositivo_id,
+            cambio_libro: Default::default(),
+        });
+
+        app.manage(AuthState {
+            sesion: Mutex::new(Some(SesionLocal {
+                token: "token-prueba".into(),
+                usuario_id: usuario.clone(),
+                id_sesion: "nueva".into(),
+            })),
+        });
+
+        let state = app.state::<AppState>();
+        let auth = app.state::<AuthState>();
+
+        // Tratamos de cerrar la sesion con el id que teniamos de antes
+        for mantener in [true, false] {
+            let resp = crate::autenticacion::cerrar_sesion(
+                auth.clone(), state.clone(), Some(mantener),
+                Some("anterior".into()),
+            );
+
+            let error = resp.unwrap_err();
+
+            assert_eq!(error.campo, "sesion_cambiada");
+            assert_eq!(auth.sesion_actual().unwrap().id_sesion, "nueva");
+
+            assert_eq!(
+                state.repo.lock().unwrap().obtener_eventos().unwrap(),
+                antes
+            );
+        }
+
+        // Cerramos la sesion que estamos usando
+        crate::autenticacion::cerrar_sesion(
+            auth.clone(), state.clone(), Some(false),
+            Some("nueva".into()),
+        ).unwrap();
+
+        assert!(auth.sesion_actual().is_err());
+        assert!(state.repo.lock().unwrap().obtener_eventos().unwrap().is_empty());
+
+        // El libro del usuario debe seguir guardado
+        let repo = RepositorioSqlite::abrir_libro_usuario(
+            &dir, &usuario, false,
+        ).unwrap();
+
+        assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+        drop(repo);
+        drop(state);
+        drop(auth);
+        drop(app);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
