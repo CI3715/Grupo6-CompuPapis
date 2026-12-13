@@ -189,7 +189,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     if (vistaAuthDesdeRuta(pathname) === "perfil") {
       router.push(rutaDePantalla("cuentas"));
     }
-  }, [versionLibro, cambiarLibro, pathname, router, usuarioSesion?.id_sesion]);
+  }, [versionLibro, cambiarLibro, pathname, router, usuarioSesion]);
 
   const manejarCerrarSesion = useCallback(async () => {
     await cerrarSesion(false);

@@ -250,11 +250,14 @@ test("gráficas de informes: rangos, filtro por cuenta, moneda USDT, sin datos y
 });
 
 test("botón de refresco sin reiniciar y flujo de registro de tasa faltante desde gráficas", () => {
-  // 1. Botón de refresco en AppShell y AppProvider sin recargar toda la app
+  // 1. Botón de refresco en BarraSuperior / AppShell y AppProvider sin recargar toda la app
   const appShellSrc = leerArchivo("app/AppShell.tsx");
-  assert.match(appShellSrc, /aria-label="Refrescar vista actual"/);
+  const barraSuperiorSrc = leerArchivo("components/layout/BarraSuperior.tsx");
+  assert.match(barraSuperiorSrc, /aria-label="Refrescar vista actual"/);
   assert.doesNotMatch(appShellSrc, /window\.location\.reload/);
+  assert.doesNotMatch(barraSuperiorSrc, /window\.location\.reload/);
   assert.doesNotMatch(appShellSrc, /style=\{\{/);
+  assert.doesNotMatch(barraSuperiorSrc, /style=\{\{/);
 
   const appProviderSrc = leerArchivo("app/AppProvider.tsx");
   assert.match(appProviderSrc, /refrescarVista/);
@@ -280,8 +283,8 @@ test("botón de refresco sin reiniciar y flujo de registro de tasa faltante desd
     "app/informePatrimonio.tsx",
     "app/informeGastos.tsx",
     "app/informeEvolucion.tsx",
-    "app/patrimonio.tsx",
-    "app/informe-gastos.tsx",
+    "features/informes/PatrimonioView.tsx",
+    "features/informes/InformeGastosView.tsx",
     "app/tasas.tsx",
   ]) {
     const src = leerArchivo(pantalla);
