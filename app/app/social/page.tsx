@@ -1,7 +1,7 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import PantallaSocial from "@/app/social";
+import SocialView from "@/features/social/SocialView";
 
 export default function SocialPage() {
   const {
@@ -17,7 +17,7 @@ export default function SocialPage() {
   } = useAppContext();
 
   return (
-    <PantallaSocial
+    <SocialView
       key={usuarioSesion?.id ?? "sin-sesion"}
       usuarioId={usuarioSesion?.id ?? ""}
       volver={() => irAPantalla("cuentas")}

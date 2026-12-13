@@ -1,73 +1,18 @@
 "use client";
 
+import { invoke } from "@tauri-apps/api/core";
+
+import BannersSyncGrupos from "@/features/social/components/BannersSyncGrupos";
+import DetalleGrupo from "@/features/social/components/DetalleGrupo";
 import FormularioCrearGrupo from "@/features/social/components/FormularioCrearGrupo";
 import ListaGrupos from "@/features/social/components/ListaGrupos";
 import SeccionAmigos from "@/features/social/components/SeccionAmigos";
-import DetalleGrupo from "@/features/social/components/DetalleGrupo";
-import BannersSyncGrupos from "@/features/social/components/BannersSyncGrupos";
-import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
-import type {
-  Categoria,
-  Cuenta,
-  GastoEnCola,
-  Moneda,
-  PendienteAplicar,
-} from "@/lib/tipos";
-import {
-  guardarCategoriaGrupo,
-  obtenerCategoriaGrupo,
-} from "@/lib/servicio-entrega9";
-import {
-  claveCacheGrupos,
-  versionCacheSocial,
-  guardarCacheSocial,
-  leerCacheSocial,
-} from "@/lib/social-cache";
+import type { Detalle, Usuario } from "@/features/social/types";
+import type { Categoria, Cuenta } from "@/lib/tipos";
 
-import type {
-  Amistades,
-  Detalle,
-  Grupos,
-  Seccion,
-  Usuario,
-} from "@/features/social/types";
+import { llamarSocial, useSocial } from "./useSocial";
 
-const llamar = <T,>(accion: string, datos: object = {}) =>
-  invoke<T>("operacion_social", { accion, datos });
-const errorTexto = (error: unknown) => {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "mensaje" in error
-  ) {
-    return String(error.mensaje);
-  }
-
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  if (typeof error === "string") {
-    return error;
-  }
-
-  return "No se pudo completar la operación.";
-};
-
-export default function PantallaSocial({
-  usuarioId,
-  volver,
-  sesion,
-  iniciarSesion,
-  sesionVencida,
-  onSesionVencida,
-  cuentas,
-  categorias = [],
-  sincronizar,
-  ultimaSync,
-  alCambiarLibro,
-}: {
+interface SocialViewProps {
   usuarioId: string;
   volver: () => void;
   sesion: boolean;
@@ -79,193 +24,60 @@ export default function PantallaSocial({
   sincronizar: () => Promise<void>;
   ultimaSync: string | null;
   alCambiarLibro: () => Promise<void>;
-}) {
-  const [seccion, setSeccion] = useState<Seccion>("amigos");
-  const [amistades, setAmistades] = useState<Amistades | null>(null);
-  const [grupos, setGrupos] = useState<Grupos | null>(null);
-  const [detalle, setDetalle] = useState<Detalle | null>(null);
+}
 
-  const [monedasDisponibles, setMonedasDisponibles] = useState<Moneda[]>([]);
-  const [error, setError] = useState("");
-  const [aviso, setAviso] = useState("");
-  const [ocupado, setOcupado] = useState(false);
-  const [cargandoInicial, setCargandoInicial] = useState(true);
-  const [cuentaGrupo, setCuentaGrupo] = useState("");
-  const [categoriaGrupo, setCategoriaGrupo] = useState<string | null>(null);
-  const [pendientes, setPendientes] = useState<PendienteAplicar[]>([]);
-  const [cola, setCola] = useState<GastoEnCola[]>([]);
-  const [confirmarDatosAnteriores, setConfirmarDatosAnteriores] =
-    useState(false);
-
-  const claveCache = claveCacheGrupos(usuarioId);
-
-  useEffect(() => {
-    let activo = true;
-
-    invoke<Moneda[]>("listar_monedas")
-      .then((lista) => {
-        if (activo) {
-          setMonedasDisponibles(lista);
-        };
-      })
-      .catch((error: unknown) => {
-        if (activo) {
-          setError(
-            "No se pudo cargar el catálogo de monedas. " +
-            "Comprueba que la aplicación esté ejecutándose con Tauri.",
-          );
-          console.error("Error al cargar monedas:", error);
-        }
-      });
-
-    return () => {
-      activo = false;
-    };
-  }, []);
-
-  const cargar = useCallback(async () => {
-    const version = versionCacheSocial();
-    const [a, g] = await Promise.all([
-      llamar<Amistades>("listar_amistades"),
-      llamar<Grupos>("listar_grupos"),
-    ]);
-    setAmistades(a);
-    setGrupos(g);
-    guardarCacheSocial(() => localStorage, claveCache, g, version);
-  }, [claveCache]);
-  useEffect(() => {
-    if (!sesion) return;
-    let activo = true;
-    const version = versionCacheSocial();
-    Promise.all([
-      llamar<Amistades>("listar_amistades"),
-      llamar<Grupos>("listar_grupos"),
-    ])
-      .then(([a, g]) => {
-        if (activo) {
-          setAmistades(a);
-          setGrupos(g);
-          guardarCacheSocial(() => localStorage, claveCache, g, version);
-        }
-      })
-      .catch((e: unknown) => {
-        if (activo) {
-          if (
-            typeof e === "object" &&
-            e !== null &&
-            "campo" in e &&
-            e.campo === "sesion"
-          )
-            onSesionVencida();
-          else {
-            const guardados = leerCacheSocial<Grupos>(
-              () => localStorage,
-              claveCache,
-            );
-            if (guardados) setGrupos(guardados);
-            setError(errorTexto(e));
-          }
-        }
-      })
-      .finally(() => {
-        if (activo) setCargandoInicial(false);
-      });
-    return () => {
-      activo = false;
-    };
-  }, [sesion, onSesionVencida, claveCache]);
-  const cargarLocal = useCallback(async () => {
-    const [p, c] = await Promise.all([
-      invoke<PendienteAplicar[]>("listar_pendientes_aplicar"),
-      invoke<GastoEnCola[]>("listar_cola_gastos"),
-    ]);
-    setPendientes(p);
-    setCola(c);
-  }, []);
-  // Se vuelve a leer cada vez que termina una sincronización
-  useEffect(() => {
-    if (!sesion) return;
-    let activo = true;
-    queueMicrotask(() => {
-      if (activo) void cargarLocal().catch(() => undefined);
-    });
-    return () => {
-      activo = false;
-    };
-  }, [sesion, ultimaSync, cargarLocal]);
-
-  async function ejecutar(accion: () => Promise<void>, mensaje = "") {
-    setOcupado(true);
-    setError("");
-    setAviso("");
-    try {
-      await accion();
-      if (mensaje) setAviso(mensaje);
-    } catch (e: unknown) {
-      if (
-        typeof e === "object" &&
-        e !== null &&
-        "campo" in e &&
-        e.campo === "sesion"
-      )
-        onSesionVencida();
-      else setError(errorTexto(e));
-    } finally {
-      setOcupado(false);
-    }
-  }
-
-  async function abrir(id: string) {
-    const version = versionCacheSocial();
-    const claveDetalle = claveCacheGrupos(usuarioId, id);
-    try {
-      const datos = await llamar<Detalle>("detalle_grupo", { id });
-      guardarCacheSocial(() => localStorage, claveDetalle, datos, version);
-      setDetalle(datos);
-    } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "campo" in error &&
-        error.campo === "sesion"
-      )
-        throw error;
-      const guardado = leerCacheSocial<Detalle>(
-        () => localStorage,
-        claveDetalle,
-      );
-      if (!guardado) throw error;
-      setDetalle(guardado);
-      setAviso(
-        "Mostrando datos guardados del grupo. Los cambios se enviarán al recuperar la conexión.",
-      );
-    }
-    setCuentaGrupo(
-      (await invoke<string | null>("obtener_cuenta_grupo", { grupoId: id })) ??
-        "",
-    );
-    setCategoriaGrupo(await obtenerCategoriaGrupo(usuarioId, id));
-  }
-
-  async function elegirCuenta(grupoId: string, cuentaId: string) {
-    await invoke("elegir_cuenta_grupo", { grupoId, cuentaId });
-    setCuentaGrupo(cuentaId);
-    await cargarLocal();
-    await alCambiarLibro();
-  }
-
-  async function elegirCategoriaDeGrupo(
-    grupoId: string,
-    categoria: string | null,
-  ) {
-    const guardada = await guardarCategoriaGrupo(usuarioId, grupoId, categoria);
-    setCategoriaGrupo(guardada);
-  }
+export default function SocialView({
+  usuarioId,
+  volver,
+  sesion,
+  iniciarSesion,
+  sesionVencida,
+  onSesionVencida,
+  cuentas,
+  categorias = [],
+  sincronizar,
+  ultimaSync,
+  alCambiarLibro,
+}: SocialViewProps) {
+  const {
+    seccion,
+    setSeccion,
+    amistades,
+    grupos,
+    detalle,
+    setDetalle,
+    monedasDisponibles,
+    error,
+    setError,
+    aviso,
+    setAviso,
+    ocupado,
+    cargandoInicial,
+    cuentaGrupo,
+    categoriaGrupo,
+    pendientes,
+    cola,
+    confirmarDatosAnteriores,
+    setConfirmarDatosAnteriores,
+    cargar,
+    cargarLocal,
+    ejecutar,
+    abrir,
+    elegirCuenta,
+    elegirCategoriaDeGrupo,
+  } = useSocial({
+    usuarioId,
+    sesion,
+    ultimaSync,
+    onSesionVencida,
+    alCambiarLibro,
+  });
 
   const admin =
     detalle && grupos?.grupos.find((g) => g.id === detalle.id)?.es_admin;
   const nombreGrupo = (id: string) =>
     grupos?.grupos.find((g) => g.id === id)?.nombre ?? "Grupo";
+
   return (
     <main className="page-view">
       <section className="hero-card" aria-label="Amigos y grupos">
@@ -287,6 +99,7 @@ export default function PantallaSocial({
           </button>
         </div>
       </section>
+
       {!sesion ? (
         <section className="form-card">
           <h2 className="form-title">
@@ -333,6 +146,7 @@ export default function PantallaSocial({
               Grupos
             </button>
           </nav>
+
           {error && (
             <div className="error-alert" role="alert">
               <p>{error}</p>
@@ -381,11 +195,13 @@ export default function PantallaSocial({
               )}
             </div>
           )}
+
           {aviso && (
             <p role="status" className="social-notice">
               {aviso}
             </p>
           )}
+
           {seccion === "grupos" && (
             <BannersSyncGrupos
               pendientes={pendientes}
@@ -400,6 +216,7 @@ export default function PantallaSocial({
               }
             />
           )}
+
           {seccion === "amigos" ? (
             <SeccionAmigos
               amistades={amistades}
@@ -408,7 +225,7 @@ export default function PantallaSocial({
               onBuscarUsuario={async (usuario) => {
                 let resultado!: Usuario;
                 await ejecutar(async () => {
-                  resultado = await llamar<Usuario>("buscar_usuario", {
+                  resultado = await llamarSocial<Usuario>("buscar_usuario", {
                     usuario,
                   });
                 });
@@ -416,21 +233,24 @@ export default function PantallaSocial({
               }}
               onInvitarAmistad={async (nombre_usuario) => {
                 await ejecutar(async () => {
-                  await llamar("invitar_amistad", { nombre_usuario });
+                  await llamarSocial("invitar_amistad", { nombre_usuario });
                   await cargar();
                 }, "Solicitud enviada.");
               }}
               onEliminarAmistad={async (id) => {
                 await ejecutar(async () => {
-                  await llamar("eliminar_amistad", { id });
+                  await llamarSocial("eliminar_amistad", { id });
                   await cargar();
                 }, "Amistad eliminada.");
               }}
               onResponderAmistad={async (id, aceptar) => {
-                await ejecutar(async () => {
-                  await llamar("responder_amistad", { id, aceptar });
-                  await cargar();
-                }, aceptar ? "Solicitud aceptada." : "Solicitud rechazada.");
+                await ejecutar(
+                  async () => {
+                    await llamarSocial("responder_amistad", { id, aceptar });
+                    await cargar();
+                  },
+                  aceptar ? "Solicitud aceptada." : "Solicitud rechazada.",
+                );
               }}
             />
           ) : detalle ? (
@@ -447,7 +267,7 @@ export default function PantallaSocial({
               onVolver={() => setDetalle(null)}
               ejecutar={ejecutar}
               onInvitarGrupo={async (grupoId, amigoId) => {
-                await llamar("invitar_grupo", {
+                await llamarSocial("invitar_grupo", {
                   id: grupoId,
                   usuario_id: amigoId,
                 });
@@ -457,7 +277,7 @@ export default function PantallaSocial({
               onRegistrarGasto={async (grupoId, datos) => {
                 let resultado: { pendiente?: boolean };
                 try {
-                  resultado = await llamar<{ pendiente?: boolean }>(
+                  resultado = await llamarSocial<{ pendiente?: boolean }>(
                     "registrar_gasto",
                     { id: grupoId, ...datos },
                   );
@@ -476,9 +296,10 @@ export default function PantallaSocial({
                 void sincronizar();
                 if (!resultado.pendiente) {
                   try {
-                    const actualizado = await llamar<Detalle>("detalle_grupo", {
-                      id: grupoId,
-                    });
+                    const actualizado = await llamarSocial<Detalle>(
+                      "detalle_grupo",
+                      { id: grupoId },
+                    );
                     setDetalle((actual) =>
                       actual?.id === grupoId ? actualizado : actual,
                     );
@@ -491,7 +312,7 @@ export default function PantallaSocial({
                 return resultado;
               }}
               onExportarResumen={async (grupoId, ruta) => {
-                const resp = await llamar<{ ruta: string }>(
+                const resp = await llamarSocial<{ ruta: string }>(
                   "exportar_resumen_grupo",
                   { id: grupoId, ruta },
                 );
@@ -500,32 +321,31 @@ export default function PantallaSocial({
             />
           ) : (
             <div className="social-grid">
-
               <FormularioCrearGrupo
                 monedasDisponibles={monedasDisponibles}
                 ocupado={ocupado}
                 onCrear={async (datos) => {
                   await ejecutar(async () => {
-                    await llamar("crear_grupo", datos);
+                    await llamarSocial("crear_grupo", datos);
                     await cargar();
                   }, "Grupo creado.");
                 }}
               />
-
               <ListaGrupos
                 grupos={grupos}
                 cargandoInicial={cargandoInicial}
                 ocupado={ocupado}
                 onAbrirGrupo={(id) => void ejecutar(() => abrir(id))}
                 onResponderInvitacion={(id, aceptar) =>
-                  void ejecutar(async () => {
-                    await llamar("responder_grupo", { id, aceptar });
-                    await cargar();
-                  }, aceptar ? "Invitación aceptada." : "Invitación rechazada.")
+                  void ejecutar(
+                    async () => {
+                      await llamarSocial("responder_grupo", { id, aceptar });
+                      await cargar();
+                    },
+                    aceptar ? "Invitación aceptada." : "Invitación rechazada.",
+                  )
                 }
               />
-
-
             </div>
           )}
         </>

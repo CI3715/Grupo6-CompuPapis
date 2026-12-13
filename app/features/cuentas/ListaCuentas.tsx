@@ -5,8 +5,8 @@ import { useState } from "react";
 
 import { useAppContext } from "@/app/AppProvider";
 import DiagnosticoLibro from "@/app/diagnostico-libro";
-import FormularioNuevaCuenta from "@/app/cuentas/FormularioNuevaCuenta";
-import IconoTipoCuenta from "@/app/cuentas/IconoTipoCuenta";
+import FormularioNuevaCuenta from "@/features/cuentas/FormularioNuevaCuenta";
+import IconoTipoCuenta from "@/features/cuentas/IconoTipoCuenta";
 import { formatearMontoLocal } from "@/lib/money";
 import { rutaDetalleCuenta } from "@/lib/rutas";
 import { obtenerClaseBadgeMoneda } from "@/lib/utilidades";

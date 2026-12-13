@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { leerNodosCategorias, useAppContext } from "@/app/AppProvider";
-import FormularioCorreccion from "@/app/cuentas/FormularioCorreccion";
-import FormularioMovimiento from "@/app/cuentas/FormularioMovimiento";
+import FormularioCorreccion from "@/features/cuentas/FormularioCorreccion";
+import FormularioMovimiento from "@/features/cuentas/FormularioMovimiento";
 import { formatearMontoLocal } from "@/lib/money";
 import { rutaDePantalla } from "@/lib/rutas";
 import type { DetalleCuenta, ErrorDominio, Movimiento } from "@/lib/tipos";
