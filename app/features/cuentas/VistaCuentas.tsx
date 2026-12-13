@@ -3,8 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-import DetalleCuentaVista from "@/app/cuentas/DetalleCuentaVista";
-import ListaCuentas from "@/app/cuentas/ListaCuentas";
+import DetalleCuentaVista from "@/features/cuentas/DetalleCuentaVista";
+import ListaCuentas from "@/features/cuentas/ListaCuentas";
 
 function ContenidoCuentas() {
   const searchParams = useSearchParams();
