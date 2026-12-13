@@ -188,6 +188,7 @@ Registra una tasa de cambio con fecha y fuente.
   "destino": "VES",
   "valor": "45.50",
   "fecha": "2026-11-24",
+  "vigenteHasta": "2026-11-30",
 
   "fuente": "BCV"
 }

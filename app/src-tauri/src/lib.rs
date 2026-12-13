@@ -377,10 +377,13 @@ fn eliminar_tasa(state: State<'_, AppState>, tasa_id: String) -> Result<(), Erro
         }
     };
 
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     tasas_monedas::ejecutar_eliminar_tasa(
         &mut *repo,
         &tasa_id,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -414,10 +417,13 @@ fn cambiar_moneda_base(state: State<'_, AppState>, codigo: String) -> Result<Str
         }
     }
 
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     let resp = tasas_monedas::ejecutar_cambiar_moneda_base(
         &mut *repo,
         &codigo,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )?;
