@@ -11,6 +11,8 @@ import {
 } from "@/lib/categorias";
 import type { CategoriaNodo, ErrorDominio, TipoCategoria } from "@/lib/tipos";
 import { normalizarError } from "@/lib/utilidades";
+import { useAppContext } from "@/app/AppProvider";
+import DetalleCategoriaView from "@/features/categorias/DetalleCategoriaView";
 import estilos from "@/features/categorias/Categorias.module.css";
 import {
   BloqueTipo,
@@ -35,7 +37,11 @@ async function leerCategorias(): Promise<CategoriaNodo[]> {
 }
 
 export default function PantallaCategorias() {
+  const { irAPantalla } = useAppContext();
   const [nodos, setNodos] = useState<CategoriaNodo[]>([]);
+  const [categoriaSeleccionadaId, setCategoriaSeleccionadaId] = useState<
+    string | null
+  >(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<ErrorDominio | null>(null);
   const [errorAccion, setErrorAccion] = useState<ErrorDominio | null>(null);
@@ -213,6 +219,9 @@ export default function PantallaCategorias() {
       }
       return actual;
     });
+    setCategoriaSeleccionadaId((actual) =>
+      actual === categoriaId ? null : actual,
+    );
   };
 
   const archivar = (n: CategoriaNodo) => {
@@ -276,7 +285,30 @@ export default function PantallaCategorias() {
     },
     onArchivar: archivar,
     onEliminar: eliminar,
+    onVerDetalle: (n) => setCategoriaSeleccionadaId(n.id),
   };
+
+  const categoriaSeleccionada = categoriaSeleccionadaId
+    ? (nodos.find((x) => x.id === categoriaSeleccionadaId) ?? null)
+    : null;
+  if (categoriaSeleccionada) {
+    const padreNombre = categoriaSeleccionada.padreId
+      ? (nodos.find((x) => x.id === categoriaSeleccionada.padreId)?.nombre ??
+        null)
+      : null;
+    return (
+      <DetalleCategoriaView
+        categoria={categoriaSeleccionada}
+        padreNombre={padreNombre}
+        onVolver={() => setCategoriaSeleccionadaId(null)}
+        onIrInformeGastos={
+          categoriaSeleccionada.tipo === "gasto"
+            ? () => irAPantalla("informe")
+            : undefined
+        }
+      />
+    );
+  }
 
   const gastos = agruparActivas(nodos, "gasto");
   const ingresos = agruparActivas(nodos, "ingreso");
@@ -466,7 +498,10 @@ export default function PantallaCategorias() {
             <BloqueTipo tipo="gasto" grupos={gastos} acciones={acciones} />
             <BloqueTipo tipo="ingreso" grupos={ingresos} acciones={acciones} />
           </div>
-          <BloqueArchivadas archivadas={archivadas} />
+          <BloqueArchivadas
+            archivadas={archivadas}
+            onVerDetalle={(n) => setCategoriaSeleccionadaId(n.id)}
+          />
         </>
       )}
     </main>

@@ -395,8 +395,8 @@ export default function FormularioMovimiento({
             />
             {tipoMovimiento === "gasto" && (
               <span className="field-hint">
-                La sugerencia se calcula localmente con tu historial y el
-                diccionario, sin enviar datos al servidor.
+                La sugerencia se calcula localmente según tu historial y
+                palabras clave habituales, sin enviar datos al servidor.
               </span>
             )}
           </div>

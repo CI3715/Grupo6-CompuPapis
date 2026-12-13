@@ -35,6 +35,7 @@ export interface Acciones {
   onCancelarRenombrar: () => void;
   onArchivar: (n: CategoriaNodo) => void;
   onEliminar: (n: CategoriaNodo) => void;
+  onVerDetalle: (n: CategoriaNodo) => void;
 }
 
 function FilaCategoria({
@@ -53,23 +54,25 @@ function FilaCategoria({
   const editando = acciones.renombrando?.id === n.id;
 
   return (
-    <article className={`account-card ${esSub ? "account-card-sub" : ""}`}>
-      <div className="account-card-leading">
-        {esSub ? (
-          <span className="subcategoria-marca" aria-hidden="true">
-            ↳
-          </span>
-        ) : (
-          <span
-            className={`movement-icon ${esGasto ? "movement-icon-negative" : "movement-icon-positive"}`}
-            aria-hidden="true"
-          >
-            {esGasto ? "↓" : "↑"}
-          </span>
-        )}
-        <div className="account-card-info">
-          {editando && acciones.renombrando ? (
-            <>
+    <article
+      className={`account-card ${estilos["categoria-card"]} ${esSub ? "account-card-sub" : ""}`}
+    >
+      <div className={estilos["categoria-card-top"]}>
+        {editando && acciones.renombrando ? (
+          <div className="account-card-leading">
+            {esSub ? (
+              <span className="subcategoria-marca" aria-hidden="true">
+                ↳
+              </span>
+            ) : (
+              <span
+                className={`movement-icon ${esGasto ? "movement-icon-negative" : "movement-icon-positive"}`}
+                aria-hidden="true"
+              >
+                {esGasto ? "↓" : "↑"}
+              </span>
+            )}
+            <div className="account-card-info">
               <form
                 className="inline-input-row"
                 onSubmit={(e) => {
@@ -106,24 +109,36 @@ function FilaCategoria({
                   {acciones.errorRenombrar.mensaje}
                 </span>
               )}
-            </>
-          ) : (
-            <>
-              <div className="account-name-row">
-                <span className="account-name">{n.nombre}</span>
-                {!esSub && (
-                  <span
-                    className={`badge ${esGasto ? "badge-gasto" : "badge-ingreso"}`}
-                  >
-                    {esGasto ? "Gasto" : "Ingreso"}
-                  </span>
-                )}
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={estilos["categoria-card-trigger"]}
+            aria-label={`Ver ${esGasto ? "gastos" : "ingresos"} de ${n.nombre}`}
+            onClick={() => acciones.onVerDetalle(n)}
+          >
+            {esSub ? (
+              <span className="subcategoria-marca" aria-hidden="true">
+                ↳
+              </span>
+            ) : (
+              <span
+                className={`movement-icon ${esGasto ? "movement-icon-negative" : "movement-icon-positive"}`}
+                aria-hidden="true"
+              >
+                {esGasto ? "↓" : "↑"}
+              </span>
+            )}
+            <span className={estilos["categoria-card-text"]}>
+              <span className={estilos["categoria-nombre-fila"]}>
+                <span className={estilos["categoria-nombre"]}>{n.nombre}</span>
                 {n.hermanaDuplicada && (
                   <span className={`badge ${estilos["badge-duplicada"]}`}>
                     Nombre duplicado
                   </span>
                 )}
-              </div>
+              </span>
               <span className="account-meta text-normal">{meta}</span>
               {n.hermanaDuplicada && (
                 <span className="field-hint">
@@ -131,9 +146,17 @@ function FilaCategoria({
                   de las dos.
                 </span>
               )}
-            </>
-          )}
-        </div>
+            </span>
+          </button>
+        )}
+
+        {!esSub && !editando && (
+          <span
+            className={`badge ${esGasto ? "badge-gasto" : "badge-ingreso"} ${estilos["categoria-tipo-esquina"]}`}
+          >
+            {esGasto ? "Gasto" : "Ingreso"}
+          </span>
+        )}
       </div>
 
       {!editando && (
@@ -303,8 +326,10 @@ export function BloqueTipo({
 
 export function BloqueArchivadas({
   archivadas,
+  onVerDetalle,
 }: {
   archivadas: CategoriaArchivada[];
+  onVerDetalle: (n: CategoriaNodo) => void;
 }) {
   return (
     <section className="section-block" aria-label="Categorías archivadas">
@@ -326,21 +351,35 @@ export function BloqueArchivadas({
       ) : (
         <div className="accounts-list">
           {archivadas.map(({ nodo: n, padreNombre }) => (
-            <article key={n.id} className="account-card account-card-archivada">
-              <div className="account-card-info">
-                <div className="account-name-row">
-                  <span className="account-name">{n.nombre}</span>
-                  <span
-                    className={`badge ${n.tipo === "gasto" ? "badge-gasto" : "badge-ingreso"}`}
-                  >
-                    {n.tipo === "gasto" ? "Gasto" : "Ingreso"}
+            <article
+              key={n.id}
+              className={`account-card account-card-archivada ${estilos["categoria-card"]}`}
+            >
+              <div className={estilos["categoria-card-top"]}>
+                <button
+                  type="button"
+                  className={estilos["categoria-card-trigger"]}
+                  aria-label={`Ver movimientos históricos de ${n.nombre}`}
+                  onClick={() => onVerDetalle(n)}
+                >
+                  <span className={estilos["categoria-card-text"]}>
+                    <span className={estilos["categoria-nombre-fila"]}>
+                      <span className={estilos["categoria-nombre"]}>
+                        {n.nombre}
+                      </span>
+                      <span className="badge">Archivada</span>
+                    </span>
+                    <span className="account-meta text-normal">
+                      {padreNombre === null
+                        ? "Categoría"
+                        : `Subcategoría de ${padreNombre}`}
+                    </span>
                   </span>
-                  <span className="badge">Archivada</span>
-                </div>
-                <span className="account-meta text-normal">
-                  {padreNombre === null
-                    ? "Categoría"
-                    : `Subcategoría de ${padreNombre}`}
+                </button>
+                <span
+                  className={`badge ${n.tipo === "gasto" ? "badge-gasto" : "badge-ingreso"} ${estilos["categoria-tipo-esquina"]}`}
+                >
+                  {n.tipo === "gasto" ? "Gasto" : "Ingreso"}
                 </span>
               </div>
             </article>
