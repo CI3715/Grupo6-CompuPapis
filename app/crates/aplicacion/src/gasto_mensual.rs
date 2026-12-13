@@ -189,7 +189,7 @@ pub fn consultar_gasto_mensual_categoria_con_valoraciones<
     )
 }
 
-fn valorar_categoria_del_libro(
+pub(crate) fn valorar_categoria_del_libro(
     categoria_id: &str,
     mes: MesPresupuesto,
     moneda: &Moneda,
