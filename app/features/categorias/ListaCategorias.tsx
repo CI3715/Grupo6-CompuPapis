@@ -326,10 +326,14 @@ export function BloqueTipo({
 
 export function BloqueArchivadas({
   archivadas,
+  ocupado,
   onVerDetalle,
+  onDesarchivar,
 }: {
   archivadas: CategoriaArchivada[];
+  ocupado: boolean;
   onVerDetalle: (n: CategoriaNodo) => void;
+  onDesarchivar: (n: CategoriaNodo) => void;
 }) {
   return (
     <section className="section-block" aria-label="Categorías archivadas">
@@ -355,7 +359,7 @@ export function BloqueArchivadas({
               key={n.id}
               className={`account-card account-card-archivada ${estilos["categoria-card"]}`}
             >
-              <div className={estilos["categoria-card-top"]}>
+              <div className={estilos["categoria-archivada-fila"]}>
                 <button
                   type="button"
                   className={estilos["categoria-card-trigger"]}
@@ -367,6 +371,11 @@ export function BloqueArchivadas({
                       <span className={estilos["categoria-nombre"]}>
                         {n.nombre}
                       </span>
+                      <span
+                        className={`badge ${n.tipo === "gasto" ? "badge-gasto" : "badge-ingreso"}`}
+                      >
+                        {n.tipo === "gasto" ? "Gasto" : "Ingreso"}
+                      </span>
                       <span className="badge">Archivada</span>
                     </span>
                     <span className="account-meta text-normal">
@@ -376,11 +385,14 @@ export function BloqueArchivadas({
                     </span>
                   </span>
                 </button>
-                <span
-                  className={`badge ${n.tipo === "gasto" ? "badge-gasto" : "badge-ingreso"} ${estilos["categoria-tipo-esquina"]}`}
+                <button
+                  type="button"
+                  className={`btn btn-secondary btn-sm ${estilos["categoria-archivada-accion"]}`}
+                  disabled={ocupado}
+                  onClick={() => onDesarchivar(n)}
                 >
-                  {n.tipo === "gasto" ? "Gasto" : "Ingreso"}
-                </span>
+                  Desarchivar
+                </button>
               </div>
             </article>
           ))}

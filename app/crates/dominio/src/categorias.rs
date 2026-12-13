@@ -69,6 +69,7 @@ pub(crate) fn proyectar_categorias_ordenadas(
             "CategoriaJerarquicaCreada"
                 | "CategoriaRenombrada"
                 | "CategoriaArchivada"
+                | "CategoriaDesarchivada"
                 | "CategoriaEliminada"
         ) || !vistos.insert(ev.id.as_str())
         {
@@ -115,7 +116,7 @@ pub(crate) fn proyectar_categorias_ordenadas(
                     .ok_or_else(invalido)?
                     .nombre = d.nombre;
             }
-            "CategoriaArchivada" | "CategoriaEliminada" => {
+            "CategoriaArchivada" | "CategoriaDesarchivada" | "CategoriaEliminada" => {
                 let d: CategoriaModificada =
                     serde_json::from_str(&ev.datos_json).map_err(|_| invalido())?;
                 if !categorias.iter().any(|c| c.id == d.categoria_id) {
@@ -125,6 +126,10 @@ pub(crate) fn proyectar_categorias_ordenadas(
                     if c.id == d.categoria_id || c.padre_id.as_deref() == Some(&d.categoria_id) {
                         if ev.tipo == "CategoriaArchivada" {
                             c.archivada = true;
+                        } else if ev.tipo == "CategoriaDesarchivada" {
+                            if !c.eliminada {
+                                c.archivada = false;
+                            }
                         } else {
                             c.eliminada = true;
                         }

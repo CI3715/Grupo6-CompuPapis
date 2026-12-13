@@ -717,6 +717,28 @@ fn archivar_categoria_jerarquica(
 }
 
 #[tauri::command]
+fn desarchivar_categoria_jerarquica(
+    state: State<'_, AppState>,
+    categoria_id: String,
+) -> Result<(), ErrorDominio> {
+    let mut repo = state
+        .repo
+        .lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo
+        .dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
+    cuentas_claras_aplicacion::categorias::desarchivar_categoria_jerarquica(
+        &mut *repo,
+        &categoria_id,
+        &dispositivo,
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+}
+
+#[tauri::command]
 fn eliminar_categoria_jerarquica(
     state: State<'_, AppState>,
     categoria_id: String,
@@ -1417,6 +1439,7 @@ pub fn run() {
             crear_categoria_jerarquica,
             renombrar_categoria_jerarquica,
             archivar_categoria_jerarquica,
+            desarchivar_categoria_jerarquica,
             eliminar_categoria_jerarquica,
             definir_presupuesto,
             cambiar_presupuesto,

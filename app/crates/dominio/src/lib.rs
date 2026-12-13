@@ -76,12 +76,13 @@ pub trait GeneradorId {
 pub use GeneradorId as GeneradorIdDominio;
 pub use Reloj as RelojDominio;
 
-pub const TIPOS_EVENTOS_CATEGORIAS: [&str; 6] = [
+pub const TIPOS_EVENTOS_CATEGORIAS: [&str; 7] = [
     "CategoriaCreada",
     "MovimientoRegistrado",
     "CategoriaJerarquicaCreada",
     "CategoriaRenombrada",
     "CategoriaArchivada",
+    "CategoriaDesarchivada",
     "CategoriaEliminada",
 ];
 

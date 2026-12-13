@@ -238,6 +238,20 @@ export default function PantallaCategorias() {
     });
   };
 
+  const desarchivar = (n: CategoriaNodo) => {
+    void conBloqueo(async () => {
+      setErrorAccion(null);
+      try {
+        await ejecutar("desarchivar_categoria_jerarquica", {
+          categoriaId: n.id,
+        });
+        await recargar();
+      } catch (err: unknown) {
+        setErrorAccion(normalizarError(err));
+      }
+    });
+  };
+
   const eliminar = (n: CategoriaNodo) => {
     void conBloqueo(async () => {
       setErrorAccion(null);
@@ -500,7 +514,9 @@ export default function PantallaCategorias() {
           </div>
           <BloqueArchivadas
             archivadas={archivadas}
+            ocupado={ocupado}
             onVerDetalle={(n) => setCategoriaSeleccionadaId(n.id)}
+            onDesarchivar={desarchivar}
           />
         </>
       )}
