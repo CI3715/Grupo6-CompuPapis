@@ -42,8 +42,10 @@ test("símbolo propio de Cuentas Claras e íconos de aplicación y Tauri están 
     assert.ok(stats.size > 0, `El icono ${rel} está vacío`);
   }
 
-  const appShell = leerArchivo("app/AppShell.tsx");
-  assert.match(appShell, /LogoCuentasClaras/);
+  const sidebar = leerArchivo("components/layout/SidebarEscritorio.tsx");
+  const topbar = leerArchivo("components/layout/BarraSuperior.tsx");
+  assert.match(sidebar, /LogoCuentasClaras/);
+  assert.match(topbar, /LogoCuentasClaras/);
   const layout = leerArchivo("app/layout.tsx");
   assert.match(layout, /logo-cuentas-claras\.svg/);
 });
@@ -66,38 +68,41 @@ test("pantallas de login y registro: navegación por teclado en pestañas y estr
   assert.equal(siguientePestanaPorTeclado("login", "End", orden), "registro");
   assert.equal(siguientePestanaPorTeclado("login", "Enter", orden), null);
 
-  const authSrc = leerArchivo("app/authSection.tsx");
-  assert.match(authSrc, /className="auth-layout"/);
-  assert.match(authSrc, /className="auth-brand-panel"/);
-  assert.match(authSrc, /LogoCuentasClaras/);
-  assert.match(authSrc, /role="tablist"/);
-  assert.match(authSrc, /role="tabpanel"/);
-  assert.match(authSrc, /aria-controls="panel-login"/);
-  assert.match(authSrc, /aria-controls="panel-registro"/);
-  assert.match(authSrc, /aria-pressed=\{mostrarPasswordLogin\}/);
-  assert.match(authSrc, /aria-describedby="hint-registro-usuario"/);
-  assert.match(authSrc, /aria-describedby="hint-registro-password"/);
+  const authViewSrc = leerArchivo("features/auth/AuthView.tsx");
+  const panelMarcaSrc = leerArchivo("features/auth/PanelMarcaAuth.tsx");
+  const formLoginSrc = leerArchivo("features/auth/FormularioLogin.tsx");
+  const formRegSrc = leerArchivo("features/auth/FormularioRegistro.tsx");
+
+  assert.match(authViewSrc, /styles\.layout/);
+  assert.match(panelMarcaSrc, /styles\.brandPanel/);
+  assert.match(panelMarcaSrc, /LogoCuentasClaras/);
+  assert.match(authViewSrc, /role="tablist"/);
+  assert.match(formLoginSrc, /role="tabpanel"/);
+  assert.match(formRegSrc, /role="tabpanel"/);
+  assert.match(authViewSrc, /aria-controls="panel-login"/);
+  assert.match(authViewSrc, /aria-controls="panel-registro"/);
+  assert.match(formLoginSrc, /aria-pressed=\{mostrarPassword\}/);
+  assert.match(formRegSrc, /aria-describedby="hint-registro-usuario"/);
+  assert.match(formRegSrc, /aria-describedby="hint-registro-password"/);
 });
 
 test("selector de presupuestos: muestra el mes una sola vez y con controles alineados", () => {
-  const presupuestosSrc = leerArchivo("app/presupuestos.tsx");
-  const cssSrc = leerArchivo("app/globals.css");
+  const selectorSrc = leerArchivo(
+    "features/presupuestos/SelectorMesPresupuestos.tsx",
+  );
+  const presupuestosCss = leerArchivo(
+    "features/presupuestos/Presupuestos.module.css",
+  );
 
   // No debe duplicar el texto del mes debajo del <input type="month">
-  assert.doesNotMatch(presupuestosSrc, /budget-month-caption/);
-  assert.match(presupuestosSrc, /id="mes-presupuesto"/);
-  assert.match(presupuestosSrc, /aria-label="Consultar mes anterior"/);
-  assert.match(presupuestosSrc, /aria-label="Consultar mes siguiente"/);
+  assert.doesNotMatch(selectorSrc, /budget-month-caption/);
+  assert.match(selectorSrc, /id="mes-presupuesto"/);
+  assert.match(selectorSrc, /aria-label="Consultar mes anterior"/);
+  assert.match(selectorSrc, /aria-label="Consultar mes siguiente"/);
 
-  // El CSS no debe usar el desfase manual anterior y debe alinear los controles al centro
-  assert.doesNotMatch(
-    cssSrc,
-    /\.budget-month-controls\s*>\s*button\s*\{\s*margin-top:\s*5px/,
-  );
-  assert.match(
-    cssSrc,
-    /\.budget-month-controls\s*\{[^}]*align-items:\s*center/,
-  );
+  // Los controles se alinean al centro mediante utilidades Tailwind sin desfase manual
+  assert.match(selectorSrc, /items-center/);
+  assert.doesNotMatch(presupuestosCss, /margin-top:\s*5px/);
 });
 
 test("accesibilidad en gráficas e informes: valores exactos, tasas faltantes y tabla accesible", () => {
@@ -137,15 +142,23 @@ test("accesibilidad en gráficas e informes: valores exactos, tasas faltantes y 
   assert.match(presupuestoSinTasa, /avance no calculado por tasa faltante/i);
   assert.doesNotMatch(presupuestoSinTasa, /%/);
 
-  const informeSrc = leerArchivo("app/informe-gastos.tsx");
-  assert.match(informeSrc, /exact-values-table/);
-  assert.match(informeSrc, /<th scope="col">/);
-  assert.match(informeSrc, /status-loading-card/);
-  assert.match(informeSrc, /Reintentar/);
+  const graficaSrc = leerArchivo(
+    "features/informes/GraficaDistribucionGastos.tsx",
+  );
+  const informeSrc = leerArchivo("features/informes/InformeGastosView.tsx");
+  const estadoCargaSrc = leerArchivo("components/ui/EstadoCarga.tsx");
+  const alertaErrorSrc = leerArchivo("components/ui/AlertaError.tsx");
 
-  const patrimonioSrc = leerArchivo("app/patrimonio.tsx");
-  assert.match(patrimonioSrc, /status-loading-card/);
-  assert.match(patrimonioSrc, /Reintentar/);
+  assert.match(graficaSrc, /exactValuesTable/);
+  assert.match(graficaSrc, /<th scope="col">/);
+  assert.match(estadoCargaSrc, /status-loading-card/);
+  assert.match(alertaErrorSrc, /Reintentar/);
+  assert.match(informeSrc, /EstadoCarga/);
+  assert.match(informeSrc, /AlertaError/);
+
+  const patrimonioSrc = leerArchivo("features/informes/PatrimonioView.tsx");
+  assert.match(patrimonioSrc, /EstadoCarga/);
+  assert.match(patrimonioSrc, /AlertaError/);
 });
 
 test("contraste WCAG AA (>= 4.5:1), skip-link y ausencia de estilos en línea en pantallas modificadas", () => {
@@ -177,11 +190,29 @@ test("contraste WCAG AA (>= 4.5:1), skip-link y ausencia de estilos en línea en
 
   const componentesRevisados = [
     "app/LogoCuentasClaras.tsx",
-    "app/authSection.tsx",
-    "app/presupuestos.tsx",
-    "app/informe-gastos.tsx",
-    "app/patrimonio.tsx",
     "app/AppShell.tsx",
+    "components/layout/SidebarEscritorio.tsx",
+    "components/layout/BarraSuperior.tsx",
+    "components/layout/NavegacionMovil.tsx",
+    "components/ui/EstadoCarga.tsx",
+    "components/ui/AlertaError.tsx",
+    "features/auth/AuthView.tsx",
+    "features/auth/PanelMarcaAuth.tsx",
+    "features/auth/FormularioLogin.tsx",
+    "features/auth/FormularioRegistro.tsx",
+    "features/auth/VistaPerfil.tsx",
+    "features/presupuestos/PresupuestosView.tsx",
+    "features/presupuestos/SelectorMesPresupuestos.tsx",
+    "features/presupuestos/FormularioPresupuesto.tsx",
+    "features/presupuestos/TarjetaPresupuesto.tsx",
+    "features/presupuestos/ListaPresupuestos.tsx",
+    "features/informes/InformeGastosView.tsx",
+    "features/informes/GraficaDistribucionGastos.tsx",
+    "features/informes/TarjetaCategoriaInforme.tsx",
+    "features/informes/PatrimonioView.tsx",
+    "features/informes/InformesView.tsx",
+    "features/respaldo/RespaldoView.tsx",
+    "features/social/SocialView.tsx",
   ];
   for (const rel of componentesRevisados) {
     const contenido = leerArchivo(rel);

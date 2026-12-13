@@ -93,7 +93,7 @@ test("cada ruta declarada tiene su archivo page.tsx en Next.js App Router", () =
   }
 });
 
-test("page.tsx está separado por funcionalidad y AppShell/layout usan rutas compatibles con Tauri", () => {
+test("estructura por funcionalidades, Tailwind CSS y proveedor global aligerado", () => {
   const pageSrc = leerArchivo("app/page.tsx");
   assert.match(pageSrc, /VistaCuentas/);
   assert.ok(
@@ -101,18 +101,45 @@ test("page.tsx está separado por funcionalidad y AppShell/layout usan rutas com
     "app/page.tsx debe ser un punto de entrada ligero y modular",
   );
 
-  const modulosCuentas = [
-    "app/cuentas/VistaCuentas.tsx",
-    "app/cuentas/ListaCuentas.tsx",
-    "app/cuentas/DetalleCuentaVista.tsx",
-    "app/cuentas/FormularioNuevaCuenta.tsx",
-    "app/cuentas/FormularioMovimiento.tsx",
-    "app/cuentas/FormularioCorreccion.tsx",
-    "app/cuentas/IconoTipoCuenta.tsx",
+  const modulosPorFuncionalidad = [
+    "features/cuentas/VistaCuentas.tsx",
+    "features/cuentas/ListaCuentas.tsx",
+    "features/cuentas/DetalleCuentaVista.tsx",
+    "features/cuentas/FormularioNuevaCuenta.tsx",
+    "features/cuentas/FormularioMovimiento.tsx",
+    "features/cuentas/FormularioCorreccion.tsx",
+    "features/cuentas/IconoTipoCuenta.tsx",
+    "features/presupuestos/PresupuestosView.tsx",
+    "features/presupuestos/usePresupuestos.ts",
+    "features/presupuestos/SelectorMesPresupuestos.tsx",
+    "features/presupuestos/FormularioPresupuesto.tsx",
+    "features/presupuestos/TarjetaPresupuesto.tsx",
+    "features/presupuestos/ListaPresupuestos.tsx",
+    "features/informes/PanelesAuxiliaresInforme.tsx",
+    "features/informes/InformeGastosView.tsx",
+    "features/informes/PatrimonioView.tsx",
+    "features/informes/InformesView.tsx",
+    "features/respaldo/RespaldoView.tsx",
+    "features/respaldo/SeccionCopiasSeguridad.tsx",
+    "features/respaldo/SeccionConfigSyncPersonal.tsx",
+    "features/respaldo/SeccionEstadoSync.tsx",
+    "features/auth/AuthView.tsx",
+    "features/auth/FormularioLogin.tsx",
+    "features/auth/FormularioRegistro.tsx",
+    "features/auth/VistaPerfil.tsx",
+    "features/social/SocialView.tsx",
+    "features/social/SeccionAmigos.tsx",
+    "features/social/SeccionGruposLista.tsx",
+    "features/social/DetalleGrupoSocial.tsx",
+    "components/layout/SidebarEscritorio.tsx",
+    "components/layout/BarraSuperior.tsx",
+    "components/layout/NavegacionMovil.tsx",
+    "components/ui/EstadoCarga.tsx",
+    "components/ui/AlertaError.tsx",
     "app/AppProvider.tsx",
     "app/VistaAuthRuta.tsx",
   ];
-  for (const rel of modulosCuentas) {
+  for (const rel of modulosPorFuncionalidad) {
     const contenido = leerArchivo(rel);
     assert.ok(contenido.length > 0, `El módulo ${rel} está vacío`);
     assert.doesNotMatch(
@@ -122,14 +149,43 @@ test("page.tsx está separado por funcionalidad y AppShell/layout usan rutas com
     );
   }
 
+  // AppProvider no monta ExportarInformesCsv ni CompararPeriodos; viven en sus rutas de informes
+  const appProviderSrc = leerArchivo("app/AppProvider.tsx");
+  assert.doesNotMatch(appProviderSrc, /ExportarInformesCsv/);
+  assert.doesNotMatch(appProviderSrc, /CompararPeriodos/);
+  for (const rutaInforme of [
+    "app/gasto-categoria/page.tsx",
+    "app/informes/page.tsx",
+    "app/patrimonio/page.tsx",
+  ]) {
+    assert.match(
+      leerArchivo(rutaInforme),
+      /PanelesAuxiliaresInforme/,
+      `${rutaInforme} debe montar PanelesAuxiliaresInforme`,
+    );
+  }
+
   const layoutSrc = leerArchivo("app/layout.tsx");
   assert.match(layoutSrc, /AppProvider/);
 
-  const appShellSrc = leerArchivo("app/AppShell.tsx");
-  assert.match(appShellSrc, /import Link from "next\/link"/);
-  assert.match(appShellSrc, /rutaDePantalla/);
+  const sidebarSrc = leerArchivo("components/layout/SidebarEscritorio.tsx");
+  const navMovilSrc = leerArchivo("components/layout/NavegacionMovil.tsx");
+  assert.match(sidebarSrc, /import Link from "next\/link"/);
+  assert.match(sidebarSrc, /rutaDePantalla/);
+  assert.match(navMovilSrc, /import Link from "next\/link"/);
 
+  // Tailwind v4 configurado en package.json, next.config.ts y globals.css
+  const packageJson = JSON.parse(leerArchivo("package.json"));
+  assert.ok(
+    packageJson.devDependencies?.tailwindcss,
+    "tailwindcss debe declararse como dependencia directa",
+  );
   const nextConfigSrc = leerArchivo("next.config.ts");
   assert.match(nextConfigSrc, /output:\s*"export"/);
   assert.match(nextConfigSrc, /trailingSlash:\s*true/);
+  assert.match(nextConfigSrc, /@tailwindcss\/turbopack/);
+
+  const globalsCss = leerArchivo("app/globals.css");
+  assert.match(globalsCss, /@import "tailwindcss"/);
+  assert.match(globalsCss, /@theme/);
 });
