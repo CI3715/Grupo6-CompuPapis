@@ -228,6 +228,40 @@ where
     let guardada = repo.obtener_categoria_grupo(grupo_id).map_err(|_| {
         ErrorDominio::nuevo("almacenamiento", "No se pudo leer la categoría del grupo.")
     })?;
+    Ok(id_categoria_con_etiqueta(&categorias, guardada.as_deref(), &elegida))
+}
+
+pub fn categoria_grupo_con_catalogo(
+    categorias: &[CategoriaJerarquica],
+    guardada: Option<&str>,
+) -> (String, Option<String>) {
+    let defecto = CATEGORIA_GRUPO_POR_DEFECTO.to_string();
+
+    // Si no eligio una categoria dejamos Otros gastos
+    let guardada = match guardada {
+        Some(c) => c,
+        None => return (defecto, None),
+    };
+
+    if normalizar_nombre_categoria(guardada) == normalizar_nombre_categoria(&defecto) {
+        return (defecto, None);
+    }
+
+    // Buscamos la categoria entre las que ya cargamos
+    let elegida = match resolver_categoria_gasto_activa(categorias, guardada) {
+        Some(c) => c,
+        None => return (defecto, None),
+    };
+
+    let id = id_categoria_con_etiqueta(categorias, Some(guardada), &elegida);
+    (elegida, id)
+}
+
+fn id_categoria_con_etiqueta(
+    categorias: &[CategoriaJerarquica],
+    guardada: Option<&str>,
+    elegida: &str,
+) -> Option<String> {
     let padres: HashMap<&str, &CategoriaJerarquica> = categorias
         .iter()
         .filter(|c| {
@@ -235,18 +269,20 @@ where
         })
         .map(|c| (c.id.as_str(), c))
         .collect();
-    Ok(categorias
+
+    // Primero buscamos el id y si no lo tenemos usamos la etiqueta
+    categorias
         .iter()
         .find(|c| {
-            guardada.as_deref() == Some(c.id.as_str())
+            guardada == Some(c.id.as_str())
                 && etiqueta_categoria_activa(c, &padres).is_some()
         })
         .or_else(|| {
             categorias.iter().find(|c| {
-                etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida.as_str())
+                etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida)
             })
         })
-        .map(|c| c.id.clone()))
+        .map(|c| c.id.clone())
 }
 
 /// Caso de uso: configura o restablece la categoría personal de un grupo para partes futuras.

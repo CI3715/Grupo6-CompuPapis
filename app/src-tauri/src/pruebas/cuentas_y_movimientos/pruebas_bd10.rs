@@ -5113,3 +5113,116 @@ fn fechas_de_cuentas_y_transferencias_anteriores() {
         assert_eq!(repo.obtener_eventos().unwrap(), eventos);
     }
 }
+
+#[test]
+fn lote_grande_conserva_saldos_y_eventos() {
+    let dir1 = LibroPrueba::nuevo();
+    let dir2 = LibroPrueba::nuevo();
+    let mut directo = dir1.abrir();
+    let mut pendiente = dir2.abrir();
+    let a = cuenta(&mut directo, "Cuenta A", "USD");
+    let b = cuenta(&mut directo, "Cuenta B", "USD");
+
+    // Empezamos con las mismas cuentas en los 2 libros
+    let iniciales = directo.obtener_eventos().unwrap();
+    for ev in &iniciales {
+        pendiente.guardar_evento(ev).unwrap();
+    }
+
+    directo.elegir_categoria_grupo("g1", "Transporte").unwrap();
+    pendiente.elegir_categoria_grupo("g1", "Transporte").unwrap();
+    directo.elegir_cuenta_grupo("g1", &a).unwrap();
+    directo.elegir_cuenta_grupo("g2", &b).unwrap();
+
+    // Armamos un lote con gastos de los 2 grupos
+    let mut partes = Vec::new();
+    for i in 0..100_i64 {
+        let grupo = if i % 2 == 0 { "g1" } else { "g2" };
+        let fecha = if i % 4 < 2 { "2026-10-01" } else { "2026-10-15" };
+
+        partes.push(EventoCambioRecibido {
+            id: format!("parte-{i}"),
+            cursor: i + 1,
+            tipo: "gasto_grupo".into(),
+            grupo_id: grupo.into(),
+            grupo_nombre: "Viaje".into(),
+            gasto_id: format!("gasto-{i}"),
+            concepto: "Compra".into(),
+            fecha: fecha.into(),
+            moneda: "USD".into(),
+            monto_parte: "1.00".into(),
+            incluye_centimos_redondeo: false,
+        });
+    }
+
+    // En uno se aplican los gastos y en el otro quedan pendientes
+    assert_eq!(directo.aplicar_lote_cambios(100, partes.clone()).unwrap(), 100);
+    assert_eq!(pendiente.aplicar_lote_cambios(100, partes.clone()).unwrap(), 0);
+    assert_eq!(pendiente.listar_pendientes_aplicar().unwrap().len(), 100);
+
+    assert_eq!(pendiente.elegir_cuenta_grupo("g1", &a).unwrap(), 50);
+    assert_eq!(pendiente.elegir_cuenta_grupo("g2", &b).unwrap(), 50);
+    assert!(pendiente.listar_pendientes_aplicar().unwrap().is_empty());
+
+    // Comparamos los eventos sin tomar en cuenta el orden en SQLite
+    let mut eventos1 = directo.obtener_eventos().unwrap();
+    let mut eventos2 = pendiente.obtener_eventos().unwrap();
+
+    eventos1.sort_by(|a, b| a.id.cmp(&b.id));
+    eventos2.sort_by(|a, b| a.id.cmp(&b.id));
+
+    assert_eq!(eventos1, eventos2);
+
+    let mut cant = 0;
+    for ev in &eventos1 {
+        if ev.tipo != "GastoDeGrupoAplicado" {
+            continue;
+        }
+
+        cant += 1;
+        let datos: DatosGastoDeGrupoAplicado = serde_json::from_str(&ev.datos_json).unwrap();
+        let categoria = if datos.grupo_id == "g1" { "Transporte" } else { "Otros gastos" };
+
+        assert_eq!(datos.categoria.as_deref(), Some(categoria));
+
+        // Si el gasto era del dia en que se creo la cuenta debe quedar despues de ella
+        let creacion = iniciales.iter().find(|e| {
+            if e.tipo != "CuentaCreada" {
+                return false;
+            }
+
+            let c: DatosCuentaCreada = serde_json::from_str(&e.datos_json).unwrap();
+            c.cuenta_id == datos.cuenta_id
+        }).unwrap();
+
+        let momento = if datos.fecha == "2026-10-01" {
+            creacion.momento_registro + chrono::Duration::milliseconds(1)
+        } else {
+            RelojPrueba("2026-10-15T00:00:00Z").ahora()
+        };
+
+        assert_eq!(ev.momento_registro, momento);
+    }
+
+    assert_eq!(cant, 100);
+
+    // Mandamos el lote de nuevo y vemos que no se repita nada
+    assert_eq!(directo.aplicar_lote_cambios(100, partes).unwrap(), 0);
+
+    let mut despues = directo.obtener_eventos().unwrap();
+    despues.sort_by(|a, b| a.id.cmp(&b.id));
+
+    assert_eq!(despues, eventos1);
+
+    for repo in [&directo, &pendiente] {
+        let cuentas = ejecutar_listar_cuentas(repo).unwrap();
+
+        assert_eq!(cuentas.cuentas.len(), 2);
+
+        for c in &cuentas.cuentas {
+            assert_eq!(c.saldo().cantidad(), Decimal::from(50));
+        }
+
+        assert_eq!(repo.obtener_cursor_sincronizacion().unwrap(), 100);
+    }
+}

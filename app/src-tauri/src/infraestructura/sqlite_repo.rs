@@ -8,7 +8,7 @@ use cuentas_claras_aplicacion::sincronizacion_personal::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -227,39 +227,77 @@ impl RepositorioSqlite {
         abrir_conexion(&self.ruta_db)
     }
 
-    /// Calcula un momento_registro determinista para un gasto de grupo aplicado:
-    /// nunca anterior a la creación de la cuenta destino, garantizando que dos dispositivos
-    /// con la misma cuenta y el mismo gasto produzcan exactamente el mismo evento (Sección 2.1).
+    fn momentos_cuentas(eventos: &[EventoLibro]) -> HashMap<String, DateTime<Utc>> {
+        let mut momentos = HashMap::new();
+
+        // Buscamos los eventos donde se crearon las cuentas
+        for ev in eventos {
+            if ev.tipo != "CuentaCreada" {
+                continue;
+            }
+
+            let datos = match serde_json::from_str::<crate::domain::DatosCuentaCreada>(&ev.datos_json) {
+                Ok(d) => d,
+                Err(_) => continue,
+            };
+
+            // Si ya tenemos el momento de esa cuenta no lo cambiamos
+            if !momentos.contains_key(&datos.cuenta_id) {
+                momentos.insert(datos.cuenta_id, ev.momento_registro);
+            }
+        }
+
+        momentos
+    }
+
+    fn gastos_aplicados(conn: &Connection) -> Result<HashSet<String>, String> {
+        let sql = "SELECT json_extract(datos_json, '$.evento_servidor_id')
+                   FROM eventos_libro WHERE tipo = 'GastoDeGrupoAplicado'";
+
+        let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+
+        let filas = stmt.query_map([], |fila| fila.get::<_, Option<String>>(0))
+            .map_err(|e| e.to_string())?;
+
+        let mut ids = HashSet::new();
+
+        // Guardamos los ids para no tener que buscarlos uno por uno en la bd
+        for fila in filas {
+            let dato = fila.map_err(|e| e.to_string())?;
+
+            if let Some(id) = dato {
+                ids.insert(id);
+            }
+        }
+
+        Ok(ids)
+    }
+
     fn momento_determinista_gasto_grupo(
-        &self,
+        momentos: &HashMap<String, DateTime<Utc>>,
         cuenta_id: &str,
         fecha_gasto: &str,
     ) -> DateTime<Utc> {
-        let base_fecha = NaiveDate::parse_from_str(fecha_gasto, "%Y-%m-%d")
-            .ok()
-            .and_then(|d| d.and_hms_opt(0, 0, 0))
-            .map(|dt| DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc))
-            .unwrap_or_else(Utc::now);
+        let fecha = NaiveDate::parse_from_str(fecha_gasto, "%Y-%m-%d");
 
-        let momento_cuenta = self.obtener_eventos().ok().and_then(|evs| {
-            evs.into_iter().find_map(|e| {
-                if e.tipo != "CuentaCreada" {
-                    return None;
+        let base = match fecha {
+            Ok(dia) => {
+                match dia.and_hms_opt(0, 0, 0) {
+                    Some(hora) => DateTime::<Utc>::from_naive_utc_and_offset(hora, Utc),
+                    None => Utc::now(),
                 }
-                let datos: crate::domain::DatosCuentaCreada =
-                    serde_json::from_str(&e.datos_json).ok()?;
-                if datos.cuenta_id == cuenta_id {
-                    Some(e.momento_registro)
-                } else {
-                    None
-                }
-            })
-        });
+            }
+            Err(_) => Utc::now(),
+        };
 
-        match momento_cuenta {
-            Some(mc) if base_fecha <= mc => mc + chrono::Duration::milliseconds(1),
-            _ => base_fecha,
+        // Buscamos cuando se creo la cuenta
+        if let Some(mc) = momentos.get(cuenta_id).copied() {
+            if base <= mc {
+                return mc + chrono::Duration::milliseconds(1);
+            }
         }
+
+        base
     }
 
     pub fn dispositivo_id(&self) -> Result<String, String> {
@@ -913,20 +951,37 @@ impl RepositorioSqlite {
         // Esperamos a que se acabe otra escritura antes de elegir la cuenta
         let mut conn = self.abrir()?;
         let tx = iniciar_escritura(&mut conn)?;
-        let cuentas = crate::domain::ejecutar_listar_cuentas(self).map_err(|e| e.mensaje)?;
+        // Usamos los datos del mismo libro durante toda la transaccion
+        let eventos = leer_eventos(&tx)?;
+        let (cuentas, monedas, categorias) =
+            crate::domain::datos_para_gastos_grupo(&eventos).map_err(|e| e.mensaje)?;
+        let momentos = Self::momentos_cuentas(&eventos);
+
         let cuenta = cuentas
             .cuentas
             .iter()
             .find(|c| c.id() == cuenta_id)
             .ok_or("La cuenta personal no existe o no está activa.")?;
         let moneda_cuenta = cuenta.moneda();
-        let monedas = crate::domain::ejecutar_listar_monedas(self).map_err(|e| e.mensaje)?;
-        let categoria =
-            cuentas_claras_aplicacion::sugerencias::categoria_efectiva_grupo(self, grupo_id)
-                .map_err(|e| e.mensaje)?;
-        let categoria_id =
-            cuentas_claras_aplicacion::sugerencias::id_categoria_efectiva_grupo(self, grupo_id)
-                .map_err(|e| e.mensaje)?;
+
+        // Buscamos la categoria que habia elegido para el grupo
+        if grupo_id.trim().is_empty() {
+            return Err("Los datos del grupo son inválidos.".into());
+        }
+
+        let guardada: Option<String> = tx
+            .query_row(
+                &self.sql("SELECT categoria FROM categorias_grupos WHERE grupo_id = ?1"),
+                [grupo_id.trim()],
+                |fila| fila.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        let (categoria, categoria_id) =
+            cuentas_claras_aplicacion::sugerencias::categoria_grupo_con_catalogo(
+                &categorias, guardada.as_deref(),
+            );
 
         tx.execute(
             &self
@@ -965,6 +1020,7 @@ impl RepositorioSqlite {
             return Err("La moneda de la cuenta no coincide con la del grupo.".into());
         }
 
+        let ya_aplicados = Self::gastos_aplicados(&tx)?;
         let mut aplicados = 0;
         for p in pendientes {
             validar_parte(
@@ -975,20 +1031,8 @@ impl RepositorioSqlite {
                 &p.fecha,
                 &p.monto_parte,
             )?;
-            // Si este gasto ya está en el libro (por ejemplo, llegó por fusión desde otro
-            // dispositivo), no se crea otra variante con otra cuenta: la parte pendiente
-            // queda atendida. Cambiar la cuenta de un gasto ya aplicado se hace con una
-            // resolución explícita, no al elegir la cuenta del grupo.
-            let ya_aplicado: bool = tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM eventos_libro
-                     WHERE tipo = 'GastoDeGrupoAplicado'
-                       AND json_extract(datos_json, '$.evento_servidor_id') = ?1)",
-                    params![p.id],
-                    |row| row.get(0),
-                )
-                .map_err(|e| e.to_string())?;
-            if ya_aplicado {
+            // Si ya estaba aplicado solo quitamos la parte pendiente
+            if ya_aplicados.contains(&p.id) {
                 tx.execute(
                     &self.sql("DELETE FROM pendientes_aplicar WHERE id = ?1"),
                     params![p.id],
@@ -997,7 +1041,7 @@ impl RepositorioSqlite {
                 continue;
             }
             let monto = monto_parte_grupo(&p.monto_parte, &p.moneda, &monedas)?;
-            let momento_gasto = self.momento_determinista_gasto_grupo(cuenta_id, &p.fecha);
+            let momento_gasto = Self::momento_determinista_gasto_grupo(&momentos, cuenta_id, &p.fecha);
             let datos = crate::domain::DatosGastoDeGrupoAplicado {
                 movimiento_id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-mov", &p.id),
                 cuenta_id: cuenta_id.to_string(),
@@ -1260,54 +1304,57 @@ impl RepositorioSqlite {
 
         let mut conn = self.abrir()?;
         let tx = iniciar_escritura(&mut conn)?;
-        let mut categorias_por_grupo: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-        let mut ids_categoria_por_grupo: std::collections::HashMap<String, Option<String>> =
-            std::collections::HashMap::new();
+        // Leemos el libro una vez antes de aplicar las partes
+        let eventos = leer_eventos(&tx)?;
+        let (cuentas, monedas, categorias) =
+            crate::domain::datos_para_gastos_grupo(&eventos).map_err(|e| e.mensaje)?;
+        let momentos = Self::momentos_cuentas(&eventos);
+
+        let mut stmt = tx
+            .prepare(&self.sql("SELECT grupo_id, categoria FROM categorias_grupos"))
+            .map_err(|e| e.to_string())?;
+        let selecciones: HashMap<String, String> = stmt
+            .query_map([], |fila| Ok((fila.get(0)?, fila.get(1)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        drop(stmt);
+
+        // Sacamos la categoria de cada grupo sin volver a leer el libro
+        let mut categorias_por_grupo: HashMap<String, String> = HashMap::new();
+        let mut ids_categoria_por_grupo: HashMap<String, Option<String>> = HashMap::new();
         for ev in &eventos_cambio {
-            if ev.tipo == "gasto_grupo" && !categorias_por_grupo.contains_key(&ev.grupo_id) {
-                let categoria = cuentas_claras_aplicacion::sugerencias::categoria_efectiva_grupo(
-                    self,
-                    &ev.grupo_id,
-                )
-                .map_err(|e| e.mensaje)?;
-                let id = cuentas_claras_aplicacion::sugerencias::id_categoria_efectiva_grupo(
-                    self,
-                    &ev.grupo_id,
-                )
-                .map_err(|e| e.mensaje)?;
-                ids_categoria_por_grupo.insert(ev.grupo_id.clone(), id);
-                categorias_por_grupo.insert(ev.grupo_id.clone(), categoria);
+            if ev.tipo != "gasto_grupo" || categorias_por_grupo.contains_key(&ev.grupo_id) {
+                continue;
             }
+
+            let grupo = ev.grupo_id.trim();
+            if grupo.is_empty() {
+                return Err("Los datos del grupo son inválidos.".into());
+            }
+
+            let guardada = selecciones.get(grupo).map(String::as_str);
+            let (categoria, id) = cuentas_claras_aplicacion::sugerencias::categoria_grupo_con_catalogo(
+                &categorias, guardada,
+            );
+
+            ids_categoria_por_grupo.insert(ev.grupo_id.clone(), id);
+            categorias_por_grupo.insert(ev.grupo_id.clone(), categoria);
         }
 
+        // Tenemos las cuentas de los grupos en memoria
         let mut stmt_cuentas = tx
             .prepare(&self.sql("SELECT grupo_id, cuenta_id FROM cuentas_grupos"))
             .map_err(|e| e.to_string())?;
-        let cuentas_por_grupo: std::collections::HashMap<String, String> = stmt_cuentas
+        let cuentas_por_grupo: HashMap<String, String> = stmt_cuentas
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(|e| e.to_string())?
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
         drop(stmt_cuentas);
 
-        let mut stmt_aplicados = tx
-            .prepare(
-                "SELECT json_extract(datos_json, '$.evento_servidor_id')
-                 FROM eventos_libro WHERE tipo = 'GastoDeGrupoAplicado'",
-            )
-            .map_err(|e| e.to_string())?;
-        let mut ya_aplicados: std::collections::HashSet<String> = stmt_aplicados
-            .query_map([], |row| row.get::<_, Option<String>>(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok().flatten())
-            .collect();
-        drop(stmt_aplicados);
-
-        let cuentas = crate::domain::ejecutar_listar_cuentas(self).map_err(|e| e.mensaje)?;
-
-        let monedas = crate::domain::ejecutar_listar_monedas(self).map_err(|e| e.mensaje)?;
-
+        // Tambien guardamos los gastos que ya se aplicaron
+        let mut ya_aplicados = Self::gastos_aplicados(&tx)?;
         let mut aplicados = 0;
 
         for ev in eventos_cambio {
@@ -1361,7 +1408,7 @@ impl RepositorioSqlite {
                     return Err("La moneda de la cuenta no coincide con la del grupo.".into());
                 }
                 let monto = monto_parte_grupo(&ev.monto_parte, &ev.moneda, &monedas)?;
-                let momento_gasto = self.momento_determinista_gasto_grupo(cuenta_id, &ev.fecha);
+                let momento_gasto = Self::momento_determinista_gasto_grupo(&momentos, cuenta_id, &ev.fecha);
                 let datos = crate::domain::DatosGastoDeGrupoAplicado {
                     movimiento_id: id_derivado_evento_servidor(
                         "cuentas-claras:gasto-grupo-mov",
@@ -1657,7 +1704,8 @@ impl RepositorioEventos for RepositorioSqlite {
         )
         .map_err(|e| e.to_string())?;
         if cambia_valoraciones(&evento.tipo) {
-            completar_valoraciones(&tx)?;
+            // Ya tenemos los eventos junto al que acabamos de guardar
+            completar_valoraciones_con_eventos(&tx, &eventos)?;
         }
         tx.commit().map_err(|e| e.to_string())
     }
@@ -1730,8 +1778,14 @@ fn cambia_valoraciones(tipo: &str) -> bool {
 // Guardamos las valoraciones en la misma transaccion
 fn completar_valoraciones(conn: &Connection) -> Result<(), String> {
     let eventos = leer_eventos(conn)?;
+    completar_valoraciones_con_eventos(conn, &eventos)
+}
 
-    let nuevas = crate::domain::fijaciones_faltantes(&eventos).map_err(|e| e.mensaje)?;
+fn completar_valoraciones_con_eventos(
+    conn: &Connection,
+    eventos: &[EventoLibro],
+) -> Result<(), String> {
+    let nuevas = crate::domain::fijaciones_faltantes(eventos).map_err(|e| e.mensaje)?;
 
     for ev in nuevas {
         conn.execute(

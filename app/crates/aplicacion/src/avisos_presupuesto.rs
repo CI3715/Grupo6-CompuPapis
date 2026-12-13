@@ -11,7 +11,7 @@ use cuentas_claras_dominio::{
     TipoMovimiento, buscar_moneda_en, categorias_presupuesto_afectadas,
     detectar_aviso_por_cruce, ejecutar_registrar_movimiento_con_puertos,
     evaluar_avance_presupuesto, id_categoria_historica,
-    proyectar_presupuesto_categoria_en_mes, reconstruir_datos_gastos,
+    proyectar_presupuestos_en_mes, reconstruir_datos_gastos,
 };
 use serde::Serialize;
 use std::collections::HashSet;
@@ -118,13 +118,17 @@ fn evaluar_avisos_tras_gasto<R: RepositorioEventos, V: RepositorioValoracionesGa
     };
 
     let afectadas = categorias_presupuesto_afectadas(&categoria_id, &datos_despues.categorias);
-    let mut presupuestos = Vec::new();
 
+    // Sacamos los presupuestos del mes una sola vez
+    let vigentes = match proyectar_presupuestos_en_mes(&eventos_despues, mes) {
+        Ok(p) => p,
+        Err(_) => return Vec::new(),
+    };
+
+    let mut presupuestos = Vec::new();
     for cat_id in afectadas {
-        if let Ok(Some(presupuesto)) =
-            proyectar_presupuesto_categoria_en_mes(&eventos_despues, &cat_id, mes)
-        {
-            presupuestos.push(presupuesto);
+        if let Some(p) = vigentes.iter().find(|p| p.categoria_id == cat_id) {
+            presupuestos.push(p.clone());
         }
     }
 

@@ -881,3 +881,20 @@ cargo test --manifest-path app/src-tauri/Cargo.toml --lib cierre_anterior_no_cam
 
 Para esta prueba hicimos una cuenta y simulamos que llega una peticion para cerrar una sesion anterior. Corroboramos que no se cierre la sesion actual ni se cambie el libro y luego cerramos la sesion que estamos usando y vemos que podamos recuperar la cuenta al volver a abrir su libro.
 
+#### 15. Consultas al aplicar gastos de grupo
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml lote_grande_conserva_saldos_y_eventos
+```
+
+Antes, cada vez que aplicabamos una parte de un gasto de grupo volviamos a leer el libro para buscar cuando se habia creado la cuenta. Si nos llegaban muchos gastos solo acababamos leyendo los mismos eventos muchas veces.
+
+Ahora leemos los eventos antes de aplicar las partes y guardamos en la memoria los datos que necesitamos de las cuentas, monedas y categorias. Tambien guardamos los ids de los gastos que ya se aplicaron para no tener que andarlos buscando uno por uno.
+
+Para probar esto armamos 2 libros con las mismas cuentas y mandamos un lote de 100 gastos. En uno aplicamos todos los gastos de una y en el otro los dejamos pendientes hasta elegir las cuentas, luego comparamos los eventos y saldos de los 2 libros. Tambien mandamos otra vez el mismo lote para ver que no se repitan los gastos.
+
+Para el rendimiento de los informes seguimos usando la prueba de los 50000 movimientos que ya teniamos de antes.
+
+```bash
+cargo test --release --manifest-path app/crates/pruebas-bd/Cargo.toml rendimiento_informes_50000_movimientos -- --ignored --nocapture
+```
