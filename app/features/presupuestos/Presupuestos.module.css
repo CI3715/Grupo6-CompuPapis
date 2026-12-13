@@ -1,0 +1,54 @@
+.monthInput {
+  width: auto;
+  min-width: 176px;
+  min-height: 38px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.missingRateBox {
+  background-color: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.confirmRemove {
+  background-color: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--text-danger);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .toolbarCard {
+    align-items: stretch;
+  }
+
+  .monthControls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .monthPicker {
+    flex: 1 1 100%;
+    order: -1;
+  }
+
+  .monthInput {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
