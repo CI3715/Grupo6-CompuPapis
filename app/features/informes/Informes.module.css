@@ -1,0 +1,95 @@
+.missingRateBox {
+  background-color: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.chartBarProgress {
+  width: 100%;
+  height: 11px;
+  border: none;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  appearance: none;
+  background-color: var(--bg-subtle);
+}
+
+.chartBarProgress::-webkit-progress-bar {
+  background-color: var(--bg-subtle);
+  border-radius: var(--radius-pill);
+}
+
+.chartBarProgress::-webkit-progress-value {
+  background: linear-gradient(
+    90deg,
+    var(--brand-primary) 0%,
+    var(--brand-deep) 100%
+  );
+  border-radius: var(--radius-pill);
+}
+
+.chartBarProgress::-moz-progress-bar {
+  background: linear-gradient(
+    90deg,
+    var(--brand-primary) 0%,
+    var(--brand-deep) 100%
+  );
+  border-radius: var(--radius-pill);
+}
+
+.exactValuesTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.exactValuesTable th,
+.exactValuesTable td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.exactValuesTable th {
+  background-color: var(--bg-subtle);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.exactValuesTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.budgetStrip {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subcategoryRow {
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subcategoryRowArchived {
+  opacity: 0.85;
+}
