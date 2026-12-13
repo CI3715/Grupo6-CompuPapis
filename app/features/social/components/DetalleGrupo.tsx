@@ -243,8 +243,8 @@ export default function DetalleGrupo({
           <p>El archivo se guarda sin cifrar.</p>
 
           <p>
-            Formato UTF-8, separado por punto y coma (;). Los montos llevan punto
-            decimal.
+            Formato UTF-8, separado por punto y coma (;). Los montos llevan
+            punto decimal.
           </p>
 
           <p>Debes tener conexión para exportar.</p>

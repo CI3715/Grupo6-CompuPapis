@@ -48,14 +48,14 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
   }, []);
 
   const abrirFormTasa = async () => {
-  try {
-    setFecha(await invoke<string>("fecha_local_actual"));
-  } catch (err: unknown) {
-    setError(normalizarError(err));
-    return;
-  }
-  setMostrarFormTasa(true);
-};
+    try {
+      setFecha(await invoke<string>("fecha_local_actual"));
+    } catch (err: unknown) {
+      setError(normalizarError(err));
+      return;
+    }
+    setMostrarFormTasa(true);
+  };
 
   const eliminarTasa = async (tasaId: string) => {
     setError(null);
@@ -152,7 +152,10 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
                     </div>
                     <p className="account-meta text-normal">
                       Vigencia: {formatearFecha(t.vigenteDesde ?? t.fecha)}
-                      {t.vigenteHasta ? ` al ${formatearFecha(t.vigenteHasta)}` : " en adelante"} • Fuente: {t.fuente}
+                      {t.vigenteHasta
+                        ? ` al ${formatearFecha(t.vigenteHasta)}`
+                        : " en adelante"}{" "}
+                      • Fuente: {t.fuente}
                     </p>
                   </div>
                   <button

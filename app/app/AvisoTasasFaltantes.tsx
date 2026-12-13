@@ -35,8 +35,8 @@ export default function AvisoTasasFaltantes({
             className="budget-missing-rate-header"
           >
             <p>
-              {etiquetaMes(a.mes)}: falta la tasa de {f.origen} a {f.destino}{" "}
-              al {formatearFecha(f.fecha)}.
+              {etiquetaMes(a.mes)}: falta la tasa de {f.origen} a {f.destino} al{" "}
+              {formatearFecha(f.fecha)}.
             </p>
             <button
               type="button"

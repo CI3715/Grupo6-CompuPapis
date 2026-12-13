@@ -6,8 +6,11 @@ import type { Cuenta } from "@/lib/tipos";
 import { normalizarError } from "@/lib/utilidades";
 import { rangoMesEnCurso, validarRangoInforme } from "@/lib/presupuestos";
 
-export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) {
-
+export default function ExportarInformesCsv({
+  cuentas,
+}: {
+  cuentas: Cuenta[];
+}) {
   const [hoy, setHoy] = useState("");
   const [error, setError] = useState("");
   const [archivo, setArchivo] = useState("");
@@ -18,12 +21,12 @@ export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) 
     let activo = true;
 
     invoke<string>("fecha_local_actual")
-      .then(fecha => {
+      .then((fecha) => {
         if (activo) {
           setHoy(fecha);
         }
       })
-      .catch(err => {
+      .catch((err) => {
         if (activo) {
           setError(normalizarError(err).mensaje);
         }
@@ -88,15 +91,13 @@ export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) 
         desde,
         hasta,
         cuentaId: id,
-        ruta: destino
+        ruta: destino,
       });
 
       // Aqui guardamos la ruta que nos devuelve Rust
       setArchivo(resp);
-
     } catch (err) {
       setError(normalizarError(err).mensaje);
-
     } finally {
       setOcupado(false);
     }
@@ -116,17 +117,18 @@ export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) 
   return (
     <div className="page-view">
       <section className="form-card" aria-label="Exportar informes a CSV">
-
         <h2 className="form-title">Exportar informes a CSV</h2>
 
         {hoy !== "" && (
           <form onSubmit={exportar} onChange={limpiar}>
-
-            <fieldset disabled={ocupado}
-              style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-
+            <fieldset
+              disabled={ocupado}
+              style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+            >
               <div className="form-group">
-                <label className="form-label" htmlFor="csv-tipo">Informe</label>
+                <label className="form-label" htmlFor="csv-tipo">
+                  Informe
+                </label>
                 <select id="csv-tipo" name="tipo" className="form-control">
                   <option value="patrimonio">Patrimonio</option>
                   <option value="gastos">Gastos por categoría</option>
@@ -137,26 +139,44 @@ export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) 
               {/* Escogemos desde que dia hasta que dia queremos consultar */}
               <div className="form-row">
                 <div className="form-group">
-                  <label className="form-label" htmlFor="csv-desde">Desde</label>
-                  <input id="csv-desde" name="desde" type="date"
+                  <label className="form-label" htmlFor="csv-desde">
+                    Desde
+                  </label>
+                  <input
+                    id="csv-desde"
+                    name="desde"
+                    type="date"
                     className="form-control"
-                    defaultValue={inicio} max={hoy} required />
+                    defaultValue={inicio}
+                    max={hoy}
+                    required
+                  />
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label" htmlFor="csv-hasta">Hasta</label>
-                  <input id="csv-hasta" name="hasta" type="date"
+                  <label className="form-label" htmlFor="csv-hasta">
+                    Hasta
+                  </label>
+                  <input
+                    id="csv-hasta"
+                    name="hasta"
+                    type="date"
                     className="form-control"
-                    defaultValue={hoy} max={hoy} required />
+                    defaultValue={hoy}
+                    max={hoy}
+                    required
+                  />
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="csv-cuenta">Cuenta</label>
+                <label className="form-label" htmlFor="csv-cuenta">
+                  Cuenta
+                </label>
                 <select id="csv-cuenta" name="cuenta" className="form-control">
                   <option value="">Todas las cuentas</option>
 
-                  {cuentas.map(c => (
+                  {cuentas.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.nombre} ({c.moneda})
                     </option>
@@ -168,13 +188,17 @@ export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) 
                 <label className="form-label" htmlFor="csv-ruta">
                   Ruta del archivo (opcional)
                 </label>
-                <input id="csv-ruta" name="ruta" type="text"
+                <input
+                  id="csv-ruta"
+                  name="ruta"
+                  type="text"
                   className="form-control"
-                  placeholder="Ruta completa del archivo .csv" />
+                  placeholder="Ruta completa del archivo .csv"
+                />
 
                 <p className="field-hint">
-                  Si no pones una ruta, se guarda en la carpeta de informes
-                  de la aplicación.
+                  Si no pones una ruta, se guarda en la carpeta de informes de
+                  la aplicación.
                 </p>
               </div>
 
@@ -189,7 +213,6 @@ export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) 
                   {ocupado ? "Guardando..." : "Exportar CSV"}
                 </button>
               </div>
-
             </fieldset>
           </form>
         )}
@@ -197,15 +220,19 @@ export default function ExportarInformesCsv({ cuentas }: { cuentas: Cuenta[] }) 
         {hoy === "" && error === "" && <p>Cargando...</p>}
 
         {error !== "" && (
-          <div className="error-alert" role="alert">{error}</div>
-        )}
-
-        {archivo !== "" && (
-          <div className="success-alert diagnostico-identificador" role="status">
-            Se guardó el informe en <code>{archivo}</code>
+          <div className="error-alert" role="alert">
+            {error}
           </div>
         )}
 
+        {archivo !== "" && (
+          <div
+            className="success-alert diagnostico-identificador"
+            role="status"
+          >
+            Se guardó el informe en <code>{archivo}</code>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
 import FormularioTasa from "@/app/FormularioTasa";
-import { GraficaBarras } from "@/app/graficas";
+import { GraficaBarras } from "@/features/informes/graficas";
 import AlertaError from "@/components/ui/AlertaError";
 import EstadoCarga from "@/components/ui/EstadoCarga";
 import { aplicarFiltroCuenta } from "@/lib/informes";
@@ -309,9 +309,7 @@ export default function PatrimonioView({
               type="button"
               className="btn btn-secondary btn-xs"
               onClick={() =>
-                faltantes[0]
-                  ? setTasaFaltanteForm(faltantes[0])
-                  : onIr()
+                faltantes[0] ? setTasaFaltanteForm(faltantes[0]) : onIr()
               }
             >
               Registrar tasa faltante
@@ -323,7 +321,8 @@ export default function PatrimonioView({
               className="flex flex-wrap items-center justify-between gap-2"
             >
               <p>
-                Falta una tasa de {f.origen} a {f.destino} que esté vigente el {formatearFecha(patrimonio.fecha)}.
+                Falta una tasa de {f.origen} a {f.destino} que esté vigente el{" "}
+                {formatearFecha(patrimonio.fecha)}.
               </p>
               {faltantes.length > 1 && (
                 <button

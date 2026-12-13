@@ -26,9 +26,18 @@ const cerca = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 // ---------- Filtros ----------
 
 test("el rango por defecto cubre los últimos 12 meses contando el actual", () => {
-  assert.deepEqual(rangoPorDefecto("2026-12-06"), { desde: "2026-01-01", hasta: "2026-12-06" });
-  assert.deepEqual(rangoPorDefecto("2026-11-30"), { desde: "2025-12-01", hasta: "2026-11-30" });
-  assert.deepEqual(rangoPorDefecto("2026-01-15"), { desde: "2025-02-01", hasta: "2026-01-15" });
+  assert.deepEqual(rangoPorDefecto("2026-12-06"), {
+    desde: "2026-01-01",
+    hasta: "2026-12-06",
+  });
+  assert.deepEqual(rangoPorDefecto("2026-11-30"), {
+    desde: "2025-12-01",
+    hasta: "2026-11-30",
+  });
+  assert.deepEqual(rangoPorDefecto("2026-01-15"), {
+    desde: "2025-02-01",
+    hasta: "2026-01-15",
+  });
 });
 
 test("valida que el rango esté completo y en orden", () => {
@@ -55,7 +64,9 @@ test("un mes con valor 0 y sin avisos no genera aviso; uno con valor null sí", 
 });
 
 test("se conservan todos los avisos de un mes, no solo el primero", () => {
-  const avisos = avisosPorMes([{ mes: "2025-12", tasaFaltante: T1, faltantes: [T1, T2] }]);
+  const avisos = avisosPorMes([
+    { mes: "2025-12", tasaFaltante: T1, faltantes: [T1, T2] },
+  ]);
   assert.equal(avisos[0].faltantes.length, 2);
 });
 
@@ -77,7 +88,12 @@ test("las tasas faltantes planas se agrupan por mes y sin repetir", () => {
 });
 
 test("un saldo de cero se dibuja; solo la tasa faltante deja el punto sin dibujar", () => {
-  const [cero, falta, otro] = puntosLinea(["0", null, "10"], ANCHO, ALTO, MARGEN);
+  const [cero, falta, otro] = puntosLinea(
+    ["0", null, "10"],
+    ANCHO,
+    ALTO,
+    MARGEN,
+  );
   assert.ok(cero !== null);
   assert.equal(falta, null);
   assert.ok(otro !== null);
@@ -101,14 +117,27 @@ const fila = (cuentaId, moneda, saldo, enBase) => ({
   nombre: `Cuenta ${cuentaId}`,
   moneda,
   saldo,
-  tasa: enBase === null || moneda === "USD" ? null : { origen: moneda, destino: "USD", valor: "1.1", fecha: "2026-11-30", fuente: "manual" },
+  tasa:
+    enBase === null || moneda === "USD"
+      ? null
+      : {
+          origen: moneda,
+          destino: "USD",
+          valor: "1.1",
+          fecha: "2026-11-30",
+          fuente: "manual",
+        },
   inversa: false,
   enBase,
 });
 const patrimonio = {
   monedaBase: "USD",
   fecha: "2026-11-30",
-  filas: [fila("a", "USD", "100.00", "100.00"), fila("b", "EUR", "50.00", "55.00"), fila("c", "VES", "900.00", null)],
+  filas: [
+    fila("a", "USD", "100.00", "100.00"),
+    fila("b", "EUR", "50.00", "55.00"),
+    fila("c", "VES", "900.00", null),
+  ],
   subtotales: [],
   total: null, // falta la tasa de VES
   faltantes: [{ origen: "VES", destino: "USD" }],
@@ -125,10 +154,16 @@ test("sin filtro de cuenta la vista es la del backend, sin recalcular nada", () 
 
 test("al elegir una cuenta, total, subtotales, lista y composición reflejan solo esa cuenta", () => {
   const v = aplicarFiltroCuenta(patrimonio, "b", "USD", simbolo);
-  assert.deepEqual(v.filas.map((f) => f.cuentaId), ["b"]);
+  assert.deepEqual(
+    v.filas.map((f) => f.cuentaId),
+    ["b"],
+  );
   assert.equal(v.total, "55.00"); // su valor en base, ya calculado por Rust
   assert.equal(v.consolidado, true);
-  assert.deepEqual(v.subtotales.map((s) => [s.codigo, s.subtotal, s.enBase]), [["EUR", "50.00", "55.00"]]);
+  assert.deepEqual(
+    v.subtotales.map((s) => [s.codigo, s.subtotal, s.enBase]),
+    [["EUR", "50.00", "55.00"]],
+  );
   assert.deepEqual(v.faltantes, []); // la tasa de VES no afecta a una cuenta en EUR
 });
 
@@ -146,7 +181,11 @@ test("una cuenta cuya tasa falta no consolida y avisa solo de su moneda", () => 
 });
 
 test("un saldo de cero en la cuenta elegida es un total válido, no «sin total»", () => {
-  const p = { ...patrimonio, filas: [fila("z", "USD", "0.00", "0.00")], faltantes: [] };
+  const p = {
+    ...patrimonio,
+    filas: [fila("z", "USD", "0.00", "0.00")],
+    faltantes: [],
+  };
   const v = aplicarFiltroCuenta(p, "z", "USD", simbolo);
   assert.equal(v.total, "0.00");
   assert.equal(v.consolidado, true);
@@ -206,7 +245,10 @@ test("un mes sin tasa no se dibuja y corta la línea", () => {
 test("valores iguales quedan centrados y sin valores no hay línea", () => {
   const puntos = puntosLinea(["5", "5"], ANCHO, ALTO, MARGEN);
   assert.equal(puntos[0].y, ALTO / 2);
-  assert.deepEqual(puntosLinea([null, null], ANCHO, ALTO, MARGEN), [null, null]);
+  assert.deepEqual(puntosLinea([null, null], ANCHO, ALTO, MARGEN), [
+    null,
+    null,
+  ]);
   assert.equal(trazoLinea([null, null]), "");
 });
 
@@ -253,7 +295,9 @@ test("un mes sin tasa no dibuja sus barras ni su neto", () => {
 
 test("cada mes ocupa su banda y sin meses no hay geometría", () => {
   assert.equal(centroBanda(0, 1, ANCHO, MARGEN), ANCHO / 2);
-  assert.ok(centroBanda(0, 12, ANCHO, MARGEN) < centroBanda(11, 12, ANCHO, MARGEN));
+  assert.ok(
+    centroBanda(0, 12, ANCHO, MARGEN) < centroBanda(11, 12, ANCHO, MARGEN),
+  );
   assert.deepEqual(geometriaAgrupada([], ANCHO, ALTO, MARGEN).meses, []);
 });
 

@@ -1099,15 +1099,11 @@ mod pruebas_motor {
         .unwrap();
 
         assert!(auth.sesion_actual().is_err());
-        assert!(
-            state
-                .repo
-                .lock()
-                .unwrap()
-                .obtener_eventos()
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(state.repo.lock().unwrap().obtener_eventos().unwrap(), antes);
+        // Tras reiniciar sin red se recupera el mismo libro personal.
+        let reabierto = RepositorioSqlite::abrir_libro_activo(&dir).unwrap();
+        assert_eq!(reabierto.obtener_eventos().unwrap(), antes);
+        drop(reabierto);
 
         // El libro del usuario debe seguir guardado
         let repo = RepositorioSqlite::abrir_libro_usuario(&dir, &usuario, false).unwrap();

@@ -57,7 +57,6 @@ function monto(valor: string | null, moneda: string) {
 }
 
 function Tabla({ filas }: { filas: Fila[] }) {
-
   if (filas.length === 0) {
     return <p>No hay datos para comparar.</p>;
   }
@@ -66,7 +65,6 @@ function Tabla({ filas }: { filas: Fila[] }) {
 
   // Armamos la tabla con los datos de los 2 periodos
   for (let i = 0; i < filas.length; i++) {
-
     const f = filas[i];
     let porc = "No disponible";
 
@@ -81,7 +79,7 @@ function Tabla({ filas }: { filas: Fila[] }) {
         <td>{monto(f.segundo, f.moneda)}</td>
         <td>{monto(f.diferencia, f.moneda)}</td>
         <td>{porc}</td>
-      </tr>
+      </tr>,
     );
   }
 
@@ -105,7 +103,6 @@ function Tabla({ filas }: { filas: Fila[] }) {
 }
 
 function MostrarPeriodo({ p, n }: { p: Periodo; n: number }) {
-
   const tasas = [];
 
   // Vemos si faltaron tasas para este periodo
@@ -113,16 +110,17 @@ function MostrarPeriodo({ p, n }: { p: Periodo; n: number }) {
     tasas.push(
       <p key={t.origen + t.destino + t.fecha}>
         {t.origen} → {t.destino} ({formatearFecha(t.fecha)})
-      </p>
+      </p>,
     );
   }
 
   return (
     <div className="form-group">
-
       <h3>Período {n}</h3>
 
-      <p>{formatearFecha(p.desde)} - {formatearFecha(p.hasta)}</p>
+      <p>
+        {formatearFecha(p.desde)} - {formatearFecha(p.hasta)}
+      </p>
       <p>Días: {p.dias}</p>
       <p>Movimientos: {p.movimientos}</p>
 
@@ -136,13 +134,11 @@ function MostrarPeriodo({ p, n }: { p: Periodo; n: number }) {
           {tasas}
         </div>
       )}
-
     </div>
   );
 }
 
 function Grafica({ datos }: { datos: Comparacion }) {
-
   if (datos.barras.length === 0) {
     return <p>No hay suficientes datos para mostrar la gráfica.</p>;
   }
@@ -152,33 +148,34 @@ function Grafica({ datos }: { datos: Comparacion }) {
 
   // Dibujamos las barras de ingresos y gastos
   for (const b of datos.barras) {
-
     barras.push(
       <div className="form-group" key={b.nombre}>
-
         <h3>{b.nombre}</h3>
 
         <p>Período 1: {monto(b.primero, moneda)}</p>
 
         <div style={{ background: "var(--bg-subtle)" }}>
-          <div style={{
-            width: b.ancho1 + "%",
-            height: 18,
-            background: "var(--text-muted)"
-          }} />
+          <div
+            style={{
+              width: b.ancho1 + "%",
+              height: 18,
+              background: "var(--text-muted)",
+            }}
+          />
         </div>
 
         <p>Período 2: {monto(b.segundo, moneda)}</p>
 
         <div style={{ background: "var(--bg-subtle)" }}>
-          <div style={{
-            width: b.ancho2 + "%",
-            height: 18,
-            background: "var(--brand-primary)"
-          }} />
+          <div
+            style={{
+              width: b.ancho2 + "%",
+              height: 18,
+              background: "var(--brand-primary)",
+            }}
+          />
         </div>
-
-      </div>
+      </div>,
     );
   }
 
@@ -186,13 +183,11 @@ function Grafica({ datos }: { datos: Comparacion }) {
 }
 
 export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
-
   const [datos, setDatos] = useState<Comparacion | null>(null);
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
   async function consultar(e: React.FormEvent<HTMLFormElement>) {
-
     e.preventDefault();
 
     if (ocupado) {
@@ -220,21 +215,18 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
     setError("");
 
     try {
-
       // Mandamos los datos de los 2 periodos a Rust
       const resp = await invoke<Comparacion>("consultar_comparacion_periodos", {
         desde1: d1,
         hasta1: h1,
         desde2: d2,
         hasta2: h2,
-        cuentaId: id
+        cuentaId: id,
       });
 
       setDatos(resp);
-
     } catch (err) {
       setError(normalizarError(err).mensaje);
-
     } finally {
       setOcupado(false);
     }
@@ -247,86 +239,92 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
     opciones.push(
       <option key={c.id} value={c.id}>
         {c.nombre} ({c.moneda})
-      </option>
+      </option>,
     );
   }
 
   return (
     <details className="form-card">
-
       <summary>Comparar períodos</summary>
 
       <form onSubmit={consultar}>
-
-        <fieldset disabled={ocupado}
-          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-
+        <fieldset
+          disabled={ocupado}
+          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+        >
           <h3>Primer período</h3>
 
           <div className="form-row">
-
             <label className="form-label">
               Desde
-              <input name="desde1" type="date"
-                className="form-control" required />
+              <input
+                name="desde1"
+                type="date"
+                className="form-control"
+                required
+              />
             </label>
 
             <label className="form-label">
               Hasta
-              <input name="hasta1" type="date"
-                className="form-control" required />
+              <input
+                name="hasta1"
+                type="date"
+                className="form-control"
+                required
+              />
             </label>
-
           </div>
 
           <h3>Segundo período</h3>
 
           <div className="form-row">
-
             <label className="form-label">
               Desde
-              <input name="desde2" type="date"
-                className="form-control" required />
+              <input
+                name="desde2"
+                type="date"
+                className="form-control"
+                required
+              />
             </label>
 
             <label className="form-label">
               Hasta
-              <input name="hasta2" type="date"
-                className="form-control" required />
+              <input
+                name="hasta2"
+                type="date"
+                className="form-control"
+                required
+              />
             </label>
-
           </div>
 
           <div className="form-group">
-
             <label className="form-label">
               Cuenta
-
               <select name="cuenta" className="form-control">
                 <option value="">Todas las cuentas</option>
                 {opciones}
               </select>
-
             </label>
-
           </div>
 
           <button className="btn btn-primary" type="submit">
             {ocupado ? "Consultando..." : "Comparar"}
           </button>
-
         </fieldset>
-
       </form>
 
       {error && (
-        <div className="error-alert" role="alert">{error}</div>
+        <div className="error-alert" role="alert">
+          {error}
+        </div>
       )}
 
       {/* Mostramos lo que nos devolvio Rust */}
       {datos && (
         <div className="form-divider">
-
           <MostrarPeriodo p={datos.periodo1} n={1} />
           <MostrarPeriodo p={datos.periodo2} n={2} />
 
@@ -344,7 +342,10 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
 
           <p>La diferencia es el segundo valor menos el primero.</p>
 
-          <p>Para el porcentaje usamos el valor absoluto del primero. Si es cero, no se calcula.</p>
+          <p>
+            Para el porcentaje usamos el valor absoluto del primero. Si es cero,
+            no se calcula.
+          </p>
 
           <p>El patrimonio es el del último día de cada período.</p>
 
@@ -363,10 +364,8 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
           <h3>Montos por moneda</h3>
 
           <Tabla filas={datos.por_moneda} />
-
         </div>
       )}
-
     </details>
   );
 }

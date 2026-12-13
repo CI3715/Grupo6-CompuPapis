@@ -198,7 +198,11 @@ function FormularioTasaContenido({
           >
             Cancelar
           </button>
-          <button type="submit" className="btn btn-primary" disabled={guardando}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={guardando}
+          >
             {guardando ? "Guardando…" : "Guardar tasa"}
           </button>
         </div>

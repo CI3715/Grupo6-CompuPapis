@@ -35,8 +35,12 @@ export async function consultarSugerenciaCategoria(
   if (!normalizarTextoCompra(texto)) return null;
   void historialLocal;
   void categorias;
-  const respuesta = await invoke<(SugerenciaCategoria & { categoriaId: string }) | null>("sugerir_categoria", { texto });
-  return respuesta ? { ...respuesta, categoriaValor: respuesta.categoriaId } : null;
+  const respuesta = await invoke<
+    (SugerenciaCategoria & { categoriaId: string }) | null
+  >("sugerir_categoria", { texto });
+  return respuesta
+    ? { ...respuesta, categoriaValor: respuesta.categoriaId }
+    : null;
 }
 
 /**

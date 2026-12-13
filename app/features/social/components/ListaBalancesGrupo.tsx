@@ -9,9 +9,7 @@ export default function ListaBalancesGrupo({ detalle }: Props) {
     <section className="form-card social-wide">
       <h2 className="form-title">Balances</h2>
 
-      <p className="social-muted">
-        Positivo: le deben. Negativo: debe.
-      </p>
+      <p className="social-muted">Positivo: le deben. Negativo: debe.</p>
 
       {detalle.balances.map((b) => {
         const esNegativo = b.balance.startsWith("-");

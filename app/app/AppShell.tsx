@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import estilos from "@/components/layout/Shell.module.css";
 import { useEffect, type ReactNode } from "react";
 
 import type { EstadoSincronizacion } from "@/app/sincronizacion";
@@ -62,7 +63,7 @@ export default function AppShell({
     : "";
 
   return (
-    <div className="fintech-shell">
+    <div className={`fintech-shell ${estilos.scope}`}>
       <a href="#contenido-principal" className="skip-link">
         Saltar al contenido principal
       </a>

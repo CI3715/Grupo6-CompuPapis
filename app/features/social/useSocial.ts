@@ -21,7 +21,7 @@ import {
 } from "@/lib/social-cache";
 import type { GastoEnCola, Moneda, PendienteAplicar } from "@/lib/tipos";
 
-export const llamarSocial = <T,>(accion: string, datos: object = {}) =>
+export const llamarSocial = <T>(accion: string, datos: object = {}) =>
   invoke<T>("operacion_social", { accion, datos });
 
 export const errorTextoSocial = (error: unknown) => {

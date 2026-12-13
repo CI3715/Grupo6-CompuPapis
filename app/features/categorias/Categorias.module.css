@@ -1,0 +1,27 @@
+.categorias-columnas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 22px;
+  align-items: start;
+}
+
+.subcategoria-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 22px;
+  padding-left: 14px;
+  border-left: 2px solid var(--brand-border);
+}
+
+.categoria-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.badge-duplicada {
+  background-color: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: #fde68a;
+}

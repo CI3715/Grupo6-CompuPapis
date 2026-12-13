@@ -10,9 +10,7 @@ export default function ListaGastosGrupo({ detalle }: Props) {
       <h2 className="form-title">Gastos</h2>
 
       {detalle.gastos.length === 0 ? (
-        <p className="social-muted">
-          Todavía no hay gastos registrados.
-        </p>
+        <p className="social-muted">Todavía no hay gastos registrados.</p>
       ) : (
         detalle.gastos.map((g) => (
           <div className="social-row" key={g.id}>

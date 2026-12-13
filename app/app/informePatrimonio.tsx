@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import AvisoTasasFaltantes from "@/app/AvisoTasasFaltantes";
-import { GraficaLinea, TablaValores } from "@/app/graficas";
+import { GraficaLinea, TablaValores } from "@/features/informes/graficas";
 import {
   avisosPorMes,
   consultarInformePatrimonio,

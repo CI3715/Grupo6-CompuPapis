@@ -1,0 +1,473 @@
+/* =========================================================
+   SHELL FINTECH: SIDEBAR DESKTOP + TOPBAR + BOTTOM NAV MÓVIL
+   ========================================================= */
+
+.scope:global(.fintech-shell) {
+  display: flex;
+  height: 100dvh;
+  min-height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--bg-app);
+}
+
+/* Sidebar escritorio */
+.scope :global(.app-sidebar) {
+  width: 256px;
+  flex-shrink: 0;
+  background-color: var(--bg-card);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 16px;
+  gap: 20px;
+  overflow-y: auto;
+}
+
+.scope :global(.sidebar-brand) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 6px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.scope :global(.sidebar-logo) {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.scope :global(.sidebar-logo-sm) {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.scope :global(.sidebar-brand-name) {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.scope :global(.sidebar-brand-sub) {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.scope :global(.sidebar-nav) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.scope :global(.sidebar-nav-label) {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 4px 12px 8px;
+}
+
+.scope :global(.sidebar-nav-item) {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.scope :global(.sidebar-nav-item:hover) {
+  background-color: var(--bg-subtle);
+  color: var(--text-main);
+}
+
+.scope :global(.sidebar-nav-item.is-active) {
+  background-color: var(--brand-soft);
+  color: var(--brand-primary);
+  border-color: var(--brand-border);
+  font-weight: 700;
+}
+
+.scope :global(.sidebar-nav-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.scope :global(.sidebar-footer) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.scope :global(.sidebar-server-details) {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+
+.scope :global(.sidebar-server-details summary) {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-secondary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scope :global(.sidebar-server-details summary::-webkit-details-marker) {
+  display: none;
+}
+
+.scope :global(.sidebar-server-details summary::after) {
+  content: "▾";
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.scope :global(.sidebar-server-details[open] summary::after) {
+  transform: rotate(180deg);
+}
+
+.scope :global(.sidebar-user-card) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 10px;
+}
+
+.scope :global(.sidebar-user-btn) {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 10px;
+}
+
+.scope :global(.sidebar-user-btn:hover .sidebar-user-name) {
+  color: var(--brand-primary);
+}
+
+.scope :global(.sidebar-user-avatar) {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background-color: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  color: var(--brand-primary);
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.scope :global(.sidebar-user-meta) {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scope :global(.sidebar-user-name) {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scope :global(.sidebar-user-handle) {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scope :global(.sidebar-logout-btn),
+.scope :global(.sidebar-login-btn) {
+  width: 100%;
+}
+
+.scope :global(.sidebar-acerca-btn) {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.scope :global(.sidebar-acerca-btn.is-active) {
+  background-color: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.scope :global(.app-mobile-infobar) {
+  display: none;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 16px;
+  background-color: var(--bg-card);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+/* Columna principal derecha */
+.scope :global(.fintech-main) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Barra superior compacta */
+.scope :global(.app-topbar) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 28px;
+  background-color: var(--bg-card);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.scope :global(.app-topbar-left) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.scope :global(.topbar-mobile-brand) {
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.scope :global(.topbar-mobile-title) {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-main);
+}
+
+.scope :global(.topbar-desktop-context) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.scope :global(.topbar-section-title) {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.scope :global(.app-topbar-actions) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scope :global(.topbar-mobile-user),
+.scope :global(.topbar-mobile-login) {
+  display: none;
+}
+
+/* Área de scroll principal */
+.scope :global(.app-content-scroll) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Contenedor de página interno */
+.scope :global(.page-view) {
+  width: 100%;
+  padding: 24px 28px 40px;
+}
+
+.scope :global(.page-view-auth) {
+  flex: 1 0 auto;
+  min-height: 100%;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+}
+
+.scope :global(.diagnostico-acciones) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+.scope :global(.diagnostico-identificador) {
+  overflow-wrap: anywhere;
+}
+
+/* Bottom Navigation Bar (oculta en escritorio, fija en móvil <= 860px) */
+.scope :global(.app-bottom-nav) {
+  display: none;
+  background-color: var(--bg-card);
+  border-top: 1px solid var(--border-subtle);
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
+  z-index: 20;
+}
+
+.scope :global(.app-bottom-nav::-webkit-scrollbar) {
+  display: none;
+}
+
+.scope :global(.bottom-nav-item) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 68px;
+  gap: 3px;
+  min-height: 50px;
+  padding: 6px 4px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.scope :global(.bottom-nav-item.is-active) {
+  color: var(--brand-primary);
+}
+
+.scope :global(.bottom-nav-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 14px;
+  border-radius: var(--radius-pill);
+  transition: background-color 0.15s ease;
+}
+
+.scope :global(.bottom-nav-item.is-active .bottom-nav-icon) {
+  background-color: var(--brand-soft);
+}
+
+.scope :global(.bottom-nav-label) {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+}
+
+@media (max-width: 860px) {
+  .scope :global(.app-sidebar) {
+    display: none;
+  }
+
+  .scope :global(.app-mobile-infobar) {
+    display: flex;
+  }
+
+  .scope :global(.app-bottom-nav) {
+    display: flex;
+  }
+
+  .scope :global(.topbar-mobile-brand) {
+    display: inline-flex;
+  }
+
+  .scope :global(.topbar-desktop-context) {
+    display: none;
+  }
+
+  .scope :global(.topbar-mobile-user),
+  .scope :global(.topbar-mobile-login) {
+    display: inline-flex;
+  }
+
+  .scope :global(.app-topbar) {
+    padding: 10px 16px;
+  }
+
+  .scope :global(.page-view) {
+    padding: 18px 16px 28px;
+  }
+
+  .scope :global(.page-view-auth) {
+    padding: 14px 12px 24px;
+  }
+}
+
+@media (max-width: 640px) {
+  .scope :global(.topbar-sync-status) {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .scope :global(.bottom-nav-icon) {
+    padding: 4px 6px;
+  }
+
+  .scope :global(.bottom-nav-label) {
+    font-size: 9.5px;
+  }
+}

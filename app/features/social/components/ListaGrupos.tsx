@@ -52,9 +52,7 @@ export default function ListaGrupos({
             </div>
           ))
         ) : (
-          <p className="social-muted">
-            Todavía no perteneces a ningún grupo.
-          </p>
+          <p className="social-muted">Todavía no perteneces a ningún grupo.</p>
         )}
       </section>
 
@@ -95,9 +93,7 @@ export default function ListaGrupos({
             </div>
           ))
         ) : (
-          <p className="social-muted">
-            No tienes invitaciones pendientes.
-          </p>
+          <p className="social-muted">No tienes invitaciones pendientes.</p>
         )}
       </section>
     </>
