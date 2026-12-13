@@ -1,5 +1,7 @@
 .scope {
-  display: contents;
+  display: block;
+  width: 100%;
+  flex: 0 0 auto;
 }
 
 /* =========================================================
@@ -54,13 +56,16 @@
 }
 
 .scope :global(.grafica-linea) {
+  position: relative;
   margin: 0;
+  overflow: hidden;
 }
 
 .scope :global(.grafica-linea-svg) {
   display: block;
   width: 100%;
   height: auto;
+  max-height: 360px;
 }
 
 .scope :global(.grafica-eje) {

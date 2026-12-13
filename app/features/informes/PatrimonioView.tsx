@@ -30,15 +30,18 @@ export default function PatrimonioView({
   fechaConsulta,
   cuentaId = null,
   extra,
+  despuesDelHero,
   onBaseCambiada,
 }: PropsPantalla & {
   embebido?: boolean;
   fechaConsulta?: string;
   cuentaId?: string | null;
   extra?: React.ReactNode;
+  despuesDelHero?: React.ReactNode;
   onBaseCambiada?: () => void;
 }) {
   const [monedas, setMonedas] = useState<Moneda[]>([]);
+  const [hoy, setHoy] = useState("");
   const [fecha, setFecha] = useState("");
   const fechaEfectiva = fechaConsulta ?? fecha;
   const [version, setVersion] = useState(0);
@@ -79,8 +82,11 @@ export default function PatrimonioView({
         if (activo) setError(normalizarError(err));
       });
     invoke<string>("fecha_local_actual")
-      .then((hoy) => {
-        if (activo) setFecha(hoy);
+      .then((fechaHoy) => {
+        if (activo) {
+          setHoy(fechaHoy);
+          setFecha(fechaHoy);
+        }
       })
       .catch((err: unknown) => {
         if (activo) setError(normalizarError(err));
@@ -244,6 +250,8 @@ export default function PatrimonioView({
         </div>
       </section>
 
+      {despuesDelHero}
+
       {error && (
         <AlertaError
           error={error.mensaje}
@@ -280,6 +288,7 @@ export default function PatrimonioView({
                 id="patrimonio-fecha"
                 type="date"
                 value={fecha}
+                max={hoy || undefined}
                 onChange={(e) => setFecha(e.target.value)}
                 className="form-control"
               />

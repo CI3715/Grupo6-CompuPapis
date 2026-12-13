@@ -29,10 +29,12 @@ const INFORMES: { id: TipoInforme; etiqueta: string }[] = [
 
 function FiltrosInformesGenerales({
   filtros,
+  hoy,
   cuentas,
   onCambiar,
 }: {
   filtros: FiltrosInforme;
+  hoy: string;
   cuentas: Cuenta[];
   onCambiar: (f: FiltrosInforme) => void;
 }) {
@@ -49,6 +51,7 @@ function FiltrosInformesGenerales({
             id="informe-desde"
             type="date"
             value={filtros.desde}
+            max={hoy || undefined}
             onChange={(e) => onCambiar({ ...filtros, desde: e.target.value })}
             className={`form-control ${errorRango ? "input-error" : ""}`}
           />
@@ -61,6 +64,7 @@ function FiltrosInformesGenerales({
             id="informe-hasta"
             type="date"
             value={filtros.hasta}
+            max={hoy || undefined}
             onChange={(e) => onCambiar({ ...filtros, hasta: e.target.value })}
             className={`form-control ${errorRango ? "input-error" : ""}`}
           />
@@ -101,6 +105,7 @@ interface InformesViewProps {
 
 export default function InformesView({ onIrTasas }: InformesViewProps) {
   const [informe, setInforme] = useState<TipoInforme>("patrimonio");
+  const [hoy, setHoy] = useState("");
   const [filtros, setFiltros] = useState<FiltrosInforme | null>(null);
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [monedas, setMonedas] = useState<Moneda[]>([]);
@@ -122,8 +127,11 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
   useEffect(() => {
     let activo = true;
     invoke<string>("fecha_local_actual")
-      .then((hoy) => {
-        if (activo) setFiltros({ ...rangoPorDefecto(hoy), cuentaId: null });
+      .then((fechaHoy) => {
+        if (activo) {
+          setHoy(fechaHoy);
+          setFiltros({ ...rangoPorDefecto(fechaHoy), cuentaId: null });
+        }
       })
       .catch((err: unknown) => {
         if (activo) setError(normalizarError(err));
@@ -147,8 +155,8 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
     };
   }, []);
 
-  return (
-    <main className="page-view">
+  const controlesInforme = (
+    <>
       <div className="social-tabs" role="tablist" aria-label="Tipo de informe">
         {INFORMES.map((i) => (
           <button
@@ -169,17 +177,23 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
       {filtros && (
         <FiltrosInformesGenerales
           filtros={filtros}
+          hoy={hoy}
           cuentas={cuentas}
           onCambiar={setFiltros}
         />
       )}
+    </>
+  );
 
-      <div role="tabpanel" aria-label={actual.etiqueta}>
-        {informe === "patrimonio" && (
+  return (
+    <main className="page-view">
+      {informe === "patrimonio" ? (
+        <div role="tabpanel" aria-label={actual.etiqueta}>
           <PatrimonioView
             onVolver={() => undefined}
             onIr={onIrTasas}
             embebido
+            despuesDelHero={controlesInforme}
             fechaConsulta={
               filtros && validarRango(filtros.desde, filtros.hasta) === null
                 ? filtros.hasta
@@ -197,20 +211,41 @@ export default function InformesView({ onIrTasas }: InformesViewProps) {
               )
             }
           />
-        )}
-        {informe === "gastos" && filtros && (
-          <InformeGastosPantalla
-            filtros={filtros}
-            formatearEnBase={formatearEnBase}
-          />
-        )}
-        {informe === "evolucion" && filtros && (
-          <InformeEvolucionPantalla
-            filtros={filtros}
-            formatearEnBase={formatearEnBase}
-          />
-        )}
-      </div>
+        </div>
+      ) : (
+        <>
+          <section className="hero-card" aria-label={actual.etiqueta}>
+            <div className="hero-top">
+              <div>
+                <span className="hero-eyebrow">Cuentas Claras • Informes</span>
+                <h1 className="hero-title">{actual.etiqueta}</h1>
+                <p className="hero-subtitle">
+                  {informe === "gastos"
+                    ? "Distribución de gastos por categoría y comparación con presupuestos en el período elegido."
+                    : "Ingresos, gastos y resultado neto mes a mes en moneda base."}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {controlesInforme}
+
+          <div role="tabpanel" aria-label={actual.etiqueta}>
+            {informe === "gastos" && filtros && (
+              <InformeGastosPantalla
+                filtros={filtros}
+                formatearEnBase={formatearEnBase}
+              />
+            )}
+            {informe === "evolucion" && filtros && (
+              <InformeEvolucionPantalla
+                filtros={filtros}
+                formatearEnBase={formatearEnBase}
+              />
+            )}
+          </div>
+        </>
+      )}
     </main>
   );
 }

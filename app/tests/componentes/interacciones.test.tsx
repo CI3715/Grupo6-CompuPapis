@@ -104,6 +104,7 @@ describe("interacciones de la aplicación", () => {
       (screen.getByLabelText("Inicio de vigencia") as HTMLInputElement).value,
     ).toBe("2026-01-31");
     await userEvent.type(screen.getByLabelText("Valor"), "4250");
+    expect(screen.getByText("1 USD equivale a VES 42,50.")).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Fuente"), "BCV");
     await userEvent.click(screen.getByRole("button", { name: "Guardar tasa" }));
     await waitFor(() => expect(actualizado).toHaveBeenCalledTimes(1));

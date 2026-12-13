@@ -5,6 +5,7 @@ import type { Cuenta, ErrorDominio } from "@/lib/tipos";
 interface FiltrosInformeGastosProps {
   desde: string;
   hasta: string;
+  maxFecha?: string;
   cuentaId: string;
   cuentas: Cuenta[];
   cargando: boolean;
@@ -20,6 +21,7 @@ interface FiltrosInformeGastosProps {
 export default function FiltrosInformeGastos({
   desde,
   hasta,
+  maxFecha,
   cuentaId,
   cuentas,
   cargando,
@@ -42,6 +44,7 @@ export default function FiltrosInformeGastos({
             <input
               id="informe-desde"
               type="date"
+              max={maxFecha || undefined}
               className={`form-control ${error?.campo === "desde" ? "input-error" : ""}`}
               value={desde}
               onChange={(e) => onCambiarDesde(e.target.value)}
@@ -55,6 +58,7 @@ export default function FiltrosInformeGastos({
             <input
               id="informe-hasta"
               type="date"
+              max={maxFecha || undefined}
               className={`form-control ${error?.campo === "hasta" ? "input-error" : ""}`}
               value={hasta}
               onChange={(e) => onCambiarHasta(e.target.value)}

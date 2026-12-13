@@ -1,7 +1,7 @@
 "use client";
 
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Cuenta } from "@/lib/tipos";
 import { formatearFecha, normalizarError } from "@/lib/utilidades";
 import { formatearMontoLocal } from "@/lib/money";
@@ -183,9 +183,24 @@ function Grafica({ datos }: { datos: Comparacion }) {
 }
 
 export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
+  const [hoy, setHoy] = useState("");
   const [datos, setDatos] = useState<Comparacion | null>(null);
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => {
+    let activo = true;
+    invoke<string>("fecha_local_actual")
+      .then((fecha) => {
+        if (activo) setHoy(fecha);
+      })
+      .catch(() => {
+        // Si no se puede consultar la fecha local, la validación del núcleo sigue activa.
+      });
+    return () => {
+      activo = false;
+    };
+  }, []);
 
   async function consultar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -244,128 +259,152 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
   }
 
   return (
-    <details className="form-card">
-      <summary>Comparar períodos</summary>
+    <div className="page-view">
+      <details className="form-card">
+        <summary>Comparar períodos</summary>
 
-      <form onSubmit={consultar}>
-        <fieldset
-          disabled={ocupado}
-          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-        >
-          <h3>Primer período</h3>
+        <form onSubmit={consultar}>
+          <fieldset
+            disabled={ocupado}
+            style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+          >
+            <h3 className="form-section-heading">Primer período</h3>
 
-          <div className="form-row">
-            <label className="form-label">
-              Desde
-              <input
-                name="desde1"
-                type="date"
+            <div className="form-row">
+              <div>
+                <label className="form-label" htmlFor="comp-desde1">
+                  Desde
+                </label>
+                <input
+                  id="comp-desde1"
+                  name="desde1"
+                  type="date"
+                  max={hoy || undefined}
+                  className="form-control"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="comp-hasta1">
+                  Hasta
+                </label>
+                <input
+                  id="comp-hasta1"
+                  name="hasta1"
+                  type="date"
+                  max={hoy || undefined}
+                  className="form-control"
+                  required
+                />
+              </div>
+            </div>
+
+            <h3 className="form-section-heading">Segundo período</h3>
+
+            <div className="form-row">
+              <div>
+                <label className="form-label" htmlFor="comp-desde2">
+                  Desde
+                </label>
+                <input
+                  id="comp-desde2"
+                  name="desde2"
+                  type="date"
+                  max={hoy || undefined}
+                  className="form-control"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="comp-hasta2">
+                  Hasta
+                </label>
+                <input
+                  id="comp-hasta2"
+                  name="hasta2"
+                  type="date"
+                  max={hoy || undefined}
+                  className="form-control"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="comp-cuenta">
+                Cuenta
+              </label>
+              <select
+                id="comp-cuenta"
+                name="cuenta"
                 className="form-control"
-                required
-              />
-            </label>
-
-            <label className="form-label">
-              Hasta
-              <input
-                name="hasta1"
-                type="date"
-                className="form-control"
-                required
-              />
-            </label>
-          </div>
-
-          <h3>Segundo período</h3>
-
-          <div className="form-row">
-            <label className="form-label">
-              Desde
-              <input
-                name="desde2"
-                type="date"
-                className="form-control"
-                required
-              />
-            </label>
-
-            <label className="form-label">
-              Hasta
-              <input
-                name="hasta2"
-                type="date"
-                className="form-control"
-                required
-              />
-            </label>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">
-              Cuenta
-              <select name="cuenta" className="form-control">
+              >
                 <option value="">Todas las cuentas</option>
                 {opciones}
               </select>
-            </label>
+            </div>
+
+            <div className="form-actions">
+              <button className="btn btn-primary" type="submit">
+                {ocupado ? "Consultando..." : "Comparar"}
+              </button>
+            </div>
+          </fieldset>
+        </form>
+
+        {error && (
+          <div className="error-alert" role="alert">
+            {error}
           </div>
+        )}
 
-          <button className="btn btn-primary" type="submit">
-            {ocupado ? "Consultando..." : "Comparar"}
-          </button>
-        </fieldset>
-      </form>
+        {/* Mostramos lo que nos devolvio Rust */}
+        {datos && (
+          <div className="form-divider">
+            <MostrarPeriodo p={datos.periodo1} n={1} />
+            <MostrarPeriodo p={datos.periodo2} n={2} />
 
-      {error && (
-        <div className="error-alert" role="alert">
-          {error}
-        </div>
-      )}
+            {datos.periodo1.dias !== datos.periodo2.dias && (
+              <p>Los períodos tienen distinta duración.</p>
+            )}
 
-      {/* Mostramos lo que nos devolvio Rust */}
-      {datos && (
-        <div className="form-divider">
-          <MostrarPeriodo p={datos.periodo1} n={1} />
-          <MostrarPeriodo p={datos.periodo2} n={2} />
+            <h3>Ingresos y gastos</h3>
 
-          {datos.periodo1.dias !== datos.periodo2.dias && (
-            <p>Los períodos tienen distinta duración.</p>
-          )}
+            <Grafica datos={datos} />
 
-          <h3>Ingresos y gastos</h3>
+            <h3>Resumen en {datos.moneda_base}</h3>
 
-          <Grafica datos={datos} />
+            <Tabla filas={datos.resumen} />
 
-          <h3>Resumen en {datos.moneda_base}</h3>
+            <p>La diferencia es el segundo valor menos el primero.</p>
 
-          <Tabla filas={datos.resumen} />
+            <p>
+              Para el porcentaje usamos el valor absoluto del primero. Si es
+              cero, no se calcula.
+            </p>
 
-          <p>La diferencia es el segundo valor menos el primero.</p>
+            <p>El patrimonio es el del último día de cada período.</p>
 
-          <p>
-            Para el porcentaje usamos el valor absoluto del primero. Si es cero,
-            no se calcula.
-          </p>
+            <h3>Promedios mensuales</h3>
 
-          <p>El patrimonio es el del último día de cada período.</p>
+            <Tabla filas={datos.promedios} />
 
-          <h3>Promedios mensuales</h3>
+            <p>También se cuentan los meses incompletos.</p>
 
-          <Tabla filas={datos.promedios} />
+            <h3>Gastos por categoría</h3>
 
-          <p>También se cuentan los meses incompletos.</p>
+            <Tabla filas={datos.categorias} />
 
-          <h3>Gastos por categoría</h3>
+            <p>Las categorías donde más aumentaron los gastos salen primero.</p>
 
-          <Tabla filas={datos.categorias} />
+            <h3>Montos por moneda</h3>
 
-          <p>Las categorías donde más aumentaron los gastos salen primero.</p>
-
-          <h3>Montos por moneda</h3>
-
-          <Tabla filas={datos.por_moneda} />
-        </div>
-      )}
-    </details>
+            <Tabla filas={datos.por_moneda} />
+          </div>
+        )}
+      </details>
+    </div>
   );
 }

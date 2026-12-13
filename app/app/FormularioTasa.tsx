@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import CampoMonto from "@/components/ui/CampoMonto";
+import { formatearMontoLocal } from "@/lib/money";
 
 import { validarFormularioTasa } from "@/lib/tasas";
 import type { DatosFormularioTasa, ErrorDominio, Moneda } from "@/lib/tipos";
@@ -12,6 +13,7 @@ interface FormularioTasaProps {
   monedas: Moneda[];
   valoresIniciales?: DatosFormularioTasa;
   titulo?: string;
+  avisoCorreccion?: boolean;
   onCancelar: () => void;
   onGuardado: () => Promise<void> | void;
 }
@@ -20,6 +22,7 @@ function FormularioTasaContenido({
   monedas,
   valoresIniciales,
   titulo = "Registrar tasa de cambio",
+  avisoCorreccion = false,
   onCancelar,
   onGuardado,
 }: FormularioTasaProps) {
@@ -84,6 +87,18 @@ function FormularioTasaContenido({
       <p className="form-subtitle">
         Valor: cuántas unidades de la moneda destino equivalen a 1 unidad de la
         moneda origen. Se guarda únicamente en este dispositivo.
+      </p>
+      {avisoCorreccion && (
+        <p className="field-hint">
+          Se registrará una nueva tasa y se conservará la original. Si el par o
+          las fechas eran incorrectos, elimina la original después de guardar la
+          corrección.
+        </p>
+      )}
+      <p className="field-hint" role="status" aria-live="polite">
+        {origen && destino
+          ? `1 ${origen} equivale a ${formatearMontoLocal(valor || "0", destino, false, decimalesTasa)}.`
+          : "Selecciona las dos monedas para ver la equivalencia."}
       </p>
 
       {errorTasa && (

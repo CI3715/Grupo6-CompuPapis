@@ -25,3 +25,20 @@
   color: var(--warning-text);
   border-color: #fde68a;
 }
+
+.categoria-acciones {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.subcategoria-form-card {
+  display: block;
+}
+
+.subcategoria-form-titulo {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}

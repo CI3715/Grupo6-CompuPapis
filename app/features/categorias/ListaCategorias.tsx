@@ -14,11 +14,21 @@ export interface Renombrando {
   nombre: string;
 }
 
+export interface NuevaSubcategoria {
+  padreId: string;
+  nombre: string;
+}
+
 export interface Acciones {
   ocupado: boolean;
   renombrando: Renombrando | null;
   errorRenombrar: ErrorDominio | null;
+  nuevaSubcategoria: NuevaSubcategoria | null;
+  errorNuevaSub: ErrorDominio | null;
   onNuevaSub: (padre: CategoriaNodo) => void;
+  onCambiarNombreSub: (valor: string) => void;
+  onGuardarNuevaSub: () => void;
+  onCancelarNuevaSub: () => void;
   onIniciarRenombrar: (n: CategoriaNodo) => void;
   onCambiarNombre: (valor: string) => void;
   onGuardarRenombrar: () => void;
@@ -127,7 +137,7 @@ function FilaCategoria({
       </div>
 
       {!editando && (
-        <div className="acciones-grupo">
+        <div className={`acciones-grupo ${estilos["categoria-acciones"]}`}>
           {!esSub && (
             <button
               type="button"
@@ -216,7 +226,8 @@ export function BloqueTipo({
                 }`}
               />
 
-              {subcategorias.length > 0 && (
+              {(subcategorias.length > 0 ||
+                acciones.nuevaSubcategoria?.padreId === categoria.id) && (
                 <div className={estilos["subcategoria-lista"]}>
                   {subcategorias.map((sub) => (
                     <FilaCategoria
@@ -228,6 +239,58 @@ export function BloqueTipo({
                       meta={`Subcategoría de ${categoria.nombre}`}
                     />
                   ))}
+                  {acciones.nuevaSubcategoria?.padreId === categoria.id && (
+                    <article
+                      className={`account-card account-card-sub ${estilos["subcategoria-form-card"]}`}
+                      aria-label={`Nueva subcategoría de ${categoria.nombre}`}
+                    >
+                      <span className={estilos["subcategoria-form-titulo"]}>
+                        ↳ Nueva subcategoría de {categoria.nombre}
+                      </span>
+                      <form
+                        className="inline-input-row"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          acciones.onGuardarNuevaSub();
+                        }}
+                      >
+                        <input
+                          type="text"
+                          aria-label={`Nombre de nueva subcategoría para ${categoria.nombre}`}
+                          value={acciones.nuevaSubcategoria.nombre}
+                          onChange={(e) =>
+                            acciones.onCambiarNombreSub(e.target.value)
+                          }
+                          placeholder="Ej: Mercado"
+                          className={`form-control ${acciones.errorNuevaSub ? "input-error" : ""}`}
+                          autoFocus
+                        />
+                        <button
+                          type="submit"
+                          className="btn btn-primary btn-sm"
+                          disabled={acciones.ocupado}
+                        >
+                          Guardar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={acciones.onCancelarNuevaSub}
+                        >
+                          Cancelar
+                        </button>
+                      </form>
+                      {acciones.errorNuevaSub && (
+                        <span
+                          className="field-hint categoria-error"
+                          role="alert"
+                        >
+                          Revisa el campo «{acciones.errorNuevaSub.campo}»:{" "}
+                          {acciones.errorNuevaSub.mensaje}
+                        </span>
+                      )}
+                    </article>
+                  )}
                 </div>
               )}
             </div>

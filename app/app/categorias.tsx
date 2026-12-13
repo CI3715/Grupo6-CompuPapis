@@ -16,6 +16,7 @@ import {
   BloqueTipo,
   BloqueArchivadas,
   type Acciones,
+  type NuevaSubcategoria,
   type Renombrando,
 } from "@/features/categorias/ListaCategorias";
 
@@ -50,6 +51,10 @@ export default function PantallaCategorias() {
   const [errorRenombrar, setErrorRenombrar] = useState<ErrorDominio | null>(
     null,
   );
+
+  const [nuevaSubcategoria, setNuevaSubcategoria] =
+    useState<NuevaSubcategoria | null>(null);
+  const [errorNuevaSub, setErrorNuevaSub] = useState<ErrorDominio | null>(null);
 
   const [rechazo, setRechazo] = useState<{
     nodo: CategoriaNodo;
@@ -105,6 +110,40 @@ export default function PantallaCategorias() {
     setErrorForm(null);
     setRechazo(null);
     setRenombrando(null);
+    setNuevaSubcategoria(null);
+    setErrorNuevaSub(null);
+  };
+
+  const abrirNuevaSubInline = (padre: CategoriaNodo) => {
+    setFormulario(null);
+    setRechazo(null);
+    setRenombrando(null);
+    setErrorRenombrar(null);
+    setErrorNuevaSub(null);
+    setNuevaSubcategoria({ padreId: padre.id, nombre: "" });
+  };
+
+  const guardarNuevaSubInline = () => {
+    if (!nuevaSubcategoria) return;
+    const padre = nodos.find((x) => x.id === nuevaSubcategoria.padreId);
+    if (!padre) {
+      setNuevaSubcategoria(null);
+      return;
+    }
+    void conBloqueo(async () => {
+      setErrorNuevaSub(null);
+      try {
+        await ejecutar("crear_categoria_jerarquica", {
+          nombre: nuevaSubcategoria.nombre,
+          tipo: padre.tipo,
+          padreId: padre.id,
+        });
+        setNuevaSubcategoria(null);
+        await recargar();
+      } catch (err: unknown) {
+        setErrorNuevaSub(normalizarError(err));
+      }
+    });
   };
 
   const guardarNueva = (e: React.FormEvent) => {
@@ -151,12 +190,38 @@ export default function PantallaCategorias() {
     });
   };
 
+  const cerrarEstadosDeCategoria = (categoriaId: string) => {
+    setFormulario((actual) => {
+      if (actual?.padre?.id === categoriaId) {
+        setNombreNuevo("");
+        setErrorForm(null);
+        return null;
+      }
+      return actual;
+    });
+    setRenombrando((actual) => {
+      if (actual?.id === categoriaId) {
+        setErrorRenombrar(null);
+        return null;
+      }
+      return actual;
+    });
+    setNuevaSubcategoria((actual) => {
+      if (actual?.padreId === categoriaId) {
+        setErrorNuevaSub(null);
+        return null;
+      }
+      return actual;
+    });
+  };
+
   const archivar = (n: CategoriaNodo) => {
     void conBloqueo(async () => {
       setErrorAccion(null);
       try {
         await ejecutar("archivar_categoria_jerarquica", { categoriaId: n.id });
         setRechazo(null);
+        cerrarEstadosDeCategoria(n.id);
         await recargar();
       } catch (err: unknown) {
         setErrorAccion(normalizarError(err));
@@ -170,6 +235,7 @@ export default function PantallaCategorias() {
       setRechazo(null);
       try {
         await ejecutar("eliminar_categoria_jerarquica", { categoriaId: n.id });
+        cerrarEstadosDeCategoria(n.id);
         await recargar();
       } catch (err: unknown) {
         const e = normalizarError(err);
@@ -183,9 +249,20 @@ export default function PantallaCategorias() {
     ocupado,
     renombrando,
     errorRenombrar,
-    onNuevaSub: (padre) => abrirFormulario(padre.tipo, padre),
+    nuevaSubcategoria,
+    errorNuevaSub,
+    onNuevaSub: abrirNuevaSubInline,
+    onCambiarNombreSub: (valor) =>
+      setNuevaSubcategoria((s) => (s ? { ...s, nombre: valor } : s)),
+    onGuardarNuevaSub: guardarNuevaSubInline,
+    onCancelarNuevaSub: () => {
+      setNuevaSubcategoria(null);
+      setErrorNuevaSub(null);
+    },
     onIniciarRenombrar: (n) => {
       setFormulario(null);
+      setNuevaSubcategoria(null);
+      setErrorNuevaSub(null);
       setRechazo(null);
       setErrorRenombrar(null);
       setRenombrando({ id: n.id, nombre: n.nombre });

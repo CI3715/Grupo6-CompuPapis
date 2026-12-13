@@ -69,9 +69,12 @@
 
 .form-control {
   width: 100%;
+  height: 42px;
   min-height: 42px;
-  padding: 9px 13px;
+  padding: 8px 13px;
   font-size: 14px;
+  line-height: 1.25;
+  box-sizing: border-box;
   color: var(--text-main);
   background-color: var(--bg-card);
   border: 1px solid var(--border-strong);
@@ -81,6 +84,38 @@
     border-color 0.15s ease,
     box-shadow 0.15s ease,
     background-color 0.15s ease;
+}
+
+textarea.form-control {
+  height: auto;
+  min-height: 88px;
+}
+
+details.form-card > summary {
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+  list-style-position: outside;
+  margin-left: 18px;
+  padding-left: 8px;
+}
+
+details.form-card[open] > summary {
+  margin-bottom: 18px;
+}
+
+.form-section-heading {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-top: 18px;
+  margin-bottom: 10px;
+}
+
+.form-section-heading:first-child {
+  margin-top: 4px;
 }
 
 .form-control::placeholder {

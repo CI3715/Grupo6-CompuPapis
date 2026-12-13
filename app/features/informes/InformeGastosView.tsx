@@ -218,6 +218,7 @@ export default function InformeGastosView({
       <FiltrosInformeGastos
         desde={desde}
         hasta={hasta}
+        maxFecha={rangoDefault?.hasta}
         cuentaId={cuentaId}
         cuentas={cuentas}
         cargando={cargando}

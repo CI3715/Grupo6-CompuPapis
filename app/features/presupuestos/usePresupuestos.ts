@@ -220,6 +220,10 @@ export function usePresupuestos() {
     try {
       await invoke("quitar_presupuesto", { categoriaId });
       setConfirmandoQuitarId(null);
+      if (modoForm === "cambiar" && categoriaIdForm === categoriaId) {
+        setModoForm("cerrado");
+        setErrorForm(null);
+      }
       setMensajeExito(
         `Se quitó el presupuesto activo de ${categoriaNombre} desde el mes en curso.`,
       );

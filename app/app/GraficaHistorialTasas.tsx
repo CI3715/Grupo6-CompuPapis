@@ -213,35 +213,58 @@ export default function GraficaHistorialTasas({ grupos }: Props) {
           style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
         >
           <div className="form-group">
-            <label className="form-label">
+            <label className="form-label" htmlFor="grafica-tasa-par">
               Par de monedas
-              <select name="par" className="form-control" required>
-                {Object.keys(grupos).map((par) => (
-                  <option key={par} value={par}>
-                    {par}
-                  </option>
-                ))}
-              </select>
             </label>
+            <select
+              id="grafica-tasa-par"
+              name="par"
+              className="form-control"
+              required
+            >
+              {Object.keys(grupos).map((par) => (
+                <option key={par} value={par}>
+                  {par}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="form-row">
-            <label className="form-label">
-              Desde
-              <input name="desde" type="date" className="form-control" />
-            </label>
+            <div>
+              <label className="form-label" htmlFor="grafica-tasa-desde">
+                Desde
+              </label>
+              <input
+                id="grafica-tasa-desde"
+                name="desde"
+                type="date"
+                className="form-control"
+              />
+            </div>
 
-            <label className="form-label">
-              Hasta
-              <input name="hasta" type="date" className="form-control" />
-            </label>
+            <div>
+              <label className="form-label" htmlFor="grafica-tasa-hasta">
+                Hasta
+              </label>
+              <input
+                id="grafica-tasa-hasta"
+                name="hasta"
+                type="date"
+                className="form-control"
+              />
+            </div>
           </div>
 
-          <p>Deja las fechas vacías si quieres ver todas las tasas del par.</p>
+          <p className="field-hint">
+            Deja las fechas vacías si quieres ver todas las tasas del par.
+          </p>
 
-          <button className="btn btn-primary" type="submit">
-            {ocupado ? "Cargando..." : "Ver gráfica"}
-          </button>
+          <div className="form-actions form-actions-spaced">
+            <button className="btn btn-primary" type="submit">
+              {ocupado ? "Cargando..." : "Ver gráfica"}
+            </button>
+          </div>
         </fieldset>
       </form>
 
