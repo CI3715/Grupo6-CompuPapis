@@ -1,0 +1,96 @@
+/* =========================================================
+   ALERTAS Y MENSAJES DE ESTADO
+   ========================================================= */
+
+.error-alert {
+  background-color: var(--error-bg);
+  border: 1px solid var(--danger-border);
+  border-left: 4px solid var(--error-border);
+  color: var(--error-text);
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 18px;
+  font-size: 13.5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.error-alert-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  flex: 1 1 200px;
+}
+
+.warning-alert {
+  background-color: var(--warning-bg);
+  border: 1px solid #fde68a;
+  border-left: 4px solid var(--warning-border);
+  color: var(--warning-text);
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 18px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.warning-alert p {
+  margin-top: 4px;
+}
+
+.warning-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.success-alert {
+  background-color: var(--success-bg);
+  border: 1px solid var(--success-border);
+  border-left: 4px solid var(--text-success);
+  color: #166534;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  margin-bottom: 16px;
+}
+
+.offline-notice {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+
+.social-notice {
+  color: var(--info-text);
+  background-color: var(--info-bg);
+  border: 1px solid var(--info-border);
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  margin-bottom: 16px;
+}
+
+.server-details-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.server-details-status {
+  font-size: 12px;
+  color: var(--text-secondary);
+  word-break: break-word;
+}

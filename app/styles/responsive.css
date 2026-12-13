@@ -1,0 +1,168 @@
+/* =========================================================
+   RESPONSIVE BREAKPOINTS
+   ========================================================= */
+
+/* Tablet / Móvil: oculta sidebar y activa Bottom Nav estilo Cashea */
+@media (max-width: 860px) {
+  .session-banner-expired {
+    padding: 10px 16px;
+  }
+
+  .hide-sm {
+    display: none;
+  }
+}
+
+/* Móvil estrecho */
+@media (max-width: 640px) {
+  .btn {
+    white-space: normal;
+    text-align: center;
+  }
+
+  .hide-xs {
+    display: none;
+  }
+
+  .hero-card {
+    padding: 18px;
+    border-radius: 18px;
+  }
+
+  .hero-balance-block {
+    text-align: left;
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .hero-pills {
+    gap: 8px;
+  }
+
+  .hero-chip {
+    min-width: 130px;
+    padding: 9px 12px;
+  }
+
+  .accounts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .header {
+    align-items: flex-start;
+  }
+
+  .header-actions {
+    width: 100%;
+  }
+
+  .header-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .form-card {
+    padding: 16px;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .account-balance-box {
+    text-align: left;
+    margin-left: 0;
+  }
+
+  .acciones-grupo {
+    width: 100%;
+  }
+
+  .acciones-grupo .btn {
+    flex: 1 1 auto;
+  }
+
+  .movement-right,
+  .patrimonio-balances {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+
+  .profile-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .form-actions .btn {
+    width: 100%;
+  }
+
+  .social-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .social-tabs .btn {
+    flex: 1;
+  }
+
+  .social-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .social-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .social-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .social-inline {
+    flex-wrap: wrap;
+  }
+
+  .social-inline .btn {
+    width: 100%;
+  }
+
+  .social-value {
+    max-width: 100%;
+  }
+
+  .subtotals-grid {
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .subtotals-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Safe area exclusiva para Android (status bar superior y barra de gestos inferior) */
+html.es-android .app-topbar {
+  padding-top: calc(10px + max(env(safe-area-inset-top, 0px), 28px));
+}
+
+html.es-android .app-bottom-nav {
+  padding-bottom: calc(6px + max(env(safe-area-inset-bottom, 0px), 12px));
+}
+
+/* Respetar preferencia de movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
