@@ -311,7 +311,29 @@ export default function PatrimonioView({
           aria-label="Tasas faltantes para consolidar patrimonio"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong>No se puede mostrar el total consolidado.</strong>
+            <div>
+              <strong>No se puede mostrar el total consolidado.</strong>
+              {faltantes.map((f) => (
+                <div
+                  key={`${f.origen}-${f.destino}`}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <p>
+                    Falta una tasa de {f.origen} a {f.destino} que esté vigente
+                    el {formatearFecha(patrimonio.fecha)}.
+                  </p>
+                  {faltantes.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => setTasaFaltanteForm(f)}
+                    >
+                      Registrar {f.origen} → {f.destino}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
             <button
               type="button"
               className="btn btn-secondary btn-xs"
@@ -322,26 +344,6 @@ export default function PatrimonioView({
               Registrar tasa faltante
             </button>
           </div>
-          {faltantes.map((f) => (
-            <div
-              key={`${f.origen}-${f.destino}`}
-              className="flex flex-wrap items-center justify-between gap-2"
-            >
-              <p>
-                Falta una tasa de {f.origen} a {f.destino} que esté vigente el{" "}
-                {formatearFecha(patrimonio.fecha)}.
-              </p>
-              {faltantes.length > 1 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-xs"
-                  onClick={() => setTasaFaltanteForm(f)}
-                >
-                  Registrar {f.origen} → {f.destino}
-                </button>
-              )}
-            </div>
-          ))}
 
           {tasaFaltanteForm && (
             <FormularioTasa

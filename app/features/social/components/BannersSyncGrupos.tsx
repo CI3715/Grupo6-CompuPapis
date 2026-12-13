@@ -1,4 +1,5 @@
 import type { GastoEnCola, PendienteAplicar } from "@/lib/tipos";
+import { formatearFecha } from "@/lib/utilidades";
 
 interface Props {
   pendientes: PendienteAplicar[];
@@ -32,7 +33,7 @@ export default function BannersSyncGrupos({
                   {obtenerNombreGrupo(p.grupo_id)} · {p.concepto}
                 </strong>
                 <p className="social-muted">
-                  {p.fecha}
+                  {formatearFecha(p.fecha)}
                   {p.recibio_residuo ? " · incluye 0,01 de redondeo" : ""}
                 </p>
               </div>

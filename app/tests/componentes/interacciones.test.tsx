@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import BarraSuperior from "@/components/layout/BarraSuperior";
 import AvisoTasasFaltantes from "@/app/AvisoTasasFaltantes";
+import FormularioTasa from "@/app/FormularioTasa";
 
 const { invoke, refrescar } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -32,6 +33,26 @@ afterEach(() => {
 });
 
 describe("interacciones de la aplicación", () => {
+  it("usa la mayor precisión del par de monedas para la tasa", async () => {
+    const usuario = userEvent.setup();
+    render(
+      <FormularioTasa
+        monedas={[
+          { codigo: "USD", nombre: "Dólar", simbolo: "$", decimales: 2 },
+          { codigo: "EUR", nombre: "Euro", simbolo: "€", decimales: 2 },
+          { codigo: "BTC", nombre: "Bitcoin", simbolo: "BTC", decimales: 8 },
+        ]}
+        onCancelar={vi.fn()}
+        onGuardado={vi.fn()}
+      />,
+    );
+    const valor = screen.getByLabelText("Valor") as HTMLInputElement;
+    await usuario.selectOptions(screen.getByLabelText("Moneda origen"), "USD");
+    await usuario.selectOptions(screen.getByLabelText("Moneda destino"), "EUR");
+    expect(valor.value).toBe("0,00");
+    await usuario.selectOptions(screen.getByLabelText("Moneda destino"), "BTC");
+    expect(valor.value).toBe("0,00000000");
+  });
   it("refresca desde la barra y evita otro clic mientras se actualiza", async () => {
     const click = vi.fn();
     const { rerender } = render(
@@ -82,7 +103,7 @@ describe("interacciones de la aplicación", () => {
     expect(
       (screen.getByLabelText("Inicio de vigencia") as HTMLInputElement).value,
     ).toBe("2026-01-31");
-    await userEvent.type(screen.getByLabelText("Valor"), "42,5");
+    await userEvent.type(screen.getByLabelText("Valor"), "4250");
     await userEvent.type(screen.getByLabelText("Fuente"), "BCV");
     await userEvent.click(screen.getByRole("button", { name: "Guardar tasa" }));
     await waitFor(() => expect(actualizado).toHaveBeenCalledTimes(1));
@@ -91,7 +112,7 @@ describe("interacciones de la aplicación", () => {
       expect.objectContaining({
         origen: "USD",
         destino: "VES",
-        valor: "42.5",
+        valor: "42.50",
         vigenteDesde: "2026-01-31",
       }),
     );
@@ -119,7 +140,7 @@ describe("interacciones de la aplicación", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Registrar tasa faltante" }),
     );
-    await userEvent.type(screen.getByLabelText("Valor"), "42");
+    await userEvent.type(screen.getByLabelText("Valor"), "4200");
     await userEvent.type(screen.getByLabelText("Fuente"), "BCV");
     await userEvent.click(screen.getByRole("button", { name: "Guardar tasa" }));
     expect(await screen.findByRole("alert")).toBeTruthy();

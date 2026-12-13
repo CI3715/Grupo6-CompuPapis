@@ -10,7 +10,7 @@ import FormularioMovimiento from "@/features/cuentas/FormularioMovimiento";
 import { formatearMontoLocal } from "@/lib/money";
 import { rutaDePantalla } from "@/lib/rutas";
 import type { DetalleCuenta, ErrorDominio, Movimiento } from "@/lib/tipos";
-import { normalizarError } from "@/lib/utilidades";
+import { formatearFecha, normalizarError } from "@/lib/utilidades";
 
 interface DetalleCuentaVistaProps {
   cuentaId: string;
@@ -355,7 +355,7 @@ export default function DetalleCuentaVista({
                         )}
                       </div>
                       <p className="account-meta text-normal">
-                        Fecha: {mov.fecha}
+                        Fecha: {formatearFecha(mov.fecha)}
                         {mov.nota ? ` • ${mov.nota}` : ""} • ID: #
                         {mov.id.slice(0, 8)}
                       </p>

@@ -6,7 +6,7 @@ import { useState } from "react";
 import CampoMonto from "@/components/ui/CampoMonto";
 import { formatearMontoLocal } from "@/lib/money";
 import type { DetalleCuenta, ErrorDominio, Movimiento } from "@/lib/tipos";
-import { normalizarError } from "@/lib/utilidades";
+import { formatearFecha, normalizarError } from "@/lib/utilidades";
 
 interface FormularioCorreccionProps {
   cuentaId: string;
@@ -54,9 +54,10 @@ export default function FormularioCorreccion({
     <section className="form-card" aria-label="Corregir movimiento">
       <h3 className="form-title">Corregir movimiento</h3>
       <p className="form-subtitle">
-        El movimiento original ({movimiento.categoria} del {movimiento.fecha})
-        no se borrará: se registrará un ajuste por la diferencia. Si el
-        movimiento no debió existir, escribe <strong>0</strong>.
+        El movimiento original ({movimiento.categoria} del{" "}
+        {formatearFecha(movimiento.fecha)}) no se borrará: se registrará un
+        ajuste por la diferencia. Si el movimiento no debió existir, escribe{" "}
+        <strong>0</strong>.
       </p>
 
       {errorCorreccion && (

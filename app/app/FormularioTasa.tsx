@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
+import CampoMonto from "@/components/ui/CampoMonto";
 
 import { validarFormularioTasa } from "@/lib/tasas";
 import type { DatosFormularioTasa, ErrorDominio, Moneda } from "@/lib/tipos";
@@ -24,7 +25,9 @@ function FormularioTasaContenido({
 }: FormularioTasaProps) {
   const [origen, setOrigen] = useState(valoresIniciales?.origen ?? "");
   const [destino, setDestino] = useState(valoresIniciales?.destino ?? "");
-  const [valor, setValor] = useState(valoresIniciales?.valor ?? "");
+  const [valor, setValor] = useState(
+    (valoresIniciales?.valor ?? "").replace(",", "."),
+  );
   const [vigenteDesde, setVigenteDesde] = useState(
     valoresIniciales?.vigenteDesde ?? valoresIniciales?.fecha ?? "",
   );
@@ -34,6 +37,10 @@ function FormularioTasaContenido({
   const [fuente, setFuente] = useState(valoresIniciales?.fuente ?? "");
   const [guardando, setGuardando] = useState(false);
   const [errorTasa, setErrorTasa] = useState<ErrorDominio | null>(null);
+  const decimalesTasa = Math.max(
+    monedas.find((moneda) => moneda.codigo === origen)?.decimales ?? 2,
+    monedas.find((moneda) => moneda.codigo === destino)?.decimales ?? 2,
+  );
 
   const manejarSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,13 +144,11 @@ function FormularioTasaContenido({
             <label className="form-label" htmlFor="tasa-valor">
               Valor
             </label>
-            <input
+            <CampoMonto
               id="tasa-valor"
-              type="text"
-              inputMode="decimal"
+              decimales={decimalesTasa}
               value={valor}
-              onChange={(e) => setValor(e.target.value)}
-              placeholder="0,00"
+              onValueChange={setValor}
               className={`form-control ${errorTasa?.campo === "valor" ? "input-error" : ""}`}
             />
           </div>
