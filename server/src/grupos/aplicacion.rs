@@ -39,7 +39,7 @@ pub async fn crear_grupo<R: RepositorioGrupos>(
 ) -> Result<Uuid, ErrorGrupo> {
     let nombre_limpio = nombre.trim();
     if nombre_limpio.is_empty()
-        || moneda.len() != 3
+        || !(3..=5).contains(&moneda.len())
         || !moneda.bytes().all(|x| x.is_ascii_uppercase())
     {
         return Err(ErrorGrupo::DatosInvalidos);

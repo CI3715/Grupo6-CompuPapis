@@ -10,6 +10,8 @@ pub mod gastos;
 #[path = "infraestructura/gastos_db.rs"]
 pub mod gastos_db;
 mod grupos;
+#[path = "infraestructura/montos_db.rs"]
+mod montos_db;
 pub mod sincronizacion;
 #[path = "infraestructura/sincronizacion_db.rs"]
 pub mod sincronizacion_db;

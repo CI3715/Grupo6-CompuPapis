@@ -45,7 +45,7 @@ pub fn consultar_propuesta(grupo_id: &str, datos: Value) -> Result<PropuestaGrup
         return Err(ErrorDominio::nuevo("grupo", "El grupo no es el mismo."));
     }
 
-    if grupo.moneda.len() != 3 {
+    if !(3..=5).contains(&grupo.moneda.len()) {
         return Err(ErrorDominio::nuevo("moneda", "Moneda invalida."));
     }
 

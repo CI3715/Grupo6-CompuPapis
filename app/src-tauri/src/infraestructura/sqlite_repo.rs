@@ -80,16 +80,48 @@ fn validar_parte(
     fecha: &str,
     monto: &str,
 ) -> Result<(), String> {
-    use std::str::FromStr;
     if [id, grupo, gasto, concepto]
         .iter()
         .any(|v| v.trim().is_empty())
         || chrono::NaiveDate::parse_from_str(fecha, "%Y-%m-%d").is_err()
-        || rust_decimal::Decimal::from_str(monto).map_or(true, |n| n < rust_decimal::Decimal::ZERO)
+        || rust_decimal::Decimal::from_str_exact(monto)
+            .map_or(true, |n| n < rust_decimal::Decimal::ZERO || n.scale() > 8)
     {
         return Err("La parte del gasto de grupo contiene datos inválidos.".into());
     }
     Ok(())
+}
+
+fn monto_parte_grupo(
+    texto: &str,
+    codigo: &str,
+    monedas: &[crate::domain::Moneda],
+) -> Result<crate::domain::Monto, String> {
+    // Buscamos la moneda entre las que tiene el usuario
+    let moneda = crate::domain::buscar_moneda_en(codigo, monedas)
+        .map_err(|e| e.mensaje)?;
+
+    // Leemos el monto sin redondearlo
+    let mut cant = rust_decimal::Decimal::from_str_exact(texto)
+        .map_err(|_| "El monto del gasto de grupo no es valido.".to_string())?;
+
+    if cant.scale() > 8 {
+        return Err("El monto tiene mas de 8 decimales.".into());
+    }
+
+    // Quitamos los ceros sobrantes si hace falta
+    if cant.scale() > moneda.decimales {
+        cant = cant.normalize();
+    }
+
+    // Vemos que el monto tenga los decimales de su moneda
+    crate::domain::Monto::desde_str_con_moneda(
+        &cant.to_string(),
+        &moneda,
+        "monto",
+        true,
+    )
+    .map_err(|e| e.mensaje)
 }
 
 #[derive(Clone)]
@@ -677,6 +709,7 @@ impl RepositorioSqlite {
         cuenta_id: &str,
     ) -> Result<(), String> {
         let cuentas = crate::domain::ejecutar_listar_cuentas(self).map_err(|e| e.mensaje)?;
+        let monedas = crate::domain::ejecutar_listar_monedas(self).map_err(|e| e.mensaje)?;
         let cuenta = cuentas
             .cuentas
             .iter()
@@ -846,7 +879,6 @@ impl RepositorioSqlite {
         grupo_id: &str,
         cuenta_id: &str,
     ) -> Result<usize, String> {
-        use std::str::FromStr;
         // Esperamos a que se acabe otra escritura antes de elegir la cuenta
         let mut conn = self.abrir()?;
         let tx = iniciar_escritura(&mut conn)?;
@@ -857,6 +889,7 @@ impl RepositorioSqlite {
             .find(|c| c.id() == cuenta_id)
             .ok_or("La cuenta personal no existe o no está activa.")?;
         let moneda_cuenta = cuenta.moneda();
+        let monedas = crate::domain::ejecutar_listar_monedas(self).map_err(|e| e.mensaje)?;
         let categoria =
             cuentas_claras_aplicacion::sugerencias::categoria_efectiva_grupo(self, grupo_id)
                 .map_err(|e| e.mensaje)?;
@@ -932,8 +965,7 @@ impl RepositorioSqlite {
                 .map_err(|e| e.to_string())?;
                 continue;
             }
-            let cant =
-                rust_decimal::Decimal::from_str(&p.monto_parte).map_err(|e| e.to_string())?;
+            let monto = monto_parte_grupo(&p.monto_parte, &p.moneda, &monedas)?;
             let momento_gasto = self.momento_determinista_gasto_grupo(cuenta_id, &p.fecha);
             let datos = crate::domain::DatosGastoDeGrupoAplicado {
                 movimiento_id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-mov", &p.id),
@@ -943,7 +975,7 @@ impl RepositorioSqlite {
                 gasto_id: p.gasto_id.clone(),
                 concepto: format!("{} · {}", p.grupo_nombre, p.concepto),
                 fecha: p.fecha.clone(),
-                monto: crate::domain::Monto::nuevo(cant, &p.moneda).map_err(|e| e.mensaje)?,
+                monto,
                 incluye_centimos_redondeo: p.recibio_residuo,
                 categoria_id: categoria_id.clone(),
                 categoria: Some(categoria.clone()),
@@ -1294,8 +1326,7 @@ impl RepositorioSqlite {
                 if cuenta.moneda() != ev.moneda {
                     return Err("La moneda de la cuenta no coincide con la del grupo.".into());
                 }
-                let cant =
-                    rust_decimal::Decimal::from_str(&ev.monto_parte).map_err(|e| e.to_string())?;
+                let monto = monto_parte_grupo(&ev.monto_parte, &ev.moneda, &monedas)?;
                 let momento_gasto = self.momento_determinista_gasto_grupo(cuenta_id, &ev.fecha);
                 let datos = crate::domain::DatosGastoDeGrupoAplicado {
                     movimiento_id: id_derivado_evento_servidor(
@@ -1308,7 +1339,7 @@ impl RepositorioSqlite {
                     gasto_id: ev.gasto_id.clone(),
                     concepto: format!("{} · {}", ev.grupo_nombre, ev.concepto),
                     fecha: ev.fecha.clone(),
-                    monto: crate::domain::Monto::nuevo(cant, &ev.moneda).map_err(|e| e.mensaje)?,
+                    monto,
                     incluye_centimos_redondeo: ev.incluye_centimos_redondeo,
                     categoria_id: ids_categoria_por_grupo.get(&ev.grupo_id).cloned().flatten(),
                     categoria: Some(categoria.clone()),

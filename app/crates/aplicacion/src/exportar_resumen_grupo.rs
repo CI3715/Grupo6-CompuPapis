@@ -85,14 +85,14 @@ fn revisar_monto(monto: &str, admite_negativo: bool) -> Result<(), ErrorDominio>
         valido = false;
     }
 
-    // Los montos de los grupos tienen como maximo 2 decimales
+    // Vemos que el monto no tenga mas de 8 decimales
     if partes.len() > 2 {
         valido = false;
     } else if partes.len() == 2 {
         let decimales = partes[1];
 
         if decimales.is_empty()
-            || decimales.len() > 2
+            || decimales.len() > 8
             || !decimales.chars().all(|c| c.is_ascii_digit())
         {
             valido = false;
@@ -132,7 +132,9 @@ fn generar_resumen(grupo_id: &str, datos: Value) -> Result<String, ErrorDominio>
         ));
     }
 
-    if grupo.moneda.len() != 3 || !grupo.moneda.chars().all(|c| c.is_ascii_uppercase()) {
+    if !(3..=5).contains(&grupo.moneda.len())
+        || !grupo.moneda.chars().all(|c| c.is_ascii_uppercase())
+    {
         return Err(ErrorDominio::nuevo(
             "moneda",
             "La moneda del grupo no es valida.",
