@@ -105,7 +105,9 @@ pub async fn operacion_social(
     let token = &sesion.token;
     let repo = {
         let _sesion = auth.proteger_sesion(&sesion)?;
-        app_state.repo.lock()
+        app_state
+            .repo
+            .lock()
             .map_err(|_| ErrorAuth::general("Error de acceso al almacenamiento."))?
             .para_usuario(&sesion.usuario_id)
             .map_err(|e| ErrorAuth::general(&e))?
@@ -223,13 +225,23 @@ pub async fn operacion_social(
                 mensaje: "Tu sesión venció, inicia sesión de nuevo.".into(),
             });
         }
-        let body = response.json::<Value>().await.unwrap_or_default();
+
+        let texto = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "No se pudo leer la respuesta HTTP.".to_string());
+
+        let mensaje = serde_json::from_str::<Value>(&texto)
+            .ok()
+            .and_then(|body| {
+                body.get("mensaje")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "No se pudo completar la operación.".to_string());
+
         let _sesion = auth.proteger_sesion(&sesion)?;
-        return Err(ErrorAuth::general(
-            body.get("mensaje")
-                .and_then(Value::as_str)
-                .unwrap_or("No se pudo completar la operación."),
-        ));
+        return Err(ErrorAuth::general(&mensaje));
     }
     if response.status() == reqwest::StatusCode::NO_CONTENT
         && accion != "exportar_resumen_grupo"
@@ -242,7 +254,7 @@ pub async fn operacion_social(
         .json()
         .await
         .map_err(|_| ErrorAuth::general("No se pudo leer la respuesta del servidor."))?;
-        drop(auth.proteger_sesion(&sesion)?);
+    drop(auth.proteger_sesion(&sesion)?);
     // Si queremos exportar usamos los datos que acabamos de recibir
     if accion == "exportar_resumen_grupo" {
         let grupo_id = id()?.to_string();

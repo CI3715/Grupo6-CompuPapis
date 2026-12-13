@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { formatearMontoLocal } from "@/lib/money";
 import { GraficaBarras } from "@/app/graficas";
+import FormularioTasa from "@/app/FormularioTasa";
 import { aplicarFiltroCuenta } from "@/lib/informes";
 import type {
   ErrorDominio,
@@ -59,6 +60,10 @@ export default function PantallaPatrimonio({
   const [simboloMoneda, setSimboloMoneda] = useState("");
   const [decimales, setDecimales] = useState("2");
   const [errorMoneda, setErrorMoneda] = useState<ErrorDominio | null>(null);
+  const [tasaFaltanteForm, setTasaFaltanteForm] = useState<{
+    origen: string;
+    destino: string;
+  } | null>(null);
 
   // Cada dato se carga por separado: si uno falla, el resto de la pantalla sigue visible.
   useEffect(() => {
@@ -389,16 +394,52 @@ export default function PantallaPatrimonio({
             <button
               type="button"
               className="btn btn-secondary btn-xs"
-              onClick={onIr}
+              onClick={() =>
+                faltantes[0]
+                  ? setTasaFaltanteForm(faltantes[0])
+                  : onIr()
+              }
             >
               Registrar tasa faltante
             </button>
           </div>
           {faltantes.map((f) => (
-            <p key={`${f.origen}-${f.destino}`}>
-              Falta una tasa de {f.origen} a {f.destino} que esté vigente el {formatearFecha(patrimonio.fecha)}.
-            </p>
+            <div
+              key={`${f.origen}-${f.destino}`}
+              className="budget-missing-rate-header"
+            >
+              <p>
+                Falta una tasa de {f.origen} a {f.destino} que esté vigente el {formatearFecha(patrimonio.fecha)}.
+              </p>
+              {faltantes.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => setTasaFaltanteForm(f)}
+                >
+                  Registrar {f.origen} → {f.destino}
+                </button>
+              )}
+            </div>
           ))}
+
+          {tasaFaltanteForm && (
+            <FormularioTasa
+              monedas={monedas}
+              titulo={`Registrar tasa faltante (${tasaFaltanteForm.origen} → ${tasaFaltanteForm.destino})`}
+              valoresIniciales={{
+                origen: tasaFaltanteForm.origen,
+                destino: tasaFaltanteForm.destino,
+                vigenteDesde: patrimonio.fecha,
+              }}
+              onCancelar={() => setTasaFaltanteForm(null)}
+              onGuardado={() => {
+                setTasaFaltanteForm(null);
+                setVersion((v) => v + 1);
+                onBaseCambiada?.();
+              }}
+            />
+          )}
         </div>
       )}
 

@@ -81,6 +81,9 @@ interface AppContextValue {
   setAvisosPresupuesto: (avisos: AvisoPresupuesto[]) => void;
   irAPantalla: (destino: Pantalla) => void;
   irAAuth: (vista: VistaAuthRuta) => void;
+  versionVista: number;
+  refrescandoVista: boolean;
+  refrescarVista: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -124,6 +127,8 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   const [avisosPresupuesto, setAvisosPresupuesto] = useState<
     AvisoPresupuesto[]
   >([]);
+  const [versionVista, setVersionVista] = useState(0);
+  const [refrescandoVista, setRefrescandoVista] = useState(false);
   const [versionSync, setVersionSync] = useState(0);
   const [versionLibro, setVersionLibro] = useState(0);
   const versionActual = useRef(0);
@@ -141,6 +146,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     setMonedas([]);
     setCategorias([]);
     setAvisosPresupuesto([]);
+    setRefrescandoVista(false);
     setInformeSyncPersonal(null);
     setErrorSyncInicio(null);
     setErrorDatos(null);
@@ -237,6 +243,16 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [versionLibro]);
+
+  const refrescarVista = useCallback(async () => {
+    setRefrescandoVista(true);
+    try {
+      await cargarDatos();
+      if (versionActual.current === versionLibro) setVersionVista((v) => v + 1);
+    } finally {
+      if (versionActual.current === versionLibro) setRefrescandoVista(false);
+    }
+  }, [cargarDatos, versionLibro]);
 
   const probarServidor = useCallback(async () => {
     setProbandoServidor(true);
@@ -388,6 +404,9 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       setAvisosPresupuesto: (avisos) => { if (versionActual.current === versionLibro) setAvisosPresupuesto(avisos); },
       irAPantalla,
       irAAuth,
+      versionVista,
+      refrescandoVista,
+      refrescarVista,
     }),
     [
       resumen,
@@ -408,6 +427,9 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       irAPantalla,
       irAAuth,
       versionLibro,
+      versionVista,
+      refrescandoVista,
+      refrescarVista,
     ],
   );
 
@@ -425,6 +447,8 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         estadoServidor={estadoServidor}
         probandoServidor={probandoServidor}
         onProbarServidor={() => void probarServidor()}
+        refrescandoVista={refrescandoVista}
+        onRefrescarVista={() => void refrescarVista()}
       >
         {errorSyncInicio && (
           <div className="error-alert" role="alert">
@@ -452,7 +476,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         </div>
 
         <Fragment key={versionLibro}>
-          {children}
+          <div key={versionVista}>{children}</div>
 
           {mostrarExtrasInformes && (
             <ExportarInformesCsv key={pantallaActual} cuentas={resumen.cuentas} />

@@ -4120,7 +4120,8 @@ fn libro_anterior_y_tasas_con_vigencia() {
             "valor": "1.20",
             "fecha": "2026-10-01",
             "fuente": "manual"
-        }).to_string(),
+        })
+        .to_string(),
     };
 
     repo.guardar_evento_local(&vieja).unwrap();
@@ -4155,15 +4156,12 @@ fn libro_anterior_y_tasas_con_vigencia() {
             "vigenteDesde": "2026-10-10",
             "vigenteHasta": fin,
             "fuente": "manual"
-        })).unwrap();
+        }))
+        .unwrap();
 
-        let err = registrar_tasa_desde_entrada(
-            &mut repo,
-            entrada,
-            "prueba",
-            &RELOJ,
-            &GeneradorUuid,
-        ).unwrap_err();
+        let err =
+            registrar_tasa_desde_entrada(&mut repo, entrada, "prueba", &RELOJ, &GeneradorUuid)
+                .unwrap_err();
 
         assert_eq!(err.campo, "vigenteHasta");
         assert_eq!(repo.obtener_eventos().unwrap(), anteriores);
@@ -4178,20 +4176,13 @@ fn libro_anterior_y_tasas_con_vigencia() {
         "vigenteDesde": "2026-10-10",
         "vigenteHasta": "2026-10-31",
         "fuente": "manual"
-    })).unwrap();
+    }))
+    .unwrap();
 
-    let nueva = registrar_tasa_desde_entrada(
-        &mut repo,
-        entrada,
-        "prueba",
-        &RELOJ,
-        &GeneradorUuid,
-    ).unwrap();
+    let nueva =
+        registrar_tasa_desde_entrada(&mut repo, entrada, "prueba", &RELOJ, &GeneradorUuid).unwrap();
 
-    assert_eq!(
-        nueva.vigente_hasta.as_deref(),
-        Some("2026-10-31")
-    );
+    assert_eq!(nueva.vigente_hasta.as_deref(), Some("2026-10-31"));
 
     // Cerramos y volvemos a abrir la bd
     drop(repo);
@@ -4205,21 +4196,11 @@ fn libro_anterior_y_tasas_con_vigencia() {
 
     let tasas = ejecutar_listar_tasas(&repo).unwrap();
 
-    let resp = buscar_tasa_aplicable(
-        "EUR",
-        "USD",
-        dia_cierre("2026-10-31"),
-        &tasas,
-    ).unwrap();
+    let resp = buscar_tasa_aplicable("EUR", "USD", dia_cierre("2026-10-31"), &tasas).unwrap();
 
     assert_eq!(resp.tasa.unwrap().id, nueva.id);
 
-    let resp = buscar_tasa_aplicable(
-        "EUR",
-        "USD",
-        dia_cierre("2026-11-01"),
-        &tasas,
-    ).unwrap();
+    let resp = buscar_tasa_aplicable("EUR", "USD", dia_cierre("2026-11-01"), &tasas).unwrap();
 
     assert_eq!(resp.tasa.unwrap().id, vieja.id);
 
@@ -4227,14 +4208,13 @@ fn libro_anterior_y_tasas_con_vigencia() {
     let datos = consultar_datos_informes_locales(&repo).unwrap();
     let gastos = &datos.datos_gastos;
 
-    let g = gastos.gastos.iter()
+    let g = gastos
+        .gastos
+        .iter()
         .find(|g| g.movimiento_id == gasto)
         .unwrap();
 
-    let resp = tasa_para_gasto(g, "USD", gastos)
-        .unwrap()
-        .tasa
-        .unwrap();
+    let resp = tasa_para_gasto(g, "USD", gastos).unwrap().tasa.unwrap();
 
     assert_eq!(resp.id, vieja.id);
     assert_eq!(resp.valor, Decimal::new(120, 2));
@@ -4267,18 +4247,8 @@ fn libro_anterior_y_tasas_con_vigencia() {
     assert_eq!(otro.obtener_eventos().unwrap(), importados);
 
     assert_eq!(
-        graficas_respaldo(
-            &repo,
-            "2026-10-01",
-            "2026-11-30",
-            Some(&cta),
-        ),
-        graficas_respaldo(
-            &otro,
-            "2026-10-01",
-            "2026-11-30",
-            Some(&cta),
-        )
+        graficas_respaldo(&repo, "2026-10-01", "2026-11-30", Some(&cta),),
+        graficas_respaldo(&otro, "2026-10-01", "2026-11-30", Some(&cta),)
     );
 }
 
@@ -4358,15 +4328,7 @@ fn informes_con_tasas_vencidas() {
 
     // Guardamos un gasto para cada caso
     for (monto, fecha) in gastos {
-        movimiento(
-            &mut repo,
-            &euros,
-            "gasto",
-            monto,
-            fecha,
-            &cat,
-            fecha,
-        );
+        movimiento(&mut repo, &euros, "gasto", monto, fecha, &cat, fecha);
     }
 
     let desde = "2026-10-01";
@@ -4374,15 +4336,11 @@ fn informes_con_tasas_vencidas() {
     let hoy = dia_cierre(hasta);
     let antes = repo.obtener_eventos().unwrap();
 
-    let [pat, gastos, evo] =
-        graficas_respaldo(&repo, desde, hasta, Some(&euros));
+    let [pat, gastos, evo] = graficas_respaldo(&repo, desde, hasta, Some(&euros));
 
     // En Octubre no tenemos tasa para el cierre ni para el segundo gasto
     assert!(pat["evolucion"][0]["valor"].is_null());
-    assert_eq!(
-        pat["evolucion"][0]["tasaFaltante"]["fecha"],
-        "2026-10-31"
-    );
+    assert_eq!(pat["evolucion"][0]["tasaFaltante"]["fecha"], "2026-10-31");
 
     assert!(gastos["total"].is_null());
     assert_eq!(gastos["sinDatos"], false);
@@ -4390,10 +4348,7 @@ fn informes_con_tasas_vencidas() {
     assert_eq!(gastos["faltantes"][0]["fecha"], "2026-10-25");
 
     assert!(evo["meses"][0]["gastos"].is_null());
-    assert_eq!(
-        evo["meses"][0]["tasaFaltante"]["fecha"],
-        "2026-10-25"
-    );
+    assert_eq!(evo["meses"][0]["tasaFaltante"]["fecha"], "2026-10-25");
 
     let valor = evo["meses"][1]["gastos"].as_str().unwrap();
 
@@ -4403,12 +4358,7 @@ fn informes_con_tasas_vencidas() {
     );
 
     // Tambien chequeamos el saldo de una fecha que no cierra el mes
-    let datos = graficas_respaldo(
-        &repo,
-        desde,
-        "2026-10-25",
-        Some(&euros),
-    );
+    let datos = graficas_respaldo(&repo, desde, "2026-10-25", Some(&euros));
 
     assert!(datos[0]["saldoAlFinal"]["valor"].is_null());
     assert_eq!(
@@ -4417,8 +4367,7 @@ fn informes_con_tasas_vencidas() {
     );
 
     // El presupuesto queda pendiente mientras falte la tasa
-    let avances =
-        consultar_avance_presupuestos_mes(&repo, Some("2026-10"), &RELOJ).unwrap();
+    let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-10"), &RELOJ).unwrap();
 
     assert!(matches!(
         &avances[0].resultado,
@@ -4428,8 +4377,7 @@ fn informes_con_tasas_vencidas() {
     let tipos = ["patrimonio", "gastos", "evolucion"];
 
     for tipo in tipos {
-        let csv =
-            generar_csv(&repo, tipo, desde, hasta, Some(&euros), hoy).unwrap();
+        let csv = generar_csv(&repo, tipo, desde, hasta, Some(&euros), hoy).unwrap();
 
         assert!(csv.contains("\"tasa_faltante\""));
         assert!(csv.contains("EUR -> USD"));
@@ -4469,8 +4417,7 @@ fn informes_con_tasas_vencidas() {
 
     let antes = repo.obtener_eventos().unwrap();
 
-    let [pat, gastos, evo] =
-        graficas_respaldo(&repo, desde, hasta, Some(&euros));
+    let [pat, gastos, evo] = graficas_respaldo(&repo, desde, hasta, Some(&euros));
 
     let valor = pat["evolucion"][0]["valor"].as_str().unwrap();
 
@@ -4496,28 +4443,18 @@ fn informes_con_tasas_vencidas() {
 
     let valor = gastos["total"].as_str().unwrap();
 
-    assert_eq!(
-        Decimal::from_str_exact(valor).unwrap(),
-        Decimal::from(32)
-    );
+    assert_eq!(Decimal::from_str_exact(valor).unwrap(), Decimal::from(32));
 
     assert!(gastos["faltantes"].as_array().unwrap().is_empty());
 
-    let resumen = consultar_gasto_mensual_categoria(
-        &repo,
-        &cat,
-        Some("2026-10"),
-        &RELOJ,
-    )
-    .unwrap();
+    let resumen = consultar_gasto_mensual_categoria(&repo, &cat, Some("2026-10"), &RELOJ).unwrap();
 
     assert_eq!(
         resumen.total_en_base.unwrap().cantidad(),
         Decimal::new(1950, 2)
     );
 
-    let avances =
-        consultar_avance_presupuestos_mes(&repo, Some("2026-10"), &RELOJ).unwrap();
+    let avances = consultar_avance_presupuestos_mes(&repo, Some("2026-10"), &RELOJ).unwrap();
 
     assert_eq!(
         avances[0].gasto.total_en_base.as_ref().unwrap().cantidad(),
@@ -4526,8 +4463,7 @@ fn informes_con_tasas_vencidas() {
 
     // Los archivos tampoco deben mostrar tasas faltantes luego de corregirlas
     for tipo in tipos {
-        let csv =
-            generar_csv(&repo, tipo, desde, hasta, Some(&euros), hoy).unwrap();
+        let csv = generar_csv(&repo, tipo, desde, hasta, Some(&euros), hoy).unwrap();
 
         assert!(!csv.contains("\"tasa_faltante\""));
     }
@@ -4561,16 +4497,15 @@ fn cada_usuario_tiene_sus_propios_datos() {
     let usuario_a = uuid::Uuid::new_v4().to_string();
     let usuario_b = uuid::Uuid::new_v4().to_string();
 
-    let mut a = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_a, false,
-    ).unwrap();
+    let mut a = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_a, false).unwrap();
 
     // Creamos una cuenta y la asociamos a un grupo
     let cta = cuenta(&mut a, "Cuenta de A", "USD");
 
     a.guardar_moneda_grupo("grupo", "USD").unwrap();
     a.elegir_cuenta_grupo_verificada("grupo", &cta).unwrap();
-    a.encolar_gasto("clave-a", "grupo", "Comida", "10.00", "{}").unwrap();
+    a.encolar_gasto("clave-a", "grupo", "Comida", "10.00", "{}")
+        .unwrap();
 
     let parte = EventoCambioRecibido {
         id: "parte-a".into(),
@@ -4597,21 +4532,21 @@ fn cada_usuario_tiene_sus_propios_datos() {
 
     a.aplicar_lote_cambios(2, vec![pendiente]).unwrap();
 
-    a.guardar_config_local("destino_prueba", "destino-a").unwrap();
+    a.guardar_config_local("destino_prueba", "destino-a")
+        .unwrap();
 
     a.confirmar_publicacion_sync(
         "destino",
         &["lote-a".into()],
         &["evento-a".into()],
         "2026-11-15T12:00:00Z",
-    ).unwrap();
+    )
+    .unwrap();
 
     let eventos_a = a.obtener_eventos().unwrap();
 
     // Cambiamos de usuario y vemos que no tenga los datos de A
-    let mut b = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_b, false,
-    ).unwrap();
+    let mut b = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_b, false).unwrap();
 
     assert_ne!(a.dispositivo_id().unwrap(), b.dispositivo_id().unwrap());
     assert!(b.obtener_eventos().unwrap().is_empty());
@@ -4639,9 +4574,7 @@ fn cada_usuario_tiene_sus_propios_datos() {
     assert_eq!(repo.obtener_eventos().unwrap(), eventos_b);
 
     // Volvemos a entrar con el primer usuario
-    let a = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_a, false,
-    ).unwrap();
+    let a = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_a, false).unwrap();
 
     assert_eq!(a.obtener_eventos().unwrap(), eventos_a);
     assert_eq!(a.obtener_cuenta_grupo("grupo").unwrap(), Some(cta));
@@ -4654,7 +4587,11 @@ fn cada_usuario_tiene_sus_propios_datos() {
         Some("destino-a")
     );
 
-    assert!(a.lotes_leidos_destino("destino").unwrap().contains("lote-a"));
+    assert!(
+        a.lotes_leidos_destino("destino")
+            .unwrap()
+            .contains("lote-a")
+    );
 
     // Al cerrar sesion no queremos que se muestre ninguno de los 2 libros
     let local = RepositorioSqlite::abrir_libro_sin_sesion(&dir.0).unwrap();
@@ -4676,9 +4613,7 @@ fn conservamos_el_libro_anterior_al_iniciar_sesion() {
     let dispositivo = repo.dispositivo_id().unwrap();
 
     // El usuario confirma que este libro le pertenece
-    let a = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_a, true,
-    ).unwrap();
+    let a = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_a, true).unwrap();
 
     assert_eq!(a.obtener_eventos().unwrap(), antes);
     assert_eq!(a.dispositivo_id().unwrap(), dispositivo);
@@ -4689,19 +4624,13 @@ fn conservamos_el_libro_anterior_al_iniciar_sesion() {
     );
 
     // No dejamos que alguien mas se quede con ese libro
-    assert!(
-        RepositorioSqlite::abrir_libro_usuario(
-            &dir.0, &usuario_b, true,
-        ).is_err()
-    );
+    assert!(RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_b, true,).is_err());
 
     let local = RepositorioSqlite::abrir_libro_sin_sesion(&dir.0).unwrap();
 
     assert!(local.obtener_eventos().unwrap().is_empty());
 
-    let a = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_a, false,
-    ).unwrap();
+    let a = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_a, false).unwrap();
 
     assert_eq!(a.obtener_eventos().unwrap(), antes);
 }
@@ -4726,19 +4655,16 @@ fn no_asociamos_un_libro_con_datos_de_varios_usuarios() {
     b.guardar_moneda_grupo("grupo-b", "EUR").unwrap();
 
     // No sabemos a quien pertenecen los eventos del libro viejo
-    assert!(
-        RepositorioSqlite::abrir_libro_usuario(
-            &dir.0, &usuario_a, true,
-        ).is_err()
-    );
+    assert!(RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_a, true,).is_err());
 
     assert_eq!(base.obtener_eventos().unwrap(), antes);
-    assert_eq!(base.obtener_config_local("libro_propietario").unwrap(), None);
+    assert_eq!(
+        base.obtener_config_local("libro_propietario").unwrap(),
+        None
+    );
 
     // Podemos abrir otro libro sin modificar el que teniamos
-    let nuevo = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_a, false,
-    ).unwrap();
+    let nuevo = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_a, false).unwrap();
 
     assert!(nuevo.obtener_eventos().unwrap().is_empty());
     assert_eq!(base.obtener_eventos().unwrap(), antes);
@@ -4752,9 +4678,7 @@ fn no_asociamos_un_libro_con_datos_de_varios_usuarios() {
 #[test]
 fn sincronizacion_personal_no_mezcla_libros() {
     use crate::respaldo::ParametrosKdf;
-    use crate::sincronizacion_personal::{
-        TransporteCarpeta, ejecutar_sincronizacion_personal,
-    };
+    use crate::sincronizacion_personal::{TransporteCarpeta, ejecutar_sincronizacion_personal};
 
     let dir = LibroPrueba::nuevo();
     let otro_dir = LibroPrueba::nuevo();
@@ -4765,13 +4689,9 @@ fn sincronizacion_personal_no_mezcla_libros() {
     let ruta = dir.0.join("compartida");
     std::fs::create_dir_all(&ruta).unwrap();
 
-    let mut a = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_a, false,
-    ).unwrap();
+    let mut a = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_a, false).unwrap();
 
-    let mut b = RepositorioSqlite::abrir_libro_usuario(
-        &dir.0, &usuario_b, false,
-    ).unwrap();
+    let mut b = RepositorioSqlite::abrir_libro_usuario(&dir.0, &usuario_b, false).unwrap();
 
     cuenta(&mut a, "Cuenta de A", "USD");
     cuenta(&mut b, "Cuenta de B", "EUR");
@@ -4787,43 +4707,70 @@ fn sincronizacion_personal_no_mezcla_libros() {
         let mut transporte = TransporteCarpeta::nuevo(ruta.clone());
 
         ejecutar_sincronizacion_personal(
-            repo, &mut transporte, "destino-prueba", frase,
+            repo,
+            &mut transporte,
+            "destino-prueba",
+            frase,
             ParametrosKdf::para_pruebas(),
-        ).unwrap();
+        )
+        .unwrap();
     }
 
     assert_eq!(a.obtener_eventos().unwrap(), eventos_a);
     assert_eq!(b.obtener_eventos().unwrap(), eventos_b);
 
     // Abrimos el libro de A en otro dispositivo
-    let mut otro = RepositorioSqlite::abrir_libro_usuario(
-        &otro_dir.0, &usuario_a, false,
-    ).unwrap();
+    let mut otro = RepositorioSqlite::abrir_libro_usuario(&otro_dir.0, &usuario_a, false).unwrap();
 
     let mut transporte = TransporteCarpeta::nuevo(ruta.clone());
 
     ejecutar_sincronizacion_personal(
-        &mut otro, &mut transporte, "destino-prueba", frase,
+        &mut otro,
+        &mut transporte,
+        "destino-prueba",
+        frase,
         ParametrosKdf::para_pruebas(),
-    ).unwrap();
+    )
+    .unwrap();
 
-    assert_eq!(otro.obtener_eventos().unwrap(), eventos_a);
+    let normalizar = |mut eventos: Vec<crate::domain::EventoLibro>| {
+        for evento in &mut eventos {
+            let datos: serde_json::Value = serde_json::from_str(&evento.datos_json).unwrap();
+            evento.datos_json = datos.to_string();
+        }
+        eventos
+    };
+    assert_eq!(
+        normalizar(otro.obtener_eventos().unwrap()),
+        normalizar(eventos_a.clone())
+    );
 
     // Si sincronizamos otra vez no se pueden repetir los eventos
     ejecutar_sincronizacion_personal(
-        &mut otro, &mut transporte, "destino-prueba", frase,
+        &mut otro,
+        &mut transporte,
+        "destino-prueba",
+        frase,
         ParametrosKdf::para_pruebas(),
-    ).unwrap();
+    )
+    .unwrap();
 
-    assert_eq!(otro.obtener_eventos().unwrap(), eventos_a);
+    assert_eq!(
+        normalizar(otro.obtener_eventos().unwrap()),
+        normalizar(eventos_a.clone())
+    );
 
     // Los lotes de usuarios tampoco deben entrar al libro sin sesion
     let mut local = RepositorioSqlite::abrir_libro_sin_sesion(&otro_dir.0).unwrap();
 
     ejecutar_sincronizacion_personal(
-        &mut local, &mut transporte, "destino-prueba", frase,
+        &mut local,
+        &mut transporte,
+        "destino-prueba",
+        frase,
         ParametrosKdf::para_pruebas(),
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!(local.obtener_eventos().unwrap().is_empty());
 }
@@ -4848,7 +4795,8 @@ fn tasas_de_otro_horario_conservan_su_fecha() {
             "valor": "1.25",
             "fecha": "2026-12-12",
             "fuente": "manual"
-        }).to_string(),
+        })
+        .to_string(),
     };
 
     // En Madrid ya era 12 pero en UTC todavia era 11
@@ -4888,18 +4836,16 @@ fn fechas_de_sincronizacion_en_utc() {
     let mut repo = dir.abrir();
 
     // Guardamos la hora de Madrid
-    repo.aplicar_lote_cambios_con_fecha(
-        1, vec![], Some("2026-12-12T00:30:00+01:00"),
-    ).unwrap();
+    repo.aplicar_lote_cambios_con_fecha(1, vec![], Some("2026-12-12T00:30:00+01:00"))
+        .unwrap();
 
     let fecha = repo.obtener_ultima_sincronizacion().unwrap().unwrap();
 
     assert_eq!(fecha, "2026-12-11T23:30:00+00:00");
 
     // Ahora probamos con la hora de Venezuela
-    repo.confirmar_publicacion_sync(
-        "destino", &[], &[], "2026-12-11T19:30:00-04:00",
-    ).unwrap();
+    repo.confirmar_publicacion_sync("destino", &[], &[], "2026-12-11T19:30:00-04:00")
+        .unwrap();
 
     // Las 2 horas deberian ser iguales al pasarlas a UTC
     let personal = repo.obtener_config_local("sync_personal_ultima").unwrap();
@@ -4907,9 +4853,7 @@ fn fechas_de_sincronizacion_en_utc() {
     assert_eq!(personal.as_deref(), Some(fecha.as_str()));
 
     // Vemos que pasa si mandamos una fecha sin hora
-    let resp = repo.aplicar_lote_cambios_con_fecha(
-        2, vec![], Some("2026-12-12"),
-    );
+    let resp = repo.aplicar_lote_cambios_con_fecha(2, vec![], Some("2026-12-12"));
 
     assert!(resp.is_err());
 
@@ -4928,31 +4872,54 @@ fn montos_con_varios_decimales_en_sqlite() {
 
     // Creamos una moneda que nos deje usar los 8 decimales
     ejecutar_crear_moneda(
-        &mut repo, "PRUEB", "Moneda de prueba", "P", 8,
-        "prueba", &INICIO, &GeneradorUuid,
-    ).unwrap();
+        &mut repo,
+        "PRUEB",
+        "Moneda de prueba",
+        "P",
+        8,
+        "prueba",
+        &INICIO,
+        &GeneradorUuid,
+    )
+    .unwrap();
 
     let cta = cuenta(&mut repo, "Cuenta de prueba", "PRUEB");
     let usdt = cuenta(&mut repo, "Cuenta USDT", "USDT");
 
     // Hacemos varios movimientos para ver si se pierden decimales
     movimiento(
-        &mut repo, &cta, "ingreso", "0.12345678",
-        "2026-10-15", "Salario", "Ingreso",
+        &mut repo,
+        &cta,
+        "ingreso",
+        "0.12345678",
+        "2026-10-15",
+        "Salario",
+        "Ingreso",
     );
 
     movimiento(
-        &mut repo, &cta, "gasto", "0.00000001",
-        "2026-10-16", "Alimentación", "Compra",
+        &mut repo,
+        &cta,
+        "gasto",
+        "0.00000001",
+        "2026-10-16",
+        "Alimentación",
+        "Compra",
     );
 
     movimiento(
-        &mut repo, &usdt, "gasto", "0.01",
-        "2026-10-16", "Alimentación", "Compra USDT",
+        &mut repo,
+        &usdt,
+        "gasto",
+        "0.01",
+        "2026-10-16",
+        "Alimentación",
+        "Compra USDT",
     );
 
     repo.guardar_moneda_grupo("grupo-prueba", "PRUEB").unwrap();
-    repo.elegir_cuenta_grupo_verificada("grupo-prueba", &cta).unwrap();
+    repo.elegir_cuenta_grupo_verificada("grupo-prueba", &cta)
+        .unwrap();
 
     let parte = EventoCambioRecibido {
         id: "parte-decimales".into(),
@@ -4968,20 +4935,22 @@ fn montos_con_varios_decimales_en_sqlite() {
         incluye_centimos_redondeo: false,
     };
 
-    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+    assert_eq!(
+        repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(),
+        1
+    );
 
     let antes = repo.obtener_eventos().unwrap();
 
     // Mandamos otra vez el mismo gasto para ver que no se repita
-    assert_eq!(repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 0);
+    assert_eq!(
+        repo.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(),
+        0
+    );
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
 
     // Probamos montos con mas decimales de los que permite cada moneda
-    for (id, monto) in [
-        (&cta, "0.000000001"),
-        (&usdt, "0.001"),
-        (&cta, "-1.00"),
-    ] {
+    for (id, monto) in [(&cta, "0.000000001"), (&usdt, "0.001"), (&cta, "-1.00")] {
         let resp = ejecutar_registrar_movimiento_con_puertos(
             &mut repo,
             RegistrarMovimiento {
@@ -5017,8 +4986,16 @@ fn montos_con_varios_decimales_en_sqlite() {
 
     let cuentas = ejecutar_listar_cuentas(&repo).unwrap();
 
-    let a = cuentas.cuentas.iter().find(|c| c.id() == cta.as_str()).unwrap();
-    let b = cuentas.cuentas.iter().find(|c| c.id() == usdt.as_str()).unwrap();
+    let a = cuentas
+        .cuentas
+        .iter()
+        .find(|c| c.id() == cta.as_str())
+        .unwrap();
+    let b = cuentas
+        .cuentas
+        .iter()
+        .find(|c| c.id() == usdt.as_str())
+        .unwrap();
 
     assert_eq!(a.saldo().cantidad(), Decimal::new(10012345676, 8));
     assert_eq!(b.saldo().cantidad(), Decimal::new(9999, 2));
@@ -5078,7 +5055,11 @@ fn fechas_de_cuentas_y_transferencias_anteriores() {
         };
 
         let resp = registrar_transferencia_local(
-            &mut repo, datos.clone(), "prueba", &RELOJ, &GeneradorUuid,
+            &mut repo,
+            datos.clone(),
+            "prueba",
+            &RELOJ,
+            &GeneradorUuid,
         );
 
         if anterior {
@@ -5091,9 +5072,8 @@ fn fechas_de_cuentas_y_transferencias_anteriores() {
 
             datos.fecha = "2026-12-01".into();
 
-            registrar_transferencia_local(
-                &mut repo, datos, "prueba", &RELOJ, &GeneradorUuid,
-            ).unwrap();
+            registrar_transferencia_local(&mut repo, datos, "prueba", &RELOJ, &GeneradorUuid)
+                .unwrap();
         }
 
         let eventos = repo.obtener_eventos().unwrap();
@@ -5105,7 +5085,11 @@ fn fechas_de_cuentas_y_transferencias_anteriores() {
         let cuentas = ejecutar_listar_cuentas(&repo).unwrap();
 
         let origen = cuentas.cuentas.iter().find(|c| c.id() == "Origen").unwrap();
-        let destino = cuentas.cuentas.iter().find(|c| c.id() == "Destino").unwrap();
+        let destino = cuentas
+            .cuentas
+            .iter()
+            .find(|c| c.id() == "Destino")
+            .unwrap();
 
         assert_eq!(origen.saldo().cantidad(), Decimal::from(90));
         assert_eq!(destino.saldo().cantidad(), Decimal::from(110));
@@ -5130,7 +5114,9 @@ fn lote_grande_conserva_saldos_y_eventos() {
     }
 
     directo.elegir_categoria_grupo("g1", "Transporte").unwrap();
-    pendiente.elegir_categoria_grupo("g1", "Transporte").unwrap();
+    pendiente
+        .elegir_categoria_grupo("g1", "Transporte")
+        .unwrap();
     directo.elegir_cuenta_grupo("g1", &a).unwrap();
     directo.elegir_cuenta_grupo("g2", &b).unwrap();
 
@@ -5138,7 +5124,11 @@ fn lote_grande_conserva_saldos_y_eventos() {
     let mut partes = Vec::new();
     for i in 0..100_i64 {
         let grupo = if i % 2 == 0 { "g1" } else { "g2" };
-        let fecha = if i % 4 < 2 { "2026-10-01" } else { "2026-10-15" };
+        let fecha = if i % 4 < 2 {
+            "2026-10-01"
+        } else {
+            "2026-10-15"
+        };
 
         partes.push(EventoCambioRecibido {
             id: format!("parte-{i}"),
@@ -5156,8 +5146,14 @@ fn lote_grande_conserva_saldos_y_eventos() {
     }
 
     // En uno se aplican los gastos y en el otro quedan pendientes
-    assert_eq!(directo.aplicar_lote_cambios(100, partes.clone()).unwrap(), 100);
-    assert_eq!(pendiente.aplicar_lote_cambios(100, partes.clone()).unwrap(), 0);
+    assert_eq!(
+        directo.aplicar_lote_cambios(100, partes.clone()).unwrap(),
+        100
+    );
+    assert_eq!(
+        pendiente.aplicar_lote_cambios(100, partes.clone()).unwrap(),
+        0
+    );
     assert_eq!(pendiente.listar_pendientes_aplicar().unwrap().len(), 100);
 
     assert_eq!(pendiente.elegir_cuenta_grupo("g1", &a).unwrap(), 50);
@@ -5181,19 +5177,26 @@ fn lote_grande_conserva_saldos_y_eventos() {
 
         cant += 1;
         let datos: DatosGastoDeGrupoAplicado = serde_json::from_str(&ev.datos_json).unwrap();
-        let categoria = if datos.grupo_id == "g1" { "Transporte" } else { "Otros gastos" };
+        let categoria = if datos.grupo_id == "g1" {
+            "Transporte"
+        } else {
+            "Otros gastos"
+        };
 
         assert_eq!(datos.categoria.as_deref(), Some(categoria));
 
         // Si el gasto era del dia en que se creo la cuenta debe quedar despues de ella
-        let creacion = iniciales.iter().find(|e| {
-            if e.tipo != "CuentaCreada" {
-                return false;
-            }
+        let creacion = iniciales
+            .iter()
+            .find(|e| {
+                if e.tipo != "CuentaCreada" {
+                    return false;
+                }
 
-            let c: DatosCuentaCreada = serde_json::from_str(&e.datos_json).unwrap();
-            c.cuenta_id == datos.cuenta_id
-        }).unwrap();
+                let c: DatosCuentaCreada = serde_json::from_str(&e.datos_json).unwrap();
+                c.cuenta_id == datos.cuenta_id
+            })
+            .unwrap();
 
         let momento = if datos.fecha == "2026-10-01" {
             creacion.momento_registro + chrono::Duration::milliseconds(1)

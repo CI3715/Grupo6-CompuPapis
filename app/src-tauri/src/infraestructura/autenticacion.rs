@@ -186,13 +186,19 @@ pub async fn iniciar_sesion(
         false,
     )
     .await?;
-    let _cambio = app.cambio_libro.try_lock()
+    let _cambio = app
+        .cambio_libro
+        .try_lock()
         .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?;
 
-    let mut guardia = auth.sesion.lock()
+    let mut guardia = auth
+        .sesion
+        .lock()
         .map_err(|_| ErrorAuth::general("No se pudo guardar la sesión."))?;
 
-    let mut repo = app.repo.lock()
+    let mut repo = app
+        .repo
+        .lock()
         .map_err(|_| ErrorAuth::general("No se pudo abrir el libro."))?;
 
     // Abrimos el archivo que le corresponde al usuario que acaba de entrar
@@ -200,7 +206,8 @@ pub async fn iniciar_sesion(
         &app.app_dir,
         &sesion.usuario.id,
         usar_libro_anterior.unwrap_or(false),
-    ).map_err(|e| ErrorAuth::general(&e))?;
+    )
+    .map_err(|e| ErrorAuth::general(&e))?;
 
     *repo = nuevo;
 
@@ -248,11 +255,16 @@ pub fn cerrar_sesion(
     let _bloqueo = if mantener_libro == Some(true) {
         None
     } else {
-        Some(app.cambio_libro.try_lock()
-            .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?)
+        Some(
+            app.cambio_libro
+                .try_lock()
+                .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?,
+        )
     };
 
-    let mut sesion = auth.sesion.lock()
+    let mut sesion = auth
+        .sesion
+        .lock()
         .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))?;
 
     // Vemos si seguimos en la sesion que queremos cerrar
@@ -271,7 +283,9 @@ pub fn cerrar_sesion(
         return Ok(());
     }
 
-    let mut repo = app.repo.lock()
+    let mut repo = app
+        .repo
+        .lock()
         .map_err(|_| ErrorAuth::general("No se pudo abrir el libro."))?;
 
     // Volvemos al libro que usamos sin iniciar sesion

@@ -18,7 +18,7 @@
     "format:check:tauri": "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check",
     "format:check:back": "cargo fmt --manifest-path ../server/Cargo.toml -- --check",
     "format:check": "npm run format:check:front && npm run format:check:tauri && npm run format:check:back",
-    "test": "node --experimental-strip-types tests/money.test.mjs && node --experimental-strip-types tests/division.test.mjs && node --experimental-strip-types tests/social-cache.test.mjs && node --test tests/reconstruir-exportacion.test.mjs && node --experimental-strip-types --test tests/entrega9-elias.test.mjs && node --experimental-strip-types tests/categorias.test.mjs && node --experimental-strip-types --test tests/presupuestos-informes.test.mjs && node --experimental-strip-types --test tests/ux-accesibilidad-e10.test.mjs && node --experimental-strip-types --test tests/navegacion.test.mjs"
+    "test": "node --experimental-strip-types tests/money.test.mjs && node --experimental-strip-types tests/division.test.mjs && node --experimental-strip-types tests/social-cache.test.mjs && node --test tests/reconstruir-exportacion.test.mjs && node --experimental-strip-types --test tests/entrega9-elias.test.mjs && node --experimental-strip-types tests/categorias.test.mjs && node --experimental-strip-types --test tests/presupuestos-informes.test.mjs && node --experimental-strip-types --test tests/ux-accesibilidad-e10.test.mjs && node --experimental-strip-types --test tests/navegacion.test.mjs && node --experimental-strip-types --test tests/graficas-tasas-refresco.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.1",
@@ -35,6 +35,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.5.1",
     "prettier": "^3.9.9",
+    "tsx": "4.23.15",
     "typescript": "^5"
   }
 }

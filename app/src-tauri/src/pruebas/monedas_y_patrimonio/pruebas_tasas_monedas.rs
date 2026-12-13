@@ -720,6 +720,12 @@ pub(crate) fn consultar_fixture_en_fecha(
                 .with_timezone(&chrono::Utc)
                 + chrono::Duration::nanoseconds(indice as i64);
         }
+        if evento.tipo == "CuentaCreada" {
+            let mut datos: serde_json::Value = serde_json::from_str(&evento.datos_json).unwrap();
+            datos["fecha_creacion"] =
+                serde_json::json!(evento.momento_registro.date_naive().to_string());
+            evento.datos_json = datos.to_string();
+        }
         fixture.guardar_evento(&evento).unwrap();
     }
     crate::domain::ejecutar_consultar_patrimonio(

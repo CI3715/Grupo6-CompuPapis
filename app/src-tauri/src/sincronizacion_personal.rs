@@ -931,7 +931,9 @@ impl TransportePorLibro<'_> {
 
         // El libro sin sesion no debe usar lotes de otros libros
         if id.starts_with("libro-") {
-            return Err(ErrorTransporte::ErrorOperacion("El lote pertenece a otro libro.".into()));
+            return Err(ErrorTransporte::ErrorOperacion(
+                "El lote pertenece a otro libro.".into(),
+            ));
         }
 
         Ok(id.to_string())

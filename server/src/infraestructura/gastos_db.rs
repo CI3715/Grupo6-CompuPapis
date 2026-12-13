@@ -193,7 +193,7 @@ pub async fn registrar_con_idempotencia(
         .collect::<Result<_, ErrorGasto>>()?;
     let partes = division::dividir(&datos.monto, &datos.regla, &participantes)
         .map_err(ErrorGasto::Invalido)?;
-    
+
     // Guardamos el monto sin perder los decimales que tenia
     let monto_guardado = crate::montos_db::normalizar_monto(&datos.monto);
     let regla = match datos.regla {

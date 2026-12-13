@@ -3,12 +3,13 @@ use crate::domain::RepositorioEventos;
 use std::path::{Path, PathBuf};
 
 fn ruta_libro(dir: &Path, usuario: &str) -> PathBuf {
-    dir.join("libros").join(usuario).join("cuentas_claras.sqlite")
+    dir.join("libros")
+        .join(usuario)
+        .join("cuentas_claras.sqlite")
 }
 
 fn id_usuario(usuario: &str) -> Result<String, String> {
-    let id = uuid::Uuid::parse_str(usuario)
-        .map_err(|_| "El usuario no es valido.".to_string())?;
+    let id = uuid::Uuid::parse_str(usuario).map_err(|_| "El usuario no es valido.".to_string())?;
 
     Ok(id.simple().to_string())
 }
@@ -30,14 +31,14 @@ fn hay_otro_usuario(repo: &RepositorioSqlite, usuario: Option<&str>) -> Result<b
         for tabla in TABLAS_POR_USUARIO {
             let prefijo = format!("{}_", tabla);
 
-            if let Some(id) = nombre.strip_prefix(&prefijo) {
-                if let Ok(id) = uuid::Uuid::parse_str(id) {
-                    let id = id.simple().to_string();
+            if let Some(id) = nombre.strip_prefix(&prefijo)
+                && let Ok(id) = uuid::Uuid::parse_str(id)
+            {
+                let id = id.simple().to_string();
 
-                    // Vemos si la tabla es de otro usuario
-                    if usuario != Some(id.as_str()) {
-                        return Ok(true);
-                    }
+                // Vemos si la tabla es de otro usuario
+                if usuario != Some(id.as_str()) {
+                    return Ok(true);
                 }
             }
         }
@@ -52,7 +53,8 @@ fn hay_datos_sociales_anteriores(repo: &RepositorioSqlite) -> Result<bool, Strin
     // Vemos las tablas que se usaban antes de separar los usuarios
     for tabla in TABLAS_POR_USUARIO {
         let sql = format!("SELECT COUNT(*) FROM {}", tabla);
-        let cant: i64 = conn.query_row(&sql, [], |fila| fila.get(0))
+        let cant: i64 = conn
+            .query_row(&sql, [], |fila| fila.get(0))
             .map_err(|e| e.to_string())?;
 
         // Con que una tenga datos ya sabemos que el libro no esta vacio
@@ -66,7 +68,10 @@ fn hay_datos_sociales_anteriores(repo: &RepositorioSqlite) -> Result<bool, Strin
 
 impl RepositorioSqlite {
     pub fn directorio_libro(&self) -> PathBuf {
-        self.ruta_db.parent().unwrap_or(Path::new(".")).to_path_buf()
+        self.ruta_db
+            .parent()
+            .unwrap_or(Path::new("."))
+            .to_path_buf()
     }
 
     pub fn usuario_libro(&self) -> Option<&str> {
@@ -106,8 +111,7 @@ impl RepositorioSqlite {
 
             // Vemos si podemos leer los eventos del libro viejo
             let eventos = base.obtener_eventos()?;
-            crate::domain::validar_proyeccion_eventos(&eventos)
-                .map_err(|e| e.mensaje)?;
+            crate::domain::validar_proyeccion_eventos(&eventos).map_err(|e| e.mensaje)?;
 
             // Asociamos los datos que aun no tienen usuario
             if hay_datos_sociales_anteriores(&base)? {

@@ -80,15 +80,25 @@ pub struct RespuestaCambiosServidor {
 fn repo_usuario<'a>(
     state: &AppState,
     auth: &'a AuthState,
-) -> Result<(std::sync::MutexGuard<'a, Option<SesionLocal>>, RepositorioSqlite), ErrorDominio> {
-    let sesion = auth.sesion_actual()
+) -> Result<
+    (
+        std::sync::MutexGuard<'a, Option<SesionLocal>>,
+        RepositorioSqlite,
+    ),
+    ErrorDominio,
+> {
+    let sesion = auth
+        .sesion_actual()
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
 
     // No cambiamos de usuario mientras se trabaja con su repositorio
-    let guardia = auth.proteger_sesion(&sesion)
+    let guardia = auth
+        .proteger_sesion(&sesion)
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
 
-    let repo = state.repo.lock()
+    let repo = state
+        .repo
+        .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
         .para_usuario(&sesion.usuario_id)
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
@@ -104,7 +114,8 @@ pub fn vincular_datos_anteriores(
     let sesion = auth
         .sesion_actual()
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
-    let _sesion = auth.proteger_sesion(&sesion)
+    let _sesion = auth
+        .proteger_sesion(&sesion)
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
     state
         .repo
@@ -120,8 +131,7 @@ pub fn obtener_ultima_sincronizacion(
     auth: State<'_, AuthState>,
 ) -> Result<Option<String>, ErrorDominio> {
     let (_sesion, repo) = repo_usuario(&state, &auth)?;
-    repo
-        .obtener_ultima_sincronizacion()
+    repo.obtener_ultima_sincronizacion()
         .map_err(|e| ErrorDominio::nuevo("general", &e))
 }
 
@@ -229,9 +239,12 @@ pub async fn sincronizar(
         .sesion_actual()
         .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
     let repo = {
-        let _sesion = auth.proteger_sesion(&sesion)
+        let _sesion = auth
+            .proteger_sesion(&sesion)
             .map_err(|e| ErrorDominio::nuevo(&e.campo, &e.mensaje))?;
-        state.repo.lock()
+        state
+            .repo
+            .lock()
             .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
             .para_usuario(&sesion.usuario_id)
             .map_err(|e| ErrorDominio::nuevo("general", &e))?
@@ -452,7 +465,7 @@ async fn sincronizar_con_cliente_con_sesion<C: ClienteSocial>(
             break;
         }
     }
-    
+
     let _sesion = proteger_sesion(sesion)?;
     let ultima_sync = {
         let repo = repo
@@ -1022,20 +1035,17 @@ mod pruebas_motor {
         use crate::domain::RepositorioEventos;
         use tauri::Manager;
 
-        let dir = std::env::temp_dir().join(
-            format!("prueba-sesion-{}", Uuid::new_v4())
-        );
+        let dir = std::env::temp_dir().join(format!("prueba-sesion-{}", Uuid::new_v4()));
 
         let usuario = Uuid::new_v4().to_string();
 
-        let mut repo = RepositorioSqlite::abrir_libro_usuario(
-            &dir, &usuario, false,
-        ).unwrap();
+        let mut repo = RepositorioSqlite::abrir_libro_usuario(&dir, &usuario, false).unwrap();
 
         // Creamos una cuenta para ver si se conserva al cambiar de sesion
         crate::domain::ejecutar_crear_cuenta(
             &mut repo, "Banco", "banco", "USD", "100.00", "prueba",
-        ).unwrap();
+        )
+        .unwrap();
 
         let antes = repo.obtener_eventos().unwrap();
         let dispositivo_id = repo.dispositivo_id().unwrap();
@@ -1065,7 +1075,9 @@ mod pruebas_motor {
         // Tratamos de cerrar la sesion con el id que teniamos de antes
         for mantener in [true, false] {
             let resp = crate::autenticacion::cerrar_sesion(
-                auth.clone(), state.clone(), Some(mantener),
+                auth.clone(),
+                state.clone(),
+                Some(mantener),
                 Some("anterior".into()),
             );
 
@@ -1074,31 +1086,35 @@ mod pruebas_motor {
             assert_eq!(error.campo, "sesion_cambiada");
             assert_eq!(auth.sesion_actual().unwrap().id_sesion, "nueva");
 
-            assert_eq!(
-                state.repo.lock().unwrap().obtener_eventos().unwrap(),
-                antes
-            );
+            assert_eq!(state.repo.lock().unwrap().obtener_eventos().unwrap(), antes);
         }
 
         // Cerramos la sesion que estamos usando
         crate::autenticacion::cerrar_sesion(
-            auth.clone(), state.clone(), Some(false),
+            auth.clone(),
+            state.clone(),
+            Some(false),
             Some("nueva".into()),
-        ).unwrap();
+        )
+        .unwrap();
 
         assert!(auth.sesion_actual().is_err());
-        assert!(state.repo.lock().unwrap().obtener_eventos().unwrap().is_empty());
+        assert!(
+            state
+                .repo
+                .lock()
+                .unwrap()
+                .obtener_eventos()
+                .unwrap()
+                .is_empty()
+        );
 
         // El libro del usuario debe seguir guardado
-        let repo = RepositorioSqlite::abrir_libro_usuario(
-            &dir, &usuario, false,
-        ).unwrap();
+        let repo = RepositorioSqlite::abrir_libro_usuario(&dir, &usuario, false).unwrap();
 
         assert_eq!(repo.obtener_eventos().unwrap(), antes);
 
         drop(repo);
-        drop(state);
-        drop(auth);
         drop(app);
 
         let _ = std::fs::remove_dir_all(dir);

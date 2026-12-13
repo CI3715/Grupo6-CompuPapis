@@ -25,6 +25,8 @@ interface AppShellProps {
   estadoServidor: string;
   probandoServidor: boolean;
   onProbarServidor: () => void;
+  refrescandoVista?: boolean;
+  onRefrescarVista?: () => void;
   children: ReactNode;
 }
 
@@ -301,6 +303,8 @@ export default function AppShell({
   estadoServidor,
   probandoServidor,
   onProbarServidor,
+  refrescandoVista,
+  onRefrescarVista,
   children,
 }: AppShellProps) {
   useEffect(() => {
@@ -471,6 +475,21 @@ export default function AppShell({
           </div>
 
           <div className="app-topbar-actions">
+            {onRefrescarVista && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={refrescandoVista}
+                aria-busy={refrescandoVista}
+                aria-label="Refrescar vista actual"
+                onClick={onRefrescarVista}
+              >
+                <IconoSync girando={refrescandoVista} />
+                <span className="hide-xs">
+                  {refrescandoVista ? "Refrescando…" : "Refrescar"}
+                </span>
+              </button>
+            )}
             {usuario ? (
               <>
                 {sincronizacion && (

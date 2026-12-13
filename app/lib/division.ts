@@ -49,9 +49,18 @@ export function dividirGasto(
         (regla === "iguales" ? BigInt(orden.length) : BigInt("10000")),
   );
   let residuo = total - partes.reduce((a, b) => a + b, BigInt("0"));
+
   return orden.map((p, i) => {
-    const extra = residuo > BigInt("0");
-    if (extra) residuo--;
+    // En repartos porcentuales, un participante con 0 %
+    // no puede recibir céntimos de redondeo.
+    const elegible = regla !== "porcentajes" || valores[i] > BigInt("0");
+
+    const extra = elegible && residuo > BigInt("0");
+
+    if (extra) {
+      residuo--;
+    }
+
     return {
       ...p,
       monto: mostrar(partes[i] + (extra ? BigInt("1") : BigInt("0"))),

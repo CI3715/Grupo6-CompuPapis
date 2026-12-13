@@ -230,7 +230,8 @@ fn crear_moneda(
         }
     };
 
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     let moneda = tasas_monedas::ejecutar_crear_moneda(
@@ -250,7 +251,6 @@ fn crear_moneda(
 }
 
 #[allow(clippy::too_many_arguments)]
-
 #[tauri::command]
 fn registrar_tasa(
     state: State<'_, AppState>,
@@ -272,7 +272,8 @@ fn registrar_tasa(
         }
     };
 
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     tasas_monedas::registrar_tasa_desde_entrada(
@@ -377,7 +378,8 @@ fn eliminar_tasa(state: State<'_, AppState>, tasa_id: String) -> Result<(), Erro
         }
     };
 
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     tasas_monedas::ejecutar_eliminar_tasa(
@@ -417,7 +419,8 @@ fn cambiar_moneda_base(state: State<'_, AppState>, codigo: String) -> Result<Str
         }
     }
 
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     let resp = tasas_monedas::ejecutar_cambiar_moneda_base(
@@ -475,7 +478,8 @@ fn crear_cuenta(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     ejecutar_crear_cuenta_con_puertos(
@@ -606,7 +610,8 @@ fn crear_categoria(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     ejecutar_crear_categoria_con_puertos(
@@ -650,7 +655,8 @@ fn crear_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica(
@@ -674,7 +680,8 @@ fn renombrar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::categorias::renombrar_categoria_jerarquica(
@@ -685,6 +692,7 @@ fn renombrar_categoria_jerarquica(
         &RelojSistema,
         &GeneradorUuid,
     )
+}
 
 #[tauri::command]
 fn archivar_categoria_jerarquica(
@@ -695,7 +703,8 @@ fn archivar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::categorias::archivar_categoria_jerarquica(
@@ -716,7 +725,8 @@ fn eliminar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::categorias::eliminar_categoria_jerarquica(
@@ -741,7 +751,8 @@ fn definir_presupuesto(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::presupuestos::definir_presupuesto(
@@ -769,7 +780,8 @@ fn cambiar_presupuesto(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::presupuestos::cambiar_presupuesto(
@@ -794,7 +806,8 @@ fn quitar_presupuesto(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::presupuestos::quitar_presupuesto(
@@ -991,7 +1004,8 @@ fn registrar_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     cuentas_claras_aplicacion::avisos_presupuesto::registrar_movimiento_con_avisos(
@@ -1021,7 +1035,8 @@ fn corregir_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo = repo.dispositivo_id()
+    let dispositivo = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     ejecutar_corregir_movimiento_con_puertos(
@@ -1042,13 +1057,16 @@ pub(crate) fn ruta_respaldo_sugerida_con_estado(
     state: &AppState,
     cifrado: bool,
 ) -> Result<String, ErrorDominio> {
-    let repo = state.repo.lock()
+    let repo = state
+        .repo
+        .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "No se pudo abrir el libro."))?;
 
     let fecha = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let ext = if cifrado { "ccbackup" } else { "ndjson" };
 
-    let ruta = repo.directorio_libro()
+    let ruta = repo
+        .directorio_libro()
         .join("respaldos")
         .join(format!("cuentas-claras-{fecha}.{ext}"));
 
@@ -1056,7 +1074,10 @@ pub(crate) fn ruta_respaldo_sugerida_con_estado(
 }
 
 #[tauri::command]
-fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> Result<String, ErrorDominio> {
+fn ruta_respaldo_sugerida(
+    state: State<'_, AppState>,
+    cifrado: bool,
+) -> Result<String, ErrorDominio> {
     ruta_respaldo_sugerida_con_estado(&state, cifrado)
 }
 
@@ -1074,8 +1095,10 @@ pub(crate) async fn exportar_copia_seguridad_con_estado(
             "Indica la ruta donde guardar el archivo de copia de seguridad.",
         ));
     }
-    let guardia = state.cambio_libro.clone().try_lock_owned()
-        .map_err(|_| ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso."))?;
+    let guardia =
+        state.cambio_libro.clone().try_lock_owned().map_err(|_| {
+            ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso.")
+        })?;
     let repo_clon = state
         .repo
         .lock()
@@ -1137,8 +1160,10 @@ pub(crate) async fn importar_copia_seguridad_con_estado(
             "Indica la ruta del archivo de copia de seguridad a importar.",
         ));
     }
-    let guardia = state.cambio_libro.clone().try_lock_owned()
-        .map_err(|_| ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso."))?;
+    let guardia =
+        state.cambio_libro.clone().try_lock_owned().map_err(|_| {
+            ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso.")
+        })?;
     let mut repo_clon = state
         .repo
         .lock()
@@ -1216,7 +1241,8 @@ fn obtener_config_sync_personal(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo_id = repo.dispositivo_id()
+    let dispositivo_id = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&dispositivo_id);
@@ -1237,7 +1263,8 @@ fn guardar_config_sync_personal(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo_id = repo.dispositivo_id()
+    let dispositivo_id = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&dispositivo_id);
@@ -1262,7 +1289,8 @@ fn limpiar_config_sync_personal(state: State<'_, AppState>) -> Result<(), ErrorD
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let dispositivo_id = repo.dispositivo_id()
+    let dispositivo_id = repo
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&dispositivo_id);
@@ -1273,15 +1301,18 @@ fn limpiar_config_sync_personal(state: State<'_, AppState>) -> Result<(), ErrorD
 async fn sincronizar_personal_ahora(
     state: State<'_, AppState>,
 ) -> Result<sincronizacion_personal::InformeSyncPersonal, ErrorDominio> {
-    let guardia = state.cambio_libro.clone().try_lock_owned()
-        .map_err(|_| ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso."))?;
+    let guardia =
+        state.cambio_libro.clone().try_lock_owned().map_err(|_| {
+            ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso.")
+        })?;
     let mut repo_clon = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
         .clone();
     let app_dir = repo_clon.directorio_libro();
-    let dispositivo_id = repo_clon.dispositivo_id()
+    let dispositivo_id = repo_clon
+        .dispositivo_id()
         .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     tokio::task::spawn_blocking(move || {
@@ -1339,8 +1370,8 @@ pub fn run() {
             let dispositivo_id = repo
                 .dispositivo_id()
                 .expect("No se pudo obtener el identificador del dispositivo");
-            let repo = RepositorioSqlite::abrir_libro_activo(&app_dir)
-                .map_err(std::io::Error::other)?;
+            let repo =
+                RepositorioSqlite::abrir_libro_activo(&app_dir).map_err(std::io::Error::other)?;
 
             app.manage(AppState {
                 repo: Mutex::new(repo),

@@ -26,8 +26,9 @@ export default function InformeEvolucionPantalla({
     error: string | null;
   } | null>(null);
 
+  const [recargaLocal, setRecargaLocal] = useState(0);
   const rangoValido = validarRango(filtros.desde, filtros.hasta) === null;
-  const clave = `${filtros.desde}|${filtros.hasta}|${filtros.cuentaId ?? ""}`;
+  const clave = `${filtros.desde}|${filtros.hasta}|${filtros.cuentaId ?? ""}|${recargaLocal}`;
 
   useEffect(() => {
     if (!rangoValido) return;
@@ -162,6 +163,7 @@ export default function InformeEvolucionPantalla({
       <AvisoTasasFaltantes
         titulo="Algunos meses no se dibujan porque falta una tasa:"
         avisos={avisos}
+        onTasaRegistrada={() => setRecargaLocal((v) => v + 1)}
       />
 
       {sinConvertir.length > 0 && (

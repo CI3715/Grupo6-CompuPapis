@@ -12,14 +12,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-#[path = "sqlite_repo/migraciones.rs"]
-mod migraciones;
-#[path = "sqlite_repo/sugerencias.rs"]
-mod sugerencias;
 #[path = "sqlite_repo/integridad.rs"]
 mod integridad;
 #[path = "sqlite_repo/libros.rs"]
 mod libros;
+#[path = "sqlite_repo/migraciones.rs"]
+mod migraciones;
+#[path = "sqlite_repo/sugerencias.rs"]
+mod sugerencias;
 
 const CATEGORIA_GRUPO_POR_DEFECTO: &str =
     cuentas_claras_aplicacion::sugerencias::CATEGORIA_GRUPO_POR_DEFECTO;
@@ -99,8 +99,7 @@ fn monto_parte_grupo(
     monedas: &[crate::domain::Moneda],
 ) -> Result<crate::domain::Monto, String> {
     // Buscamos la moneda entre las que tiene el usuario
-    let moneda = crate::domain::buscar_moneda_en(codigo, monedas)
-        .map_err(|e| e.mensaje)?;
+    let moneda = crate::domain::buscar_moneda_en(codigo, monedas).map_err(|e| e.mensaje)?;
 
     // Leemos el monto sin redondearlo
     let mut cant = rust_decimal::Decimal::from_str_exact(texto)
@@ -116,13 +115,8 @@ fn monto_parte_grupo(
     }
 
     // Vemos que el monto tenga los decimales de su moneda
-    crate::domain::Monto::desde_str_con_moneda(
-        &cant.to_string(),
-        &moneda,
-        "monto",
-        true,
-    )
-    .map_err(|e| e.mensaje)
+    crate::domain::Monto::desde_str_con_moneda(&cant.to_string(), &moneda, "monto", true)
+        .map_err(|e| e.mensaje)
 }
 
 #[derive(Clone)]
@@ -236,15 +230,16 @@ impl RepositorioSqlite {
                 continue;
             }
 
-            let datos = match serde_json::from_str::<crate::domain::DatosCuentaCreada>(&ev.datos_json) {
-                Ok(d) => d,
-                Err(_) => continue,
-            };
+            let datos =
+                match serde_json::from_str::<crate::domain::DatosCuentaCreada>(&ev.datos_json) {
+                    Ok(d) => d,
+                    Err(_) => continue,
+                };
 
             // Si ya tenemos el momento de esa cuenta no lo cambiamos
-            if !momentos.contains_key(&datos.cuenta_id) {
-                momentos.insert(datos.cuenta_id, ev.momento_registro);
-            }
+            momentos
+                .entry(datos.cuenta_id)
+                .or_insert(ev.momento_registro);
         }
 
         momentos
@@ -256,7 +251,8 @@ impl RepositorioSqlite {
 
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
 
-        let filas = stmt.query_map([], |fila| fila.get::<_, Option<String>>(0))
+        let filas = stmt
+            .query_map([], |fila| fila.get::<_, Option<String>>(0))
             .map_err(|e| e.to_string())?;
 
         let mut ids = HashSet::new();
@@ -281,20 +277,18 @@ impl RepositorioSqlite {
         let fecha = NaiveDate::parse_from_str(fecha_gasto, "%Y-%m-%d");
 
         let base = match fecha {
-            Ok(dia) => {
-                match dia.and_hms_opt(0, 0, 0) {
-                    Some(hora) => DateTime::<Utc>::from_naive_utc_and_offset(hora, Utc),
-                    None => Utc::now(),
-                }
-            }
+            Ok(dia) => match dia.and_hms_opt(0, 0, 0) {
+                Some(hora) => DateTime::<Utc>::from_naive_utc_and_offset(hora, Utc),
+                None => Utc::now(),
+            },
             Err(_) => Utc::now(),
         };
 
         // Buscamos cuando se creo la cuenta
-        if let Some(mc) = momentos.get(cuenta_id).copied() {
-            if base <= mc {
-                return mc + chrono::Duration::milliseconds(1);
-            }
+        if let Some(mc) = momentos.get(cuenta_id).copied()
+            && base <= mc
+        {
+            return mc + chrono::Duration::milliseconds(1);
         }
 
         base
@@ -577,10 +571,10 @@ impl RepositorioSqlite {
 
         let usuario = id.simple().to_string();
         // Si el repo ya es de un usuario no lo usamos para otro
-        if let Some(actual) = &self.usuario {
-            if actual != &usuario {
-                return Err("El repositorio pertenece a otro usuario.".into());
-            }
+        if let Some(actual) = &self.usuario
+            && actual != &usuario
+        {
+            return Err("El repositorio pertenece a otro usuario.".into());
         }
 
         let mut conn = self.abrir()?;
@@ -588,17 +582,20 @@ impl RepositorioSqlite {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
-            
-        let propietario: Option<String> = tx.query_row(
-            "SELECT valor FROM config_local WHERE clave = 'libro_propietario'",
-            [],
-            |fila| fila.get(0),
-        ).optional().map_err(|e| e.to_string())?;
 
-        if let Some(propietario) = propietario {
-            if propietario != usuario {
-                return Err("El libro pertenece a otro usuario.".into());
-            }
+        let propietario: Option<String> = tx
+            .query_row(
+                "SELECT valor FROM config_local WHERE clave = 'libro_propietario'",
+                [],
+                |fila| fila.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        if let Some(propietario) = propietario
+            && propietario != usuario
+        {
+            return Err("El libro pertenece a otro usuario.".into());
         }
 
         let legado: i64 = tx.query_row(
@@ -980,7 +977,8 @@ impl RepositorioSqlite {
 
         let (categoria, categoria_id) =
             cuentas_claras_aplicacion::sugerencias::categoria_grupo_con_catalogo(
-                &categorias, guardada.as_deref(),
+                &categorias,
+                guardada.as_deref(),
             );
 
         tx.execute(
@@ -1041,7 +1039,8 @@ impl RepositorioSqlite {
                 continue;
             }
             let monto = monto_parte_grupo(&p.monto_parte, &p.moneda, &monedas)?;
-            let momento_gasto = Self::momento_determinista_gasto_grupo(&momentos, cuenta_id, &p.fecha);
+            let momento_gasto =
+                Self::momento_determinista_gasto_grupo(&momentos, cuenta_id, &p.fecha);
             let datos = crate::domain::DatosGastoDeGrupoAplicado {
                 movimiento_id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-mov", &p.id),
                 cuenta_id: cuenta_id.to_string(),
@@ -1334,9 +1333,11 @@ impl RepositorioSqlite {
             }
 
             let guardada = selecciones.get(grupo).map(String::as_str);
-            let (categoria, id) = cuentas_claras_aplicacion::sugerencias::categoria_grupo_con_catalogo(
-                &categorias, guardada,
-            );
+            let (categoria, id) =
+                cuentas_claras_aplicacion::sugerencias::categoria_grupo_con_catalogo(
+                    &categorias,
+                    guardada,
+                );
 
             ids_categoria_por_grupo.insert(ev.grupo_id.clone(), id);
             categorias_por_grupo.insert(ev.grupo_id.clone(), categoria);
@@ -1408,7 +1409,8 @@ impl RepositorioSqlite {
                     return Err("La moneda de la cuenta no coincide con la del grupo.".into());
                 }
                 let monto = monto_parte_grupo(&ev.monto_parte, &ev.moneda, &monedas)?;
-                let momento_gasto = Self::momento_determinista_gasto_grupo(&momentos, cuenta_id, &ev.fecha);
+                let momento_gasto =
+                    Self::momento_determinista_gasto_grupo(&momentos, cuenta_id, &ev.fecha);
                 let datos = crate::domain::DatosGastoDeGrupoAplicado {
                     movimiento_id: id_derivado_evento_servidor(
                         "cuentas-claras:gasto-grupo-mov",

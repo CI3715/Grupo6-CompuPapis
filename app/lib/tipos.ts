@@ -109,7 +109,19 @@ export interface Tasa {
   destino: string;
   valor: string;
   fecha: string;
+  vigenteDesde?: string | null;
+  vigenteHasta?: string | null;
   fuente: string;
+}
+
+export interface DatosFormularioTasa {
+  origen?: string;
+  destino?: string;
+  valor?: string;
+  fecha?: string;
+  vigenteDesde?: string;
+  vigenteHasta?: string;
+  fuente?: string;
 }
 
 export type TasaUsada = Omit<Tasa, "id">;

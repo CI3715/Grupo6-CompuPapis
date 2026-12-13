@@ -73,8 +73,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requiere PostgreSQL de pruebas"]
     async fn migraciones_monedas_y_precision() {
-        let url = std::env::var("E5_TEST_DATABASE_URL")
-            .expect("Falta E5_TEST_DATABASE_URL");
+        let url = std::env::var("E5_TEST_DATABASE_URL").expect("Falta E5_TEST_DATABASE_URL");
 
         let pool = PgPool::connect(&url).await.unwrap();
 
@@ -173,11 +172,11 @@ mod tests {
             ORDER BY e.posicion
         ";
 
-        let antes: Vec<(String, String, String, String, String, bool)> =
-            sqlx::query_as(consulta)
-                .fetch_all(&mut *tx)
-                .await
-                .unwrap();
+        let antes: Vec<(String, String, String, String, String, bool)> = sqlx::query_as(consulta)
+            .persistent(false)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
 
         assert_eq!(antes.len(), 1);
         assert_eq!(antes[0].2, "12.34");
@@ -191,11 +190,11 @@ mod tests {
             sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
         }
 
-        let despues: Vec<(String, String, String, String, String, bool)> =
-            sqlx::query_as(consulta)
-                .fetch_all(&mut *tx)
-                .await
-                .unwrap();
+        let despues: Vec<(String, String, String, String, String, bool)> = sqlx::query_as(consulta)
+            .persistent(false)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
 
         assert_eq!(antes, despues);
 
@@ -252,11 +251,11 @@ mod tests {
         .await
         .unwrap();
 
-        let datos: Vec<(String, String, String, String, String, bool)> =
-            sqlx::query_as(consulta)
-                .fetch_all(&mut *tx)
-                .await
-                .unwrap();
+        let datos: Vec<(String, String, String, String, String, bool)> = sqlx::query_as(consulta)
+            .persistent(false)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
 
         assert_eq!(datos.len(), 3);
         assert_eq!(datos[0], antes[0]);
@@ -287,11 +286,23 @@ mod tests {
             ("UPDATE gastos SET monto = 10000000000", "23514"),
             ("UPDATE gastos SET monto = 0.000000001", "23514"),
             ("UPDATE gasto_participantes SET monto_parte = -1", "23514"),
-            ("UPDATE gasto_participantes SET monto_parte = 10000000000", "23514"),
-            ("UPDATE gasto_participantes SET monto_parte = 0.000000001", "23514"),
+            (
+                "UPDATE gasto_participantes SET monto_parte = 10000000000",
+                "23514",
+            ),
+            (
+                "UPDATE gasto_participantes SET monto_parte = 0.000000001",
+                "23514",
+            ),
             ("UPDATE eventos_usuario SET monto_parte = -1", "23514"),
-            ("UPDATE eventos_usuario SET monto_parte = 10000000000", "23514"),
-            ("UPDATE eventos_usuario SET monto_parte = 0.000000001", "23514"),
+            (
+                "UPDATE eventos_usuario SET monto_parte = 10000000000",
+                "23514",
+            ),
+            (
+                "UPDATE eventos_usuario SET monto_parte = 0.000000001",
+                "23514",
+            ),
         ];
 
         for (sql, esperado) in consultas {
@@ -300,10 +311,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            let error = sqlx::query(sql)
-                .execute(&mut *tx)
-                .await
-                .unwrap_err();
+            let error = sqlx::query(sql).execute(&mut *tx).await.unwrap_err();
 
             let codigo = error.as_database_error().and_then(|e| e.code());
 
@@ -323,6 +331,7 @@ mod tests {
 
         let final_bd: Vec<(String, String, String, String, String, bool)> =
             sqlx::query_as(consulta)
+                .persistent(false)
                 .fetch_all(&mut *tx)
                 .await
                 .unwrap();
