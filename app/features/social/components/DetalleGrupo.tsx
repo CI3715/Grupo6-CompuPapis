@@ -208,7 +208,7 @@ export default function DetalleGrupo({
         ejecutar={ejecutar}
       />
 
-      <details className="form-card social-wide" key={detalle.id}>
+      <details className="form-card social-wide" key={`exportar-${detalle.id}`}>
         <summary>Exportar resumen de {detalle.nombre}</summary>
 
         <p>El resumen incluye los gastos, las partes y los balances.</p>

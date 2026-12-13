@@ -33,6 +33,13 @@ export function dividirGasto(
   const valores = orden.map((p) =>
     regla === "iguales" ? BigInt("1") : centesimas(p.valor),
   );
+  if (regla !== "iguales" && valores.some((v) => v <= BigInt("0"))) {
+    throw new Error(
+      regla === "porcentajes"
+        ? "Cada participante incluido debe tener un porcentaje mayor a 0 %."
+        : "Cada participante incluido debe tener un monto mayor a 0.00.",
+    );
+  }
   const suma = valores.reduce((a, b) => a + b, BigInt("0"));
   if (regla === "porcentajes" && suma !== BigInt("10000"))
     throw new Error(
@@ -51,12 +58,7 @@ export function dividirGasto(
   let residuo = total - partes.reduce((a, b) => a + b, BigInt("0"));
 
   return orden.map((p, i) => {
-    // En repartos porcentuales, un participante con 0 %
-    // no puede recibir céntimos de redondeo.
-    const elegible = regla !== "porcentajes" || valores[i] > BigInt("0");
-
-    const extra = elegible && residuo > BigInt("0");
-
+    const extra = residuo > BigInt("0");
     if (extra) {
       residuo--;
     }
