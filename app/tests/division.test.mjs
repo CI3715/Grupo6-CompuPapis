@@ -33,33 +33,28 @@ assert.equal(
   dividirGasto("9999999999.99", "iguales", [participantes[0]])[0].monto,
   "9999999999.99",
 );
+assert.throws(
+  () =>
+    dividirGasto("10.00", "porcentajes", [
+      { id: "ana", nombre_usuario: "ana", valor: "0" },
+      { id: "beto", nombre_usuario: "beto", valor: "100" },
+    ]),
+  /mayor a 0 %/,
+);
+assert.throws(
+  () =>
+    dividirGasto("10.00", "porcentajes", [
+      { id: "ana", nombre_usuario: "ana", valor: "0.00001" },
+      { id: "beto", nombre_usuario: "beto", valor: "99.99999" },
+    ]),
+  /hasta dos decimales/,
+);
+assert.throws(
+  () =>
+    dividirGasto("10.00", "montos_fijos", [
+      { id: "ana", nombre_usuario: "ana", valor: "0.00" },
+      { id: "beto", nombre_usuario: "beto", valor: "10.00" },
+    ]),
+  /mayor a 0\.00/,
+);
 console.log("Vista previa de división: pruebas aprobadas.");
-
-// Un participante con 0 % nunca recibe céntimos residuales.
-const repartoConCero = dividirGasto("0.01", "porcentajes", [
-  { id: "ana", nombre_usuario: "ana", valor: "0" },
-  { id: "beto", nombre_usuario: "beto", valor: "33.33" },
-  { id: "carla", nombre_usuario: "carla", valor: "66.67" },
-]);
-
-assert.deepEqual(
-  repartoConCero.map((p) => ({
-    usuario: p.nombre_usuario,
-    monto: p.monto,
-    residuo: p.residuo,
-  })),
-  [
-    { usuario: "ana", monto: "0.00", residuo: false },
-    { usuario: "beto", monto: "0.01", residuo: true },
-    { usuario: "carla", monto: "0.00", residuo: false },
-  ],
-);
-
-// La suma sigue siendo exactamente 0.01.
-assert.equal(
-  repartoConCero.reduce(
-    (total, p) => total + BigInt(p.monto.replace(".", "")),
-    0n,
-  ),
-  1n,
-);
