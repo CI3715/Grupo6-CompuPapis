@@ -361,7 +361,9 @@ export default function FormularioMovimiento({
               value={fechaMovimiento}
               required
               onChange={setFechaMovimiento}
-              className={errorMovimiento?.campo === "fecha" ? "input-error" : ""}
+              className={
+                errorMovimiento?.campo === "fecha" ? "input-error" : ""
+              }
             />
           </div>
         </div>

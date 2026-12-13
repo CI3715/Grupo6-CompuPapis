@@ -2,10 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import {
-  formatearFecha,
-  obtenerFechaLocalInicial,
-} from "@/lib/utilidades";
+import { formatearFecha, obtenerFechaLocalInicial } from "@/lib/utilidades";
 
 import styles from "./SelectorFecha.module.css";
 
@@ -56,7 +53,9 @@ const MESES_LARGOS = [
 
 const DIAS_SEMANA = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];
 
-function parsearIso(iso: string): { anio: number; mes: number; dia: number } | null {
+function parsearIso(
+  iso: string,
+): { anio: number; mes: number; dia: number } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
   if (!m) return null;
   const anio = Number(m[1]);
@@ -99,11 +98,12 @@ export default function SelectorFecha({
   const valorActual = esControlado ? value : valorInterno;
 
   const [hoyLocal] = useState(obtenerFechaLocalInicial);
-  const baseInicial = parsearIso(valorActual) ?? parsearIso(max || hoyLocal) ?? {
-    anio: new Date().getFullYear(),
-    mes: new Date().getMonth() + 1,
-    dia: new Date().getDate(),
-  };
+  const baseInicial = parsearIso(valorActual) ??
+    parsearIso(max || hoyLocal) ?? {
+      anio: new Date().getFullYear(),
+      mes: new Date().getMonth() + 1,
+      dia: new Date().getDate(),
+    };
 
   const [abierto, setAbierto] = useState(false);
   const [modo, setModo] = useState<"dias" | "meses">("dias");
@@ -173,19 +173,25 @@ export default function SelectorFecha({
   const moverMes = (delta: number) => {
     const total = anioVista * 12 + (mesVista - 1) + delta;
     const nuevoAnio = Math.floor(total / 12);
-    const nuevoMes = ((total % 12) + 12) % 12 + 1;
+    const nuevoMes = (((total % 12) + 12) % 12) + 1;
     setAnioVista(nuevoAnio);
     setMesVista(nuevoMes);
   };
 
   const siguienteMesDeshabilitado = (() => {
     const total = anioVista * 12 + (mesVista - 1) + 1;
-    return mesDeshabilitado(Math.floor(total / 12), ((total % 12) + 12) % 12 + 1);
+    return mesDeshabilitado(
+      Math.floor(total / 12),
+      (((total % 12) + 12) % 12) + 1,
+    );
   })();
 
   const anteriorMesDeshabilitado = (() => {
     const total = anioVista * 12 + (mesVista - 1) - 1;
-    return mesDeshabilitado(Math.floor(total / 12), ((total % 12) + 12) % 12 + 1);
+    return mesDeshabilitado(
+      Math.floor(total / 12),
+      (((total % 12) + 12) % 12) + 1,
+    );
   })();
 
   const totalDias = diasEnMes(anioVista, mesVista);
@@ -194,12 +200,18 @@ export default function SelectorFecha({
   const dias = Array.from({ length: totalDias }, (_, i) => i + 1);
 
   const anioReferencia = parsearIso(max || hoyLocal)?.anio ?? anioVista;
-  const anioMax = max ? Number(max.slice(0, 4)) : Math.max(anioReferencia + 5, anioVista + 2);
+  const anioMax = max
+    ? Number(max.slice(0, 4))
+    : Math.max(anioReferencia + 5, anioVista + 2);
   const anioMin = min
     ? Number(min.slice(0, 4))
     : Math.min(anioReferencia - 10, anioVista - 2);
   const aniosDisponibles: number[] = [];
-  for (let a = Math.max(anioMax, anioVista); a >= Math.min(anioMin, anioVista); a -= 1) {
+  for (
+    let a = Math.max(anioMax, anioVista);
+    a >= Math.min(anioMin, anioVista);
+    a -= 1
+  ) {
     aniosDisponibles.push(a);
   }
 
@@ -301,7 +313,11 @@ export default function SelectorFecha({
                 ))}
               </div>
 
-              <div className={styles.daysGrid} role="grid" aria-label="Días del mes">
+              <div
+                className={styles.daysGrid}
+                role="grid"
+                aria-label="Días del mes"
+              >
                 {celdasVacias.map((idx) => (
                   <span key={`vacio-${idx}`} className={styles.emptyCell} />
                 ))}

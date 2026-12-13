@@ -58,7 +58,11 @@
 .scope :global(.grafica-linea) {
   position: relative;
   margin: 0;
-  overflow: hidden;
+  overflow: visible;
+}
+
+.scope :global(.grafica-lienzo) {
+  position: relative;
 }
 
 .scope :global(.grafica-linea-svg) {
@@ -68,10 +72,44 @@
   max-height: 360px;
 }
 
+.scope :global(.grafica-guia) {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
 .scope :global(.grafica-eje) {
   stroke: var(--border-strong);
-  stroke-width: 1;
+  stroke-width: 1.25;
   vector-effect: non-scaling-stroke;
+}
+
+.scope :global(.grafica-eje-cero) {
+  stroke: var(--text-muted);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.scope :global(.grafica-cero-etiqueta) {
+  fill: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.scope :global(.grafica-crosshair) {
+  stroke: var(--brand-primary);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+  stroke-opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.scope :global(.grafica-columna-activa) {
+  fill: var(--brand-primary);
+  fill-opacity: 0.07;
+  pointer-events: none;
 }
 
 .scope :global(.grafica-trazo) {
@@ -81,13 +119,170 @@
   stroke-linejoin: round;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
+  pointer-events: none;
 }
 
 .scope :global(.grafica-punto) {
   fill: var(--bg-card);
   stroke: var(--brand-primary);
-  stroke-width: 2;
+  stroke-width: 2.2;
   vector-effect: non-scaling-stroke;
+  transition: r 0.12s ease;
+}
+
+.scope :global(.grafica-punto-activo) {
+  fill: var(--brand-primary);
+  stroke: var(--bg-card);
+  stroke-width: 2.5;
+}
+
+.scope :global(.grafica-punto-halo) {
+  fill: var(--brand-primary);
+  fill-opacity: 0.16;
+  pointer-events: none;
+}
+
+.scope :global(.grafica-hit) {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.scope :global(.grafica-grupo-normal) {
+  transition: opacity 0.15s ease;
+}
+
+.scope :global(.grafica-grupo-atenuado) {
+  opacity: 0.38;
+  transition: opacity 0.15s ease;
+}
+
+.scope :global(.grafica-tooltip) {
+  position: absolute;
+  top: 6px;
+  z-index: 20;
+  pointer-events: none;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  padding: 9px 12px;
+  min-width: 152px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scope :global(.grafica-tooltip-flujo) {
+  min-width: 196px;
+}
+
+.scope :global(.grafica-tooltip-mes) {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.scope :global(.grafica-tooltip-valor) {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.scope :global(.grafica-tooltip-delta) {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.scope :global(.grafica-tooltip-delta-pos) {
+  color: #059669;
+}
+
+.scope :global(.grafica-tooltip-delta-neg) {
+  color: #e11d48;
+}
+
+.scope :global(.grafica-tooltip-alerta) {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning-text);
+}
+
+.scope :global(.grafica-tooltip-filas) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.scope :global(.grafica-tooltip-fila) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scope :global(.grafica-tooltip-fila-neto) {
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.scope :global(.grafica-tooltip-lbl) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.scope :global(.grafica-dot) {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.scope :global(.grafica-dot-ingreso) {
+  background-color: #10b981;
+}
+
+.scope :global(.grafica-dot-gasto) {
+  background-color: #f43f5e;
+}
+
+.scope :global(.grafica-dot-neto) {
+  background-color: var(--brand-primary);
+}
+
+.scope :global(.grafica-tooltip-num-ingreso) {
+  color: #059669;
+  font-weight: 700;
+}
+
+.scope :global(.grafica-tooltip-num-gasto) {
+  color: #e11d48;
+  font-weight: 700;
+}
+
+.scope :global(.grafica-tooltip-num-neto) {
+  color: var(--brand-primary);
+  font-weight: 800;
+}
+
+.scope :global(.grafica-mes-activo) {
+  color: var(--brand-primary);
+  font-weight: 800;
+}
+
+.scope :global(.grafica-pista-hover) {
+  margin-top: 4px;
 }
 
 .scope :global(.grafica-meses) {
@@ -144,11 +339,13 @@
 }
 
 .scope :global(.grafica-barra-ingreso) {
-  fill: var(--text-success);
+  fill: #10b981;
+  fill-opacity: 0.9;
 }
 
 .scope :global(.grafica-barra-gasto) {
-  fill: var(--text-danger);
+  fill: #f43f5e;
+  fill-opacity: 0.88;
 }
 
 .scope :global(.grafica-leyenda) {
@@ -175,11 +372,11 @@
 }
 
 .scope :global(.grafica-muestra-ingreso) {
-  background-color: var(--text-success);
+  background-color: #10b981;
 }
 
 .scope :global(.grafica-muestra-gasto) {
-  background-color: var(--text-danger);
+  background-color: #f43f5e;
 }
 
 .scope :global(.grafica-muestra-neto) {

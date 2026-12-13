@@ -236,20 +236,14 @@ export default function GraficaHistorialTasas({ grupos }: Props) {
               <label className="form-label" htmlFor="grafica-tasa-desde">
                 Desde
               </label>
-              <SelectorFecha
-                id="grafica-tasa-desde"
-                name="desde"
-              />
+              <SelectorFecha id="grafica-tasa-desde" name="desde" />
             </div>
 
             <div>
               <label className="form-label" htmlFor="grafica-tasa-hasta">
                 Hasta
               </label>
-              <SelectorFecha
-                id="grafica-tasa-hasta"
-                name="hasta"
-              />
+              <SelectorFecha id="grafica-tasa-hasta" name="hasta" />
             </div>
           </div>
 

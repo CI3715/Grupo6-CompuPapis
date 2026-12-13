@@ -86,9 +86,7 @@ export function usePresupuestos() {
         actualizarFechaLocalCache(hoy);
         const mesHoy = mesDesdeFechaIso(hoy);
         setMesActual((prev) => (prev === mesHoy ? prev : mesHoy));
-        setMes((prev) =>
-          prev === "" || prev === mesInicial ? mesHoy : prev,
-        );
+        setMes((prev) => (prev === "" || prev === mesInicial ? mesHoy : prev));
         setMonedaBase(base);
         setMonedas(listaMonedas);
         setCategorias(listaCats);

@@ -336,11 +336,7 @@ export default function CompararPeriodos({ cuentas }: { cuentas: Cuenta[] }) {
               <label className="form-label" htmlFor="comp-cuenta">
                 Cuenta
               </label>
-              <select
-                id="comp-cuenta"
-                name="cuenta"
-                className="form-control"
-              >
+              <select id="comp-cuenta" name="cuenta" className="form-control">
                 <option value="">Todas las cuentas</option>
                 {opciones}
               </select>

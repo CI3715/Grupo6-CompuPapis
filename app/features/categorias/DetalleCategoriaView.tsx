@@ -124,7 +124,10 @@ export default function DetalleCategoriaView({
 
   return (
     <main className="page-view">
-      <section className="hero-card" aria-label={`Detalle de ${categoria.nombre}`}>
+      <section
+        className="hero-card"
+        aria-label={`Detalle de ${categoria.nombre}`}
+      >
         <div className="hero-top">
           <div>
             <span className="hero-eyebrow">
@@ -320,11 +323,7 @@ export default function DetalleCategoriaView({
                     <div className="account-balance-box">
                       <span className="account-balance-label">Monto</span>
                       <span className="account-balance-value">
-                        {formatearMontoLocal(
-                          m.montoVigente,
-                          simbolo,
-                          false,
-                        )}
+                        {formatearMontoLocal(m.montoVigente, simbolo, false)}
                       </span>
                     </div>
                   </article>

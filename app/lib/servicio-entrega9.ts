@@ -50,7 +50,8 @@ export async function consultarSugerenciaCategoria(
   const categoriasEnriquecidas: Categoria[] = categorias.map((cat) => ({
     ...cat,
     nombrePadre:
-      cat.nombrePadre ?? (cat.padreId ? (nombrePorId.get(cat.padreId) ?? null) : null),
+      cat.nombrePadre ??
+      (cat.padreId ? (nombrePorId.get(cat.padreId) ?? null) : null),
   }));
 
   const local = sugerirCategoriaLocal(texto, [], categoriasEnriquecidas);
