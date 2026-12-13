@@ -1,7 +1,7 @@
 "use client";
 
 import { useAppContext } from "@/app/AppProvider";
-import { AuthScreens } from "@/app/authSection";
+import AuthView from "@/features/auth/AuthView";
 
 interface VistaAuthRutaProps {
   vista: "login" | "registro" | "perfil";
@@ -20,7 +20,7 @@ export default function VistaAuthRuta({ vista }: VistaAuthRutaProps) {
 
   return (
     <div className="page-view page-view-auth">
-      <AuthScreens
+      <AuthView
         vista={vistaEfectiva}
         usuario={usuarioSesion}
         onCambiarVista={irAAuth}
