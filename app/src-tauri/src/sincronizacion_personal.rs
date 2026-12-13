@@ -914,6 +914,92 @@ impl TransporteSincronizacion for TransporteGit {
 // CONFIGURACIÓN Y MOTOR DE SINCRONIZACIÓN INCREMENTAL
 // =========================================================
 
+struct TransportePorLibro<'a> {
+    base: &'a mut dyn TransporteSincronizacion,
+    prefijo: Option<String>,
+}
+
+impl TransportePorLibro<'_> {
+    fn nombre_dispositivo(&self, id: &str) -> Result<String, ErrorTransporte> {
+        validar_segmento_seguro(id)?;
+
+        // Si tenemos un usuario le agregamos su prefijo
+        if let Some(prefijo) = &self.prefijo {
+            let nombre = format!("{}{}", prefijo, id);
+            return Ok(nombre);
+        }
+
+        // El libro sin sesion no debe usar lotes de otros libros
+        if id.starts_with("libro-") {
+            return Err(ErrorTransporte::ErrorOperacion("El lote pertenece a otro libro.".into()));
+        }
+
+        Ok(id.to_string())
+    }
+}
+
+impl TransporteSincronizacion for TransportePorLibro<'_> {
+    fn preparar(&mut self) -> Result<(), ErrorTransporte> {
+        self.base.preparar()
+    }
+
+    fn listar_lotes(&self) -> Result<Vec<ReferenciaLote>, ErrorTransporte> {
+        let lotes = self.base.listar_lotes()?;
+        let mut resp = Vec::new();
+
+        // Vamos revisando cada lote
+        for mut lote in lotes {
+            if let Some(prefijo) = &self.prefijo {
+                let id = match lote.dispositivo_id.strip_prefix(prefijo) {
+                    Some(id) => id,
+                    None => continue,
+                };
+
+                if id.is_empty() {
+                    continue;
+                }
+
+                // Quitamos el prefijo y dejamos el id que tenia antes
+                lote.dispositivo_id = id.to_string();
+            } else {
+                // Saltamos los lotes que son de algun usuario
+                if lote.dispositivo_id.starts_with("libro-") {
+                    continue;
+                }
+            }
+
+            resp.push(lote);
+        }
+
+        Ok(resp)
+    }
+
+    fn leer_lote(&self, lote: &ReferenciaLote) -> Result<Vec<u8>, ErrorTransporte> {
+        let mut copia = lote.clone();
+        let id = self.nombre_dispositivo(&lote.dispositivo_id)?;
+
+        copia.dispositivo_id = id;
+
+        self.base.leer_lote(&copia)
+    }
+
+    fn escribir_lote(
+        &mut self,
+        dispositivo_id: &str,
+        nombre_archivo: &str,
+        contenido: &[u8],
+    ) -> Result<(), ErrorTransporte> {
+        // Buscamos donde tenemos que guardar el lote
+        let id = self.nombre_dispositivo(dispositivo_id)?;
+
+        self.base.escribir_lote(&id, nombre_archivo, contenido)
+    }
+
+    fn publicar(&mut self, mensaje: &str) -> Result<ResultadoPublicacion, ErrorTransporte> {
+        self.base.publicar(mensaje)
+    }
+}
+
 /// Sincroniza lotes cifrados en cuatro pasos usando el puerto de cifrado, RelojSistema y GeneradorUuid.
 pub fn ejecutar_sincronizacion_personal_con_cifrador(
     repo: &mut RepositorioSqlite,
@@ -922,11 +1008,29 @@ pub fn ejecutar_sincronizacion_personal_con_cifrador(
     destino_clave: &str,
     frase: &str,
 ) -> Result<InformeSyncPersonal, ErrorDominio> {
+    let mut clave = destino_clave.to_string();
+    let mut prefijo = None;
+
+    // Si tenemos un usuario usamos una clave distinta para su libro
+    if let Some(usuario) = repo.usuario_libro() {
+        let id = format!("{:x}", Sha256::digest(usuario.as_bytes()));
+
+        prefijo = Some(format!("libro-{}-", id));
+
+        let texto = format!("{}:{}", destino_clave, usuario);
+        clave = format!("{:x}", Sha256::digest(texto.as_bytes()));
+    }
+
+    let mut transporte_libro = TransportePorLibro {
+        base: transporte,
+        prefijo,
+    };
+
     ejecutar_sincronizacion_personal_con_puertos(
         repo,
-        transporte,
+        &mut transporte_libro,
         cifrador,
-        destino_clave,
+        &clave,
         frase,
         &crate::RelojSistema,
         &crate::GeneradorUuid,

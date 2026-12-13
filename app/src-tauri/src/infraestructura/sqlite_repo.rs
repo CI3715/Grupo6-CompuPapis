@@ -6,7 +6,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use cuentas_claras_aplicacion::sincronizacion_personal::{
     CLAVE_ULTIMA_SYNC, ConflictoSync, conflictos_con_estado, conflictos_para_guardar,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex};
 mod migraciones;
 #[path = "sqlite_repo/sugerencias.rs"]
 mod sugerencias;
-
 #[path = "sqlite_repo/integridad.rs"]
 mod integridad;
+#[path = "sqlite_repo/libros.rs"]
+mod libros;
 
 const CATEGORIA_GRUPO_POR_DEFECTO: &str =
     cuentas_claras_aplicacion::sugerencias::CATEGORIA_GRUPO_POR_DEFECTO;
@@ -536,6 +537,18 @@ impl RepositorioSqlite {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
+            
+        let propietario: Option<String> = tx.query_row(
+            "SELECT valor FROM config_local WHERE clave = 'libro_propietario'",
+            [],
+            |fila| fila.get(0),
+        ).optional().map_err(|e| e.to_string())?;
+
+        if let Some(propietario) = propietario {
+            if propietario != usuario {
+                return Err("El libro pertenece a otro usuario.".into());
+            }
+        }
 
         let legado: i64 = tx.query_row(
             "SELECT (SELECT COUNT(*) FROM cuentas_grupos) + (SELECT COUNT(*) FROM monedas_grupos) + (SELECT COUNT(*) FROM pendientes_aplicar) + (SELECT COUNT(*) FROM cola_gastos) + (SELECT COUNT(*) FROM estado_sincronizacion) + (SELECT COUNT(*) FROM categorias_grupos)",

@@ -170,6 +170,7 @@ pub async fn registrar_usuario(
 pub async fn iniciar_sesion(
     correo: String,
     password: String,
+    usar_libro_anterior: Option<bool>,
     state: State<'_, super::PingState>,
     auth: State<'_, AuthState>,
     app: State<'_, super::AppState>,
@@ -183,10 +184,26 @@ pub async fn iniciar_sesion(
         false,
     )
     .await?;
-    *auth
-        .sesion
-        .lock()
-        .map_err(|_| ErrorAuth::general("No se pudo guardar la sesión."))? = Some(SesionLocal {
+    let _cambio = app.cambio_libro.try_lock()
+        .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?;
+
+    let mut guardia = auth.sesion.lock()
+        .map_err(|_| ErrorAuth::general("No se pudo guardar la sesión."))?;
+
+    let mut repo = app.repo.lock()
+        .map_err(|_| ErrorAuth::general("No se pudo abrir el libro."))?;
+
+    // Abrimos el archivo que le corresponde al usuario que acaba de entrar
+    let nuevo = crate::sqlite_repo::RepositorioSqlite::abrir_libro_usuario(
+        &app.app_dir,
+        &sesion.usuario.id,
+        usar_libro_anterior.unwrap_or(false),
+    ).map_err(|e| ErrorAuth::general(&e))?;
+
+    *repo = nuevo;
+
+    // Guardamos la sesion cuando ya tenemos su libro abierto
+    *guardia = Some(SesionLocal {
         token: sesion.token,
         usuario_id: sesion.usuario.id.clone(),
     });
@@ -217,10 +234,39 @@ pub async fn obtener_perfil(
 }
 
 #[tauri::command]
-pub fn cerrar_sesion(auth: State<'_, AuthState>) -> Result<(), ErrorAuth> {
-    *auth
-        .sesion
-        .lock()
-        .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))? = None;
+pub fn cerrar_sesion(
+    auth: State<'_, AuthState>,
+    app: State<'_, super::AppState>,
+    mantener_libro: Option<bool>,
+) -> Result<(), ErrorAuth> {
+    // Si solo vencio la sesion no cambiamos el libro
+    if mantener_libro == Some(true) {
+        let mut sesion = auth.sesion.lock()
+            .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))?;
+
+        *sesion = None;
+
+        return Ok(());
+    }
+
+    // Vemos si podemos cambiar de libro
+    let _bloqueo = app.cambio_libro.try_lock()
+        .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?;
+
+    let mut sesion = auth.sesion.lock()
+        .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))?;
+
+    let mut repo = app.repo.lock()
+        .map_err(|_| ErrorAuth::general("No se pudo abrir el libro."))?;
+
+    // Buscamos el libro que usamos sin iniciar sesion
+    let libro = crate::sqlite_repo::RepositorioSqlite::abrir_libro_sin_sesion(&app.app_dir)
+        .map_err(|e| ErrorAuth::general(&e))?;
+
+    *repo = libro;
+
+    // Cerramos la sesion despues de cambiar el libro
+    *sesion = None;
+
     Ok(())
 }

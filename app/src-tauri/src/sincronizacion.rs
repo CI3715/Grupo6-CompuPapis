@@ -504,6 +504,7 @@ mod pruebas_motor {
             ruta_token_fallback: ruta.clone(),
             app_dir: std::env::temp_dir(),
             dispositivo_id,
+            cambio_libro: Default::default(),
         });
         app.manage(AuthState {
             sesion: Mutex::new(Some(SesionLocal {

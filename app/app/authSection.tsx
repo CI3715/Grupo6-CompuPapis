@@ -173,6 +173,7 @@ export function AuthScreens({
   const [correoLogin, setCorreoLogin] = useState("");
   const [passwordLogin, setPasswordLogin] = useState("");
   const [mostrarPasswordLogin, setMostrarPasswordLogin] = useState(false);
+  const [usarLibroAnterior, setUsarLibroAnterior] = useState(false);
 
   // Estados Registro
   const [nombreUsuario, setNombreUsuario] = useState("");
@@ -325,6 +326,7 @@ export function AuthScreens({
       }>("iniciar_sesion", {
         correo: correoLogin,
         password: passwordLogin,
+        usarLibroAnterior,
       });
 
       const sesionNormalizada: UsuarioSesion = {
@@ -627,7 +629,14 @@ export function AuthScreens({
                   </button>
                 </div>
               </div>
-
+              <label>
+                <input
+                  type="checkbox"
+                  checked={usarLibroAnterior}
+                  onChange={(e) => setUsarLibroAnterior(e.target.checked)}
+                />{" "}
+                Usar el libro anterior (solo si todos sus datos son tuyos)
+              </label>
               <div className="form-actions auth-form-actions">
                 <button
                   type="button"

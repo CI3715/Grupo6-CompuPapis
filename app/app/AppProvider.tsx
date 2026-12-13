@@ -4,10 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -123,64 +125,113 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     AvisoPresupuesto[]
   >([]);
   const [versionSync, setVersionSync] = useState(0);
+  const [versionLibro, setVersionLibro] = useState(0);
+  const versionActual = useRef(0);
 
   // --- PING DEL SERVIDOR ---
   const [estadoServidor, setEstadoServidor] = useState("");
   const [probandoServidor, setProbandoServidor] = useState(false);
 
-  useEffect(() => {
-    const vencimiento = usuarioSesion?.vencimiento ?? usuarioSesion?.expira_en;
-    if (!vencimiento) return;
-    const tiempo = Date.parse(vencimiento);
-    if (!Number.isFinite(tiempo)) return;
-    const timer = window.setTimeout(
-      () => {
-        void invoke("cerrar_sesion").catch(() => undefined);
-        setUsuarioSesion(null);
-        setSesionVencida(true);
-      },
-      Math.max(0, tiempo - Date.now()),
-    );
-    return () => window.clearTimeout(timer);
-  }, [usuarioSesion]);
+  const cambiarLibro = useCallback(() => {
+    versionActual.current++;
+    setVersionLibro(versionActual.current);
 
-  const marcarSesionVencida = useCallback(() => {
-    void invoke("cerrar_sesion").catch(() => undefined);
-    setUsuarioSesion(null);
-    setSesionVencida(true);
+    // No queremos mostrar las cuentas del otro usuario
+    setResumen({ cuentas: [], subtotales: [] });
+    setMonedas([]);
+    setCategorias([]);
+    setAvisosPresupuesto([]);
+    setInformeSyncPersonal(null);
+    setErrorSyncInicio(null);
+    setErrorDatos(null);
+    setVersionSync(v => v + 1);
+    limpiarCacheSocial(() => localStorage);
   }, []);
 
-  const autenticarUsuario = useCallback((u: UsuarioSesion) => {
-    setUsuarioSesion(u);
-    setSesionVencida(false);
-  }, []);
-
-  const cargarDatos = useCallback(async () => {
-    try {
-      const datos = await leerDatosLibro();
-      setResumen(datos.resumen);
-      setMonedas(datos.monedas);
-      setCategorias(datos.categorias);
-      setErrorDatos(null);
-    } catch (err: unknown) {
-      setErrorDatos(normalizarError(err));
+  const cerrarSesion = useCallback(async (vencida: boolean) => {
+    if (versionActual.current !== versionLibro) {
+      return;
     }
-  }, []);
+
+    try {
+      await invoke("cerrar_sesion", { mantenerLibro: vencida });
+    } catch (err: unknown) {
+      if (versionActual.current === versionLibro) {
+        setErrorDatos(normalizarError(err));
+      }
+      return;
+    }
+
+    // Puede que haya entrado otro usuario mientras esperabamos a Rust
+    if (versionActual.current !== versionLibro) {
+      return;
+    }
+
+    setUsuarioSesion(null);
+    setSesionVencida(vencida);
+
+    // Si solo vencio la sesion podemos seguir usando las cuentas
+    if (vencida) {
+      limpiarCacheSocial(() => localStorage);
+      return;
+    }
+
+    cambiarLibro();
+
+    if (vistaAuthDesdeRuta(pathname) === "perfil") {
+      router.push(rutaDePantalla("cuentas"));
+    }
+  }, [versionLibro, cambiarLibro, pathname, router]);
 
   const manejarCerrarSesion = useCallback(async () => {
+    await cerrarSesion(false);
+  }, [cerrarSesion]);
+
+  const marcarSesionVencida = useCallback(() => {
+    if (usuarioSesion !== null) {
+      void cerrarSesion(true);
+    }
+  }, [usuarioSesion, cerrarSesion]);
+
+  useEffect(() => {
+    const fecha = usuarioSesion?.vencimiento ?? usuarioSesion?.expira_en;
+    if (!fecha) return;
+
+    const tiempo = Date.parse(fecha);
+    if (!Number.isFinite(tiempo)) return;
+
+    // Calculamos cuanto falta para que se venza la sesion
+    const falta = Math.max(0, tiempo - Date.now());
+    const timer = window.setTimeout(marcarSesionVencida, falta);
+
+    return () => window.clearTimeout(timer);
+  }, [usuarioSesion, marcarSesionVencida]);
+
+  const autenticarUsuario = useCallback((u: UsuarioSesion) => {
+    cambiarLibro();
+    setUsuarioSesion(u);
+    setSesionVencida(false);
+  }, [cambiarLibro]);
+
+  const cargarDatos = useCallback(async () => {
+    if (versionActual.current !== versionLibro) return;
+
     try {
-      await invoke("cerrar_sesion");
-    } catch {
-      // Incluso sin red, borra la sesión en pantalla
-    } finally {
-      limpiarCacheSocial(() => localStorage);
-      setUsuarioSesion(null);
-      setSesionVencida(false);
-      if (vistaAuthDesdeRuta(pathname) === "perfil") {
-        router.push(rutaDePantalla("cuentas"));
+      const datos = await leerDatosLibro();
+
+      // Solo mostramos los datos si seguimos en el mismo libro
+      if (versionActual.current === versionLibro) {
+        setResumen(datos.resumen);
+        setMonedas(datos.monedas);
+        setCategorias(datos.categorias);
+        setErrorDatos(null);
+      }
+    } catch (err: unknown) {
+      if (versionActual.current === versionLibro) {
+        setErrorDatos(normalizarError(err));
       }
     }
-  }, [pathname, router]);
+  }, [versionLibro]);
 
   const probarServidor = useCallback(async () => {
     setProbandoServidor(true);
@@ -204,47 +255,49 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Carga inicial + sincronización personal al arrancar la aplicación (una sola vez).
+  // Cargamos los datos al abrir la app o al cambiar de libro
   useEffect(() => {
     let activo = true;
+    const vigente = () => activo && versionActual.current === versionLibro;
     leerDatosLibro()
       .then((datos) => {
-        if (!activo) return;
+        if (!vigente()) return;
         setResumen(datos.resumen);
         setMonedas(datos.monedas);
         setCategorias(datos.categorias);
       })
       .catch((err: unknown) => {
-        if (activo) setErrorDatos(normalizarError(err));
+        if (vigente()) setErrorDatos(normalizarError(err));
       });
 
     let temporizadorReintento: ReturnType<typeof setTimeout> | null = null;
     const ejecutarSyncInicio = async (reintentoDisponible: boolean) => {
+      if (!vigente()) return;
       try {
         const cfg = await invoke<EstadoConfigSyncPersonal>(
           "obtener_config_sync_personal",
         );
-        if (!activo || !cfg.configurado) return;
+        if (!vigente() || !cfg.configurado) return;
         const inf = await invoke<InformeSyncPersonal>(
           "sincronizar_personal_ahora",
         );
-        if (!activo) return;
+        if (!vigente()) return;
         setInformeSyncPersonal(inf);
         setErrorSyncInicio(null);
         if (inf.recibidos > 0) {
           try {
             const datos = await leerDatosLibro();
-            if (!activo) return;
+            if (!vigente()) return;
             setResumen(datos.resumen);
             setMonedas(datos.monedas);
             setCategorias(datos.categorias);
             setVersionSync((v) => v + 1);
           } catch (err: unknown) {
-            if (activo) setErrorDatos(normalizarError(err));
+            if (vigente()) setErrorDatos(normalizarError(err));
           }
         }
       } catch (err: unknown) {
-        if (!activo) return;
+        if (!vigente()) return;
         const normalizado = normalizarError(err);
         const esFalloTransitorio =
           reintentoDisponible &&
@@ -267,16 +320,19 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         clearTimeout(temporizadorReintento);
       }
     };
-  }, []);
+  }, [versionLibro]);
 
   const alSincronizar = useCallback(async () => {
     await cargarDatos();
-    setVersionSync((v) => v + 1);
-  }, [cargarDatos]);
+
+    if (versionActual.current === versionLibro) {
+      setVersionSync((v) => v + 1);
+    }
+  }, [cargarDatos, versionLibro]);
 
   const sync = useSincronizacion({
     sesion: Boolean(usuarioSesion),
-    usuarioId: usuarioSesion?.id ?? null,
+    usuarioId: usuarioSesion ? `${usuarioSesion.id}:${versionLibro}` : null,
     onSesionVencida: marcarSesionVencida,
     onSincronizado: alSincronizar,
   });
@@ -311,8 +367,8 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       monedas,
       categorias,
       errorDatos,
-      setErrorDatos,
-      setCategorias,
+      setErrorDatos: (err) => { if (versionActual.current === versionLibro) setErrorDatos(err); },
+      setCategorias: (nodos) => { if (versionActual.current === versionLibro) setCategorias(nodos); },
       cargarDatos,
       obtenerSimbolo,
       usuarioSesion,
@@ -324,7 +380,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       versionSync,
       informeSyncPersonal,
       limpiarErrorSyncInicio,
-      setAvisosPresupuesto,
+      setAvisosPresupuesto: (avisos) => { if (versionActual.current === versionLibro) setAvisosPresupuesto(avisos); },
       irAPantalla,
       irAAuth,
     }),
@@ -346,6 +402,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       limpiarErrorSyncInicio,
       irAPantalla,
       irAAuth,
+      versionLibro,
     ],
   );
 
@@ -389,17 +446,19 @@ export default function AppProvider({ children }: { children: ReactNode }) {
           />
         </div>
 
-        {children}
+        <Fragment key={versionLibro}>
+          {children}
 
-        {mostrarExtrasInformes && (
-          <ExportarInformesCsv key={pantallaActual} cuentas={resumen.cuentas} />
-        )}
-        {mostrarExtrasInformes && (
-          <CompararPeriodos
-            key={`comparacion-${pantallaActual}`}
-            cuentas={resumen.cuentas}
-          />
-        )}
+          {mostrarExtrasInformes && (
+            <ExportarInformesCsv key={pantallaActual} cuentas={resumen.cuentas} />
+          )}
+          {mostrarExtrasInformes && (
+            <CompararPeriodos
+              key={`comparacion-${pantallaActual}`}
+              cuentas={resumen.cuentas}
+            />
+          )}
+        </Fragment>
       </AppShell>
     </AppContext.Provider>
   );

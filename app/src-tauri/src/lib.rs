@@ -102,6 +102,7 @@ pub struct AppState {
     pub ruta_token_fallback: PathBuf,
     pub app_dir: PathBuf,
     pub dispositivo_id: String,
+    pub cambio_libro: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 // Obtiene la fecha y hora UTC del sistema
@@ -993,19 +994,25 @@ fn corregir_movimiento(
 // --- COMANDOS ENTREGA 8: COPIA DE SEGURIDAD Y SINCRONIZACIÓN PERSONAL ---
 
 /// Construye la ruta sugerida para guardar una copia de seguridad.
-pub(crate) fn ruta_respaldo_sugerida_con_estado(state: &AppState, cifrado: bool) -> String {
+pub(crate) fn ruta_respaldo_sugerida_con_estado(
+    state: &AppState,
+    cifrado: bool,
+) -> Result<String, ErrorDominio> {
+    let repo = state.repo.lock()
+        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo abrir el libro."))?;
+
     let fecha = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let ext = if cifrado { "ccbackup" } else { "ndjson" };
-    state
-        .app_dir
+
+    let ruta = repo.directorio_libro()
         .join("respaldos")
-        .join(format!("cuentas-claras-{fecha}.{ext}"))
-        .to_string_lossy()
-        .to_string()
+        .join(format!("cuentas-claras-{fecha}.{ext}"));
+
+    Ok(ruta.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> String {
+fn ruta_respaldo_sugerida(state: State<'_, AppState>, cifrado: bool) -> Result<String, ErrorDominio> {
     ruta_respaldo_sugerida_con_estado(&state, cifrado)
 }
 
@@ -1023,12 +1030,15 @@ pub(crate) async fn exportar_copia_seguridad_con_estado(
             "Indica la ruta donde guardar el archivo de copia de seguridad.",
         ));
     }
+    let guardia = state.cambio_libro.clone().try_lock_owned()
+        .map_err(|_| ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso."))?;
     let repo_clon = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
         .clone();
     tokio::task::spawn_blocking(move || {
+        let _guardia = guardia;
         respaldo::exportar_a_archivo(
             &repo_clon,
             std::path::Path::new(ruta.trim()),
@@ -1083,12 +1093,15 @@ pub(crate) async fn importar_copia_seguridad_con_estado(
             "Indica la ruta del archivo de copia de seguridad a importar.",
         ));
     }
+    let guardia = state.cambio_libro.clone().try_lock_owned()
+        .map_err(|_| ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso."))?;
     let mut repo_clon = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
         .clone();
     tokio::task::spawn_blocking(move || {
+        let _guardia = guardia;
         respaldo::importar_desde_archivo(
             &mut repo_clon,
             std::path::Path::new(ruta.trim()),
@@ -1159,7 +1172,10 @@ fn obtener_config_sync_personal(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&state.dispositivo_id);
+    let dispositivo_id = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
+    let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&dispositivo_id);
     sincronizacion_personal::obtener_estado_config_sync(&*repo, &secretos)
 }
 
@@ -1177,7 +1193,10 @@ fn guardar_config_sync_personal(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&state.dispositivo_id);
+    let dispositivo_id = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
+    let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&dispositivo_id);
     let config = sincronizacion_personal::ConfigSyncPersonal {
         tipo,
         destino,
@@ -1199,7 +1218,10 @@ fn limpiar_config_sync_personal(state: State<'_, AppState>) -> Result<(), ErrorD
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&state.dispositivo_id);
+    let dispositivo_id = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
+    let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&dispositivo_id);
     sincronizacion_personal::limpiar_configuracion_sync(&*repo, &secretos)
 }
 
@@ -1207,15 +1229,19 @@ fn limpiar_config_sync_personal(state: State<'_, AppState>) -> Result<(), ErrorD
 async fn sincronizar_personal_ahora(
     state: State<'_, AppState>,
 ) -> Result<sincronizacion_personal::InformeSyncPersonal, ErrorDominio> {
+    let guardia = state.cambio_libro.clone().try_lock_owned()
+        .map_err(|_| ErrorDominio::nuevo("general", "Ya hay otra operacion del libro en curso."))?;
     let mut repo_clon = state
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?
         .clone();
-    let app_dir = state.app_dir.clone();
-    let dispositivo_id = state.dispositivo_id.clone();
+    let app_dir = repo_clon.directorio_libro();
+    let dispositivo_id = repo_clon.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
 
     tokio::task::spawn_blocking(move || {
+        let _guardia = guardia;
         let secretos = sincronizacion_personal::AlmacenSecretosSo::nuevo(&dispositivo_id);
         sincronizacion_personal::sincronizar_con_destino_configurado(
             &mut repo_clon,
@@ -1269,6 +1295,8 @@ pub fn run() {
             let dispositivo_id = repo
                 .dispositivo_id()
                 .expect("No se pudo obtener el identificador del dispositivo");
+            let repo = RepositorioSqlite::abrir_libro_activo(&app_dir)
+                .map_err(std::io::Error::other)?;
 
             app.manage(AppState {
                 repo: Mutex::new(repo),
@@ -1276,6 +1304,7 @@ pub fn run() {
                 ruta_token_fallback,
                 app_dir,
                 dispositivo_id,
+                cambio_libro: Default::default(),
             });
             Ok(())
         })
@@ -1389,6 +1418,7 @@ mod ping_tests {
             ruta_token_fallback: ruta.clone(),
             app_dir: std::env::temp_dir(),
             dispositivo_id,
+            cambio_libro: Default::default(),
         });
         app.manage(PingState {
             http_client: reqwest::Client::new(),
@@ -1425,6 +1455,7 @@ mod ping_tests {
             ruta_token_fallback: ruta.clone(),
             app_dir: std::env::temp_dir(),
             dispositivo_id,
+            cambio_libro: Default::default(),
         });
         app.manage(PingState {
             http_client: reqwest::Client::new(),

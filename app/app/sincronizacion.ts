@@ -51,7 +51,7 @@ export function useSincronizacion({
       if (usuarioActual.current !== usuarioId) return;
       const e = normalizarError(err);
       if (e.campo === "sesion") callbacks.current.onSesionVencida();
-      else setErrorSync(e.mensaje);
+      else if (e.campo !== "sesion_cambiada") setErrorSync(e.mensaje);
     } finally {
       enCurso.current.delete(usuarioId);
       if (usuarioActual.current === usuarioId) setSincronizando(false);
@@ -83,6 +83,13 @@ export function useSincronizacion({
       };
     }
     let activo = true;
+    queueMicrotask(() => {
+      if (activo) {
+        setUltimaSync(null);
+        setErrorSync("");
+        setSincronizando(false);
+      }
+    });
     void invoke<string | null>("obtener_ultima_sincronizacion")
       .then((fecha) => {
         if (activo) setUltimaSync((actual) => actual ?? fecha);

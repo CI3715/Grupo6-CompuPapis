@@ -265,7 +265,7 @@ pub async fn operacion_social(
             body,
             grupo_id,
             ruta,
-            app_state.app_dir.join("informes"),
+            repo.directorio_libro().join("informes"),
         )
         .await;
         drop(auth.proteger_sesion(&sesion)?);

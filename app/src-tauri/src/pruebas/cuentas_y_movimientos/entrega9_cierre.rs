@@ -81,6 +81,7 @@ fn crear_app_con_sqlite() -> (tauri::App<tauri::test::MockRuntime>, PathBuf) {
         ruta_token_fallback: dir.join(".sesion_token"),
         app_dir: dir.clone(),
         dispositivo_id,
+        cambio_libro: Default::default(),
     });
 
     (app, dir)

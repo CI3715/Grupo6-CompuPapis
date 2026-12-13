@@ -35,6 +35,7 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 029: migraciones de SQLite](029-migraciones-sqlite.md)
 - [ADR 030: empaquetado multiplataforma, actualización de dependencias y distribución AppImage](030-empaquetado-distribucion-appimage.md)
 - [ADR 031: vigencia de las tasas de cambio](031-vigencia-tasas.md)
+- [ADR 032: separacion de los libros personales](032-separacion-libros.md)
 
 ## Documentación técnica complementaria
 

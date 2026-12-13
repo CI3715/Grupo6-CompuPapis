@@ -4554,3 +4554,271 @@ fn informes_con_tasas_vencidas() {
     assert!(resp.periodo2.faltantes.is_empty());
     assert_eq!(repo.obtener_eventos().unwrap(), antes);
 }
+
+#[test]
+fn cada_usuario_tiene_sus_propios_datos() {
+    let dir = LibroPrueba::nuevo();
+    let usuario_a = uuid::Uuid::new_v4().to_string();
+    let usuario_b = uuid::Uuid::new_v4().to_string();
+
+    let mut a = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_a, false,
+    ).unwrap();
+
+    // Creamos una cuenta y la asociamos a un grupo
+    let cta = cuenta(&mut a, "Cuenta de A", "USD");
+
+    a.guardar_moneda_grupo("grupo", "USD").unwrap();
+    a.elegir_cuenta_grupo_verificada("grupo", &cta).unwrap();
+    a.encolar_gasto("clave-a", "grupo", "Comida", "10.00", "{}").unwrap();
+
+    let parte = EventoCambioRecibido {
+        id: "parte-a".into(),
+        cursor: 1,
+        tipo: "gasto_grupo".into(),
+        grupo_id: "grupo".into(),
+        grupo_nombre: "Viaje".into(),
+        gasto_id: "gasto-a".into(),
+        concepto: "Comida".into(),
+        fecha: "2026-11-15".into(),
+        moneda: "USD".into(),
+        monto_parte: "10.00".into(),
+        incluye_centimos_redondeo: false,
+    };
+
+    assert_eq!(a.aplicar_lote_cambios(1, vec![parte.clone()]).unwrap(), 1);
+
+    // Dejamos otra parte pendiente porque no tiene una cuenta asociada
+    let mut pendiente = parte;
+    pendiente.id = "parte-pendiente".into();
+    pendiente.gasto_id = "gasto-pendiente".into();
+    pendiente.grupo_id = "otro-grupo".into();
+    pendiente.cursor = 2;
+
+    a.aplicar_lote_cambios(2, vec![pendiente]).unwrap();
+
+    a.guardar_config_local("destino_prueba", "destino-a").unwrap();
+
+    a.confirmar_publicacion_sync(
+        "destino",
+        &["lote-a".into()],
+        &["evento-a".into()],
+        "2026-11-15T12:00:00Z",
+    ).unwrap();
+
+    let eventos_a = a.obtener_eventos().unwrap();
+
+    // Cambiamos de usuario y vemos que no tenga los datos de A
+    let mut b = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_b, false,
+    ).unwrap();
+
+    assert_ne!(a.dispositivo_id().unwrap(), b.dispositivo_id().unwrap());
+    assert!(b.obtener_eventos().unwrap().is_empty());
+    assert_eq!(b.obtener_cuenta_grupo("grupo").unwrap(), None);
+    assert_eq!(b.obtener_moneda_grupo("grupo").unwrap(), None);
+    assert!(b.listar_cola_gastos().unwrap().is_empty());
+    assert!(b.listar_pendientes_aplicar().unwrap().is_empty());
+    assert_eq!(b.obtener_cursor_sincronizacion().unwrap(), 0);
+    assert_eq!(b.obtener_config_local("destino_prueba").unwrap(), None);
+    assert!(b.lotes_leidos_destino("destino").unwrap().is_empty());
+    assert!(b.eventos_enviados_destino("destino").unwrap().is_empty());
+
+    assert!(a.para_usuario(&usuario_b).is_err());
+
+    cuenta(&mut b, "Cuenta de B", "USD");
+
+    let eventos_b = b.obtener_eventos().unwrap();
+
+    drop(a);
+    drop(b);
+
+    // Simulamos que volvemos a abrir la app sin iniciar sesion
+    let repo = RepositorioSqlite::abrir_libro_activo(&dir.0).unwrap();
+
+    assert_eq!(repo.obtener_eventos().unwrap(), eventos_b);
+
+    // Volvemos a entrar con el primer usuario
+    let a = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_a, false,
+    ).unwrap();
+
+    assert_eq!(a.obtener_eventos().unwrap(), eventos_a);
+    assert_eq!(a.obtener_cuenta_grupo("grupo").unwrap(), Some(cta));
+    assert_eq!(a.obtener_cursor_sincronizacion().unwrap(), 2);
+    assert_eq!(a.listar_cola_gastos().unwrap().len(), 1);
+    assert_eq!(a.listar_pendientes_aplicar().unwrap().len(), 1);
+
+    assert_eq!(
+        a.obtener_config_local("destino_prueba").unwrap().as_deref(),
+        Some("destino-a")
+    );
+
+    assert!(a.lotes_leidos_destino("destino").unwrap().contains("lote-a"));
+
+    // Al cerrar sesion no queremos que se muestre ninguno de los 2 libros
+    let local = RepositorioSqlite::abrir_libro_sin_sesion(&dir.0).unwrap();
+
+    assert!(local.obtener_eventos().unwrap().is_empty());
+    assert!(local.usuario_libro().is_none());
+}
+
+#[test]
+fn conservamos_el_libro_anterior_al_iniciar_sesion() {
+    let dir = LibroPrueba::nuevo();
+    let usuario_a = uuid::Uuid::new_v4().to_string();
+    let usuario_b = uuid::Uuid::new_v4().to_string();
+
+    let mut repo = RepositorioSqlite::abrir_libro_sin_sesion(&dir.0).unwrap();
+
+    let cta = cuenta(&mut repo, "Cuenta anterior", "USD");
+    let antes = repo.obtener_eventos().unwrap();
+    let dispositivo = repo.dispositivo_id().unwrap();
+
+    // El usuario confirma que este libro le pertenece
+    let a = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_a, true,
+    ).unwrap();
+
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+    assert_eq!(a.dispositivo_id().unwrap(), dispositivo);
+
+    assert_eq!(
+        ejecutar_listar_cuentas(&a).unwrap().cuentas[0].id(),
+        cta.as_str()
+    );
+
+    // No dejamos que alguien mas se quede con ese libro
+    assert!(
+        RepositorioSqlite::abrir_libro_usuario(
+            &dir.0, &usuario_b, true,
+        ).is_err()
+    );
+
+    let local = RepositorioSqlite::abrir_libro_sin_sesion(&dir.0).unwrap();
+
+    assert!(local.obtener_eventos().unwrap().is_empty());
+
+    let a = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_a, false,
+    ).unwrap();
+
+    assert_eq!(a.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn no_asociamos_un_libro_con_datos_de_varios_usuarios() {
+    let dir = LibroPrueba::nuevo();
+    let usuario_a = uuid::Uuid::new_v4().to_string();
+    let usuario_b = uuid::Uuid::new_v4().to_string();
+
+    let mut base = RepositorioSqlite::abrir_libro_sin_sesion(&dir.0).unwrap();
+
+    cuenta(&mut base, "Cuenta anterior", "USD");
+
+    let antes = base.obtener_eventos().unwrap();
+
+    // Simulamos como se guardaban antes los datos de distintos usuarios
+    let a = base.para_usuario(&usuario_a).unwrap();
+    let b = base.para_usuario(&usuario_b).unwrap();
+
+    a.guardar_moneda_grupo("grupo-a", "USD").unwrap();
+    b.guardar_moneda_grupo("grupo-b", "EUR").unwrap();
+
+    // No sabemos a quien pertenecen los eventos del libro viejo
+    assert!(
+        RepositorioSqlite::abrir_libro_usuario(
+            &dir.0, &usuario_a, true,
+        ).is_err()
+    );
+
+    assert_eq!(base.obtener_eventos().unwrap(), antes);
+    assert_eq!(base.obtener_config_local("libro_propietario").unwrap(), None);
+
+    // Podemos abrir otro libro sin modificar el que teniamos
+    let nuevo = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_a, false,
+    ).unwrap();
+
+    assert!(nuevo.obtener_eventos().unwrap().is_empty());
+    assert_eq!(base.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn sincronizacion_personal_no_mezcla_libros() {
+    use crate::respaldo::ParametrosKdf;
+    use crate::sincronizacion_personal::{
+        TransporteCarpeta, ejecutar_sincronizacion_personal,
+    };
+
+    let dir = LibroPrueba::nuevo();
+    let otro_dir = LibroPrueba::nuevo();
+
+    let usuario_a = uuid::Uuid::new_v4().to_string();
+    let usuario_b = uuid::Uuid::new_v4().to_string();
+
+    let ruta = dir.0.join("compartida");
+    std::fs::create_dir_all(&ruta).unwrap();
+
+    let mut a = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_a, false,
+    ).unwrap();
+
+    let mut b = RepositorioSqlite::abrir_libro_usuario(
+        &dir.0, &usuario_b, false,
+    ).unwrap();
+
+    cuenta(&mut a, "Cuenta de A", "USD");
+    cuenta(&mut b, "Cuenta de B", "EUR");
+
+    let eventos_a = a.obtener_eventos().unwrap();
+    let eventos_b = b.obtener_eventos().unwrap();
+
+    // Probamos con la misma carpeta para ver si se llegan a mezclar los datos
+    let frase = "clave-prueba-libros";
+
+    for n in 0..3 {
+        let repo = if n == 1 { &mut b } else { &mut a };
+        let mut transporte = TransporteCarpeta::nuevo(ruta.clone());
+
+        ejecutar_sincronizacion_personal(
+            repo, &mut transporte, "destino-prueba", frase,
+            ParametrosKdf::para_pruebas(),
+        ).unwrap();
+    }
+
+    assert_eq!(a.obtener_eventos().unwrap(), eventos_a);
+    assert_eq!(b.obtener_eventos().unwrap(), eventos_b);
+
+    // Abrimos el libro de A en otro dispositivo
+    let mut otro = RepositorioSqlite::abrir_libro_usuario(
+        &otro_dir.0, &usuario_a, false,
+    ).unwrap();
+
+    let mut transporte = TransporteCarpeta::nuevo(ruta.clone());
+
+    ejecutar_sincronizacion_personal(
+        &mut otro, &mut transporte, "destino-prueba", frase,
+        ParametrosKdf::para_pruebas(),
+    ).unwrap();
+
+    assert_eq!(otro.obtener_eventos().unwrap(), eventos_a);
+
+    // Si sincronizamos otra vez no se pueden repetir los eventos
+    ejecutar_sincronizacion_personal(
+        &mut otro, &mut transporte, "destino-prueba", frase,
+        ParametrosKdf::para_pruebas(),
+    ).unwrap();
+
+    assert_eq!(otro.obtener_eventos().unwrap(), eventos_a);
+
+    // Los lotes de usuarios tampoco deben entrar al libro sin sesion
+    let mut local = RepositorioSqlite::abrir_libro_sin_sesion(&otro_dir.0).unwrap();
+
+    ejecutar_sincronizacion_personal(
+        &mut local, &mut transporte, "destino-prueba", frase,
+        ParametrosKdf::para_pruebas(),
+    ).unwrap();
+
+    assert!(local.obtener_eventos().unwrap().is_empty());
+}
