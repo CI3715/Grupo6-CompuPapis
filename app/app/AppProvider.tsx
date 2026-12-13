@@ -15,12 +15,12 @@ import {
 } from "react";
 
 import AppShell from "@/app/AppShell";
-import AvisosPresupuestoBanner from "@/app/AvisosPresupuestoBanner";
+import AvisosPresupuestoBanner from "@/components/ui/AvisosPresupuestoBanner";
 import type { UsuarioSesion } from "@/features/auth/tipos";
 import {
   useSincronizacion,
   type EstadoSincronizacion,
-} from "@/app/sincronizacion";
+} from "@/lib/sincronizacion";
 import {
   pantallaDesdeRuta,
   rutaDeAuth,

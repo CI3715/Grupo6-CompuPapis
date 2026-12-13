@@ -55,7 +55,18 @@ export default function EvolucionPatrimonio({
 
   const actual = estado?.clave === clave ? estado : null;
   const informe = actual?.informe ?? null;
-  const avisos = informe ? avisosPorMes(informe.evolucion) : [];
+  const mesesEvolucion = informe
+    ? informe.saldoAlFinal?.mes &&
+      !informe.evolucion.some((p) => p.mes === informe.saldoAlFinal.mes)
+      ? [...informe.evolucion, informe.saldoAlFinal]
+      : informe.evolucion
+    : [];
+  const mesEnCurso =
+    informe?.saldoAlFinal?.mes &&
+    !informe.evolucion.some((p) => p.mes === informe.saldoAlFinal.mes)
+      ? informe.saldoAlFinal.mes
+      : null;
+  const avisos = informe ? avisosPorMes(mesesEvolucion) : [];
 
   return (
     <section className="form-card" aria-label="Evolución del patrimonio">
@@ -89,16 +100,18 @@ export default function EvolucionPatrimonio({
           <>
             <GraficaLinea
               titulo={`Evolución del patrimonio en ${informe.monedaBase}`}
-              meses={informe.evolucion}
+              meses={mesesEvolucion}
               formatear={(v) => formatearEnBase(informe.monedaBase, v)}
             />
             <TablaValores
               titulo={`Patrimonio al cierre de cada mes en ${informe.monedaBase}`}
               columnas={["Mes", `Patrimonio en ${informe.monedaBase}`]}
-              filas={informe.evolucion.map((p) => ({
+              filas={mesesEvolucion.map((p) => ({
                 id: p.mes,
                 celdas: [
-                  etiquetaMes(p.mes),
+                  p.mes === mesEnCurso
+                    ? `${etiquetaMes(p.mes)} (en curso)`
+                    : etiquetaMes(p.mes),
                   p.valor === null
                     ? "Falta tasa"
                     : formatearEnBase(informe.monedaBase, p.valor),

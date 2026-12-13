@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Cuenta, EventoRechazado, ResumenCuentas } from "../lib/tipos";
+import type { Cuenta, EventoRechazado, ResumenCuentas } from "@/lib/tipos";
 
 function mensajeDe(err: unknown): string {
   if (typeof err === "object" && err !== null && "mensaje" in err) {

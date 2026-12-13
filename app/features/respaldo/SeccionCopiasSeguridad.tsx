@@ -1,6 +1,6 @@
 "use client";
 
-import { RechazadoItem } from "@/app/ResolverConflictoGasto";
+import { RechazadoItem } from "./ResolverConflictoGasto";
 import CampoSecreto from "@/components/ui/CampoSecreto";
 
 import type {

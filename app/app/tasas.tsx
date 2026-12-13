@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import type { ErrorDominio, Moneda, PropsPantalla, Tasa } from "@/lib/tipos";
 import { formatearFecha, normalizarError } from "@/lib/utilidades";
-import GraficaHistorialTasas from "./GraficaHistorialTasas";
+import GraficaHistorialTasas from "@/features/tasas/GraficaHistorialTasas";
 import FormularioTasa from "@/app/FormularioTasa";
 
 export default function PantallaTasas({ onIr }: PropsPantalla) {

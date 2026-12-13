@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import LogoCuentasClaras from "@/app/LogoCuentasClaras";
 import type { UsuarioSesion } from "@/features/auth/tipos";
-import type { EstadoSincronizacion } from "@/app/sincronizacion";
+import type { EstadoSincronizacion } from "@/lib/sincronizacion";
 import {
   rutaDeAuth,
   rutaDePantalla,

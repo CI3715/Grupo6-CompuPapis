@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import CampoMonto from "@/components/ui/CampoMonto";
 import SelectorFecha from "@/components/ui/SelectorFecha";
 import { leerNodosCategorias } from "@/app/AppProvider";
-import SugerenciaCategoriaBanner from "@/app/SugerenciaCategoriaBanner";
+import SugerenciaCategoriaBanner from "@/components/ui/SugerenciaCategoriaBanner";
 import {
   buscarCategoriaActiva,
   opcionesActivas,
