@@ -230,6 +230,9 @@ fn crear_moneda(
         }
     };
 
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     let moneda = tasas_monedas::ejecutar_crear_moneda(
         &mut *repo,
         &codigo,
@@ -238,7 +241,7 @@ fn crear_moneda(
         decimales
             .parse::<u32>()
             .map_err(|_| ErrorDominio::nuevo("decimales", "Indica un entero de 0 a 8."))?,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )?;
@@ -269,6 +272,9 @@ fn registrar_tasa(
         }
     };
 
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     tasas_monedas::registrar_tasa_desde_entrada(
         &mut *repo,
         tasas_monedas::EntradaTasa {
@@ -280,7 +286,7 @@ fn registrar_tasa(
             vigente_desde,
             vigente_hasta,
         },
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -463,13 +469,16 @@ fn crear_cuenta(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     ejecutar_crear_cuenta_con_puertos(
         &mut *repo,
         &nombre,
         &tipo,
         &moneda,
         &saldo_inicial,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -591,11 +600,14 @@ fn crear_categoria(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     ejecutar_crear_categoria_con_puertos(
         &mut *repo,
         &nombre,
         &tipo,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -632,12 +644,15 @@ fn crear_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::categorias::crear_categoria_jerarquica(
         &mut *repo,
         &nombre,
         &tipo,
         padre_id.as_deref(),
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -653,15 +668,17 @@ fn renombrar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::categorias::renombrar_categoria_jerarquica(
         &mut *repo,
         &categoria_id,
         &nombre,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
-}
 
 #[tauri::command]
 fn archivar_categoria_jerarquica(
@@ -672,10 +689,13 @@ fn archivar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::categorias::archivar_categoria_jerarquica(
         &mut *repo,
         &categoria_id,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -690,10 +710,13 @@ fn eliminar_categoria_jerarquica(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::categorias::eliminar_categoria_jerarquica(
         &mut *repo,
         &categoria_id,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -712,13 +735,16 @@ fn definir_presupuesto(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::presupuestos::definir_presupuesto(
         &mut *repo,
         &categoria_id,
         &monto,
         &moneda,
         umbral_aviso,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -737,13 +763,16 @@ fn cambiar_presupuesto(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::presupuestos::cambiar_presupuesto(
         &mut *repo,
         &categoria_id,
         &monto,
         &moneda,
         umbral_aviso,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -759,10 +788,13 @@ fn quitar_presupuesto(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::presupuestos::quitar_presupuesto(
         &mut *repo,
         &categoria_id,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )
@@ -953,6 +985,9 @@ fn registrar_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     cuentas_claras_aplicacion::avisos_presupuesto::registrar_movimiento_con_avisos(
         &mut *repo,
         RegistrarMovimiento {
@@ -962,7 +997,7 @@ fn registrar_movimiento(
             fecha_str: &fecha,
             categoria_str: &categoria,
             nota_opt: nota,
-            dispositivo_id: &state.dispositivo_id,
+            dispositivo_id: &dispositivo,
         },
         &RelojSistema,
         &GeneradorUuid,
@@ -980,12 +1015,15 @@ fn corregir_movimiento(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
+    let dispositivo = repo.dispositivo_id()
+        .map_err(|e| ErrorDominio::nuevo("general", &e))?;
+
     ejecutar_corregir_movimiento_con_puertos(
         &mut *repo,
         &cuenta_id,
         &movimiento_id,
         &monto_correcto,
-        &state.dispositivo_id,
+        &dispositivo,
         &RelojSistema,
         &GeneradorUuid,
     )

@@ -510,6 +510,7 @@ mod pruebas_motor {
             sesion: Mutex::new(Some(SesionLocal {
                 token: "token".into(),
                 usuario_id: usuario,
+                id_sesion: "sesion-prueba".into(),
             })),
         });
         let state = app.state::<AppState>();
@@ -645,6 +646,7 @@ mod pruebas_motor {
                 *self.0.sesion.lock().unwrap() = Some(SesionLocal {
                     usuario_id: Uuid::new_v4().to_string(),
                     token: "token-nuevo".into(),
+                    id_sesion: "sesion-nueva".into(),
                 });
                 Ok(RespuestaSocial {
                     estado: StatusCode::OK,
@@ -656,6 +658,7 @@ mod pruebas_motor {
         let sesion = SesionLocal {
             usuario_id: Uuid::new_v4().to_string(),
             token: "token-original".into(),
+            id_sesion: "sesion-original".into(),
         };
         let auth = AuthState {
             sesion: Mutex::new(Some(sesion.clone())),
@@ -685,6 +688,7 @@ mod pruebas_motor {
             let original = SesionLocal {
                 usuario_id: Uuid::new_v4().to_string(),
                 token: "token".into(),
+                id_sesion: "sesion-prueba".into(),
             };
             let cuenta = crate::domain::ejecutar_crear_cuenta(
                 &mut *base.lock().unwrap(),

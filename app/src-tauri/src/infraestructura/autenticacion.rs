@@ -11,6 +11,7 @@ pub struct AuthState {
 pub(crate) struct SesionLocal {
     pub token: String,
     pub usuario_id: String,
+    pub id_sesion: String,
 }
 
 impl AuthState {
@@ -37,7 +38,7 @@ impl AuthState {
             // Vemos si seguimos con el mismo usuario
             if actual.usuario_id == anterior.usuario_id {
                 // Vemos tambien el token por si volvio a iniciar sesion
-                if actual.token == anterior.token {
+                if actual.token == anterior.token && actual.id_sesion == anterior.id_sesion {
                     return Ok(guardia);
                 }
             }
@@ -99,6 +100,7 @@ struct SesionServidor {
 pub struct SesionAuth {
     usuario: UsuarioAuth,
     vencimiento: String,
+    id_sesion: String,
 }
 
 // Traduce errores de red o espera en autenticación a mensajes claros en español
@@ -203,13 +205,16 @@ pub async fn iniciar_sesion(
     *repo = nuevo;
 
     // Guardamos la sesion cuando ya tenemos su libro abierto
+    let id_sesion = uuid::Uuid::new_v4().to_string();
     *guardia = Some(SesionLocal {
         token: sesion.token,
         usuario_id: sesion.usuario.id.clone(),
+        id_sesion: id_sesion.clone(),
     });
     Ok(SesionAuth {
         usuario: sesion.usuario,
         vencimiento: sesion.vencimiento,
+        id_sesion,
     })
 }
 
@@ -238,28 +243,38 @@ pub fn cerrar_sesion(
     auth: State<'_, AuthState>,
     app: State<'_, super::AppState>,
     mantener_libro: Option<bool>,
+    id_sesion: Option<String>,
 ) -> Result<(), ErrorAuth> {
-    // Si solo vencio la sesion no cambiamos el libro
-    if mantener_libro == Some(true) {
-        let mut sesion = auth.sesion.lock()
-            .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))?;
-
-        *sesion = None;
-
-        return Ok(());
-    }
-
-    // Vemos si podemos cambiar de libro
-    let _bloqueo = app.cambio_libro.try_lock()
-        .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?;
+    let _bloqueo = if mantener_libro == Some(true) {
+        None
+    } else {
+        Some(app.cambio_libro.try_lock()
+            .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?)
+    };
 
     let mut sesion = auth.sesion.lock()
         .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))?;
 
+    // Vemos si seguimos en la sesion que queremos cerrar
+    let actual = sesion.as_ref().map(|s| s.id_sesion.as_str());
+
+    if actual != id_sesion.as_deref() {
+        return Err(ErrorAuth {
+            campo: "sesion_cambiada".into(),
+            mensaje: "La sesión cambió.".into(),
+        });
+    }
+
+    // Si solo vencio la sesion seguimos usando el libro
+    if mantener_libro == Some(true) {
+        *sesion = None;
+        return Ok(());
+    }
+
     let mut repo = app.repo.lock()
         .map_err(|_| ErrorAuth::general("No se pudo abrir el libro."))?;
 
-    // Buscamos el libro que usamos sin iniciar sesion
+    // Volvemos al libro que usamos sin iniciar sesion
     let libro = crate::sqlite_repo::RepositorioSqlite::abrir_libro_sin_sesion(&app.app_dir)
         .map_err(|e| ErrorAuth::general(&e))?;
 

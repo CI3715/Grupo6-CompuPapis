@@ -40,3 +40,7 @@ cargo test --lib comandos_y_adaptador_http_cubren_operaciones_y_errores
 ## Actualización (ADR 016)
 
 El identificador del evento local `GastoDeGrupoAplicado` incluye ahora la cuenta elegida, y elegir una cuenta no vuelve a aplicar partes cuyo gasto ya está en el libro. Dos dispositivos con cuentas distintas convergen; ver [ADR 016](016-gastos-de-grupo-en-cuentas-distintas.md).
+
+## Actualizacion (ADR 032)
+
+Ahora cada usuario tiene su propio archivo SQLite y justamente lo hicimos para que no se mezclen los gastos cuando varias personas usan la app en el mismo dispositivo. Ver [ADR 032](032-separacion-libros.md).

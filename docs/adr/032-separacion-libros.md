@@ -6,26 +6,26 @@ Propuesta para las correcciones de la Entrega 10.
 
 ## Contexto
 
-Antes guardabamos el libro personal en un solo archivo SQLite. Aunque teniamos las tablas de grupos separadas por usuario, las cuentas y los movimientos seguian estando en el mismo libro y eso podia hacer que hubieran problemas cuando una persona cerraba sesion y luego entraba otra en el mismo dispositivo.
+Antes teniamos un solo archivo SQLite para guardar las cuentas y los movimientos. El problema era que si alguien cerraba sesion y entraba otra persona en el mismo dispositivo se podian acabar mezclando los gastos de los 2.
 
 ## Decision
 
-Decidimos usar un archivo SQLite distinto para cada usuario y asi cada persona tiene sus cuentas, movimientos, configuracion, gastos pendientes y datos de sincronizacion en su propio libro. Tambien dejamos un libro para cuando se usa la aplicacion sin iniciar sesion.
+Ahora usamos un archivo SQLite para cada usuario y dejamos otro libro para cuando se usa la app sin iniciar sesion y asi cada usuario tiene sus propias cuentas, movimientos y datos de sincronizacion.
 
-Si el usuario ya tenia un libro de antes de esta correccion puede seguir usandolo pero para asociarlo a su cuenta primero debe indicar que los datos le pertenecen y vemos que no tenga tablas de otros usuarios. Si hallamos datos de varios usuarios no hacemos la asociacion ni borramos el archivo anterior.
+Si alguien ya tenia un libro de antes puede indicar que ese libro le pertenece. Antes de asociarlo vemos que no tenga tablas de otros usuarios. Si hallamos datos de otros usuarios dejamos el archivo anterior como esta y no lo abrimos al entrar sin sesion.
 
-Cuando vence la sesion dejamos abierto el libro para que se pueda seguir trabajando sin conexion. Si el usuario cierra sesion volvemos al libro local que no tiene un usuario asociado.
+Si se vence la sesion dejamos el libro abierto para que el usuario pueda seguir usando sus cuentas sin conexion. Si cierra sesion volvemos al libro local.
 
-Tambien separamos los lotes de sincronizacion personal, configuraciones, secretos y carpetas donde se guardan los respaldos e informes, pero para los lotes seguimos usando los mismos mecanismos de Git, carpetas y cifrado que ya teniamos de antes.
+Tambien separamos los lotes de sincronizacion, secretos, respaldos e informes. Seguimos usando Git, carpetas y el cifrado que ya teniamos.
 
 ## Alternativas
 
-Podriamos guardar todos los libros en una sola bd y agregar el usuario a cada tabla y evento, pero tendriamos que modificar muchas de las consultas que ya tenemos y ver que todas tomen en cuenta al usuario y estaria el problema de saber a quien pertenecen los eventos anteriores.
+Otra opcion era seguir usando una sola bd y agregar el usuario a cada tabla, pero tendriamos que cambiar muchas de las consultas que ya tenemos.
 
 ## Consecuencias
 
-No tenemos que cambiar los eventos ni borrar los libros anteriores. Cada archivo sigue funcionando con las migraciones de SQLite que ya tenemos.
+No tenemos que borrar ni cambiar los eventos anteriores. El problema es que si antes se mezclaron los gastos de varias personas no sabemos directamente de quien era cada gasto.
 
-Si varios usuarios compartieron un libro antes de esta correccion no podemos saber automaticamente a quien pertenece cada evento. En ese caso conservamos el libro para que se puedan revisar y recuperar sus datos.
+Por eso tampoco asociamos los lotes viejos de forma automatica. Si sabemos de quien son los datos podemos recuperarlos con los respaldos que ya tenemos.
 
-Los dispositivos deben estar actualizados antes de sincronizar los nuevos libros. Cada usuario debe tener su propio destino de sincronizacion y su propia frase de paso.
+Cada usuario debe tener su propio destino de sincronizacion y su propia frase de paso asi se evita mezclar los libros en la app, pero eso no impide que alguien con acceso a los archivos del dispositivo pueda abrirlos.

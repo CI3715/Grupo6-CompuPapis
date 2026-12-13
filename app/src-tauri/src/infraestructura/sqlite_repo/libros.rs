@@ -13,7 +13,7 @@ fn id_usuario(usuario: &str) -> Result<String, String> {
     Ok(id.simple().to_string())
 }
 
-fn revisar_libro_anterior(repo: &RepositorioSqlite, usuario: &str) -> Result<(), String> {
+fn hay_otro_usuario(repo: &RepositorioSqlite, usuario: Option<&str>) -> Result<bool, String> {
     let conn = repo.abrir()?;
     let mut consulta = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -23,7 +23,7 @@ fn revisar_libro_anterior(repo: &RepositorioSqlite, usuario: &str) -> Result<(),
         .query_map([], |fila| fila.get::<_, String>(0))
         .map_err(|e| e.to_string())?;
 
-    // Vemos si en el libro anterior hay tablas de otro usuario
+    // Revisamos las tablas que tenemos en el libro
     for fila in filas {
         let nombre = fila.map_err(|e| e.to_string())?;
 
@@ -32,15 +32,36 @@ fn revisar_libro_anterior(repo: &RepositorioSqlite, usuario: &str) -> Result<(),
 
             if let Some(id) = nombre.strip_prefix(&prefijo) {
                 if let Ok(id) = uuid::Uuid::parse_str(id) {
-                    if id.simple().to_string() != usuario {
-                        return Err("El libro anterior tiene datos de otros usuarios. No se puede asociar directamente.".into());
+                    let id = id.simple().to_string();
+
+                    // Vemos si la tabla es de otro usuario
+                    if usuario != Some(id.as_str()) {
+                        return Ok(true);
                     }
                 }
             }
         }
     }
 
-    Ok(())
+    Ok(false)
+}
+
+fn hay_datos_sociales_anteriores(repo: &RepositorioSqlite) -> Result<bool, String> {
+    let conn = repo.abrir()?;
+
+    // Vemos las tablas que se usaban antes de separar los usuarios
+    for tabla in TABLAS_POR_USUARIO {
+        let sql = format!("SELECT COUNT(*) FROM {}", tabla);
+        let cant: i64 = conn.query_row(&sql, [], |fila| fila.get(0))
+            .map_err(|e| e.to_string())?;
+
+        // Con que una tenga datos ya sabemos que el libro no esta vacio
+        if cant > 0 {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
 }
 
 impl RepositorioSqlite {
@@ -79,29 +100,17 @@ impl RepositorioSqlite {
                 return Err("Ya tienes otro libro guardado. No se va a reemplazar.".into());
             }
 
-            revisar_libro_anterior(&base, &usuario)?;
+            if hay_otro_usuario(&base, Some(&usuario))? {
+                return Err("El libro anterior tiene datos de otros usuarios. No se puede asociar directamente.".into());
+            }
 
-            // Revisamos que el libro se pueda leer antes de asociarlo
+            // Vemos si podemos leer los eventos del libro viejo
             let eventos = base.obtener_eventos()?;
             crate::domain::validar_proyeccion_eventos(&eventos)
                 .map_err(|e| e.mensaje)?;
 
-            let conn = base.abrir()?;
-            let mut cant = 0;
-
-            // Contamos los datos sociales que aun no tienen usuario
-            for tabla in TABLAS_POR_USUARIO {
-                let sql = format!("SELECT COUNT(*) FROM {}", tabla);
-
-                let n: i64 = conn.query_row(&sql, [], |fila| fila.get(0))
-                    .map_err(|e| e.to_string())?;
-
-                cant += n;
-            }
-
-            drop(conn);
-
-            if cant > 0 {
+            // Asociamos los datos que aun no tienen usuario
+            if hay_datos_sociales_anteriores(&base)? {
                 base.vincular_datos_anteriores(&usuario)?;
             }
 
@@ -137,9 +146,15 @@ impl RepositorioSqlite {
     pub fn abrir_libro_sin_sesion(dir: &Path) -> Result<Self, String> {
         let base = Self::inicializar(dir.join("cuentas_claras.sqlite"))?;
 
-        // Si el libro viejo ya es de alguien usamos otro para entrar sin sesion
-        let repo = if base.obtener_config_local("libro_propietario")?.is_some() {
-            Self::inicializar(ruta_libro(dir, "sin-sesion"))?
+        // Si el libro viejo tiene datos de usuarios no lo abrimos sin sesion
+        let ruta = ruta_libro(dir, "sin-sesion");
+
+        let repo = if ruta.exists()
+            || base.obtener_config_local("libro_propietario")?.is_some()
+            || hay_otro_usuario(&base, None)?
+            || hay_datos_sociales_anteriores(&base)?
+        {
+            Self::inicializar(ruta)?
         } else {
             base.clone()
         };

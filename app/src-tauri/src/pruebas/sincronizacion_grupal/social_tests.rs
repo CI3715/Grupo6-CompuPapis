@@ -89,6 +89,7 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         sesion: Mutex::new(Some(SesionLocal {
             token: "token".into(),
             usuario_id: usuario.clone(),
+            id_sesion: "sesion-prueba".into(),
         })),
     });
     let id = "00000000-0000-0000-0000-000000000001";

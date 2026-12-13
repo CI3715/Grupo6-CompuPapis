@@ -154,10 +154,15 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      await invoke("cerrar_sesion", { mantenerLibro: vencida });
+      await invoke("cerrar_sesion", {
+        mantenerLibro: vencida,
+        idSesion: usuarioSesion?.id_sesion ?? null,
+      });
     } catch (err: unknown) {
-      if (versionActual.current === versionLibro) {
-        setErrorDatos(normalizarError(err));
+      const error = normalizarError(err);
+
+      if (versionActual.current === versionLibro && error.campo !== "sesion_cambiada") {
+        setErrorDatos(error);
       }
       return;
     }
@@ -181,7 +186,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     if (vistaAuthDesdeRuta(pathname) === "perfil") {
       router.push(rutaDePantalla("cuentas"));
     }
-  }, [versionLibro, cambiarLibro, pathname, router]);
+  }, [versionLibro, cambiarLibro, pathname, router, usuarioSesion?.id_sesion]);
 
   const manejarCerrarSesion = useCallback(async () => {
     await cerrarSesion(false);

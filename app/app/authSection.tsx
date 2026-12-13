@@ -18,6 +18,7 @@ export interface UsuarioSesion {
   fecha_alta?: string;
   expira_en?: string;
   vencimiento?: string;
+  id_sesion?: string;
 }
 
 interface ErrorDominio {
@@ -323,6 +324,7 @@ export function AuthScreens({
       const respuesta = await invoke<{
         usuario: UsuarioSesion;
         vencimiento: string;
+        id_sesion: string;
       }>("iniciar_sesion", {
         correo: correoLogin,
         password: passwordLogin,
@@ -332,6 +334,7 @@ export function AuthScreens({
       const sesionNormalizada: UsuarioSesion = {
         ...respuesta.usuario,
         vencimiento: respuesta.vencimiento,
+        id_sesion: respuesta.id_sesion,
       };
 
       // Limpiamos contraseña de memoria inmediatamente (RNF-05)

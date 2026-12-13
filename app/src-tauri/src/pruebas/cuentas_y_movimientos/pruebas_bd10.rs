@@ -4742,6 +4742,11 @@ fn no_asociamos_un_libro_con_datos_de_varios_usuarios() {
 
     assert!(nuevo.obtener_eventos().unwrap().is_empty());
     assert_eq!(base.obtener_eventos().unwrap(), antes);
+    // Si entramos sin sesion tampoco debemos ver los datos del libro viejo
+    let local = RepositorioSqlite::abrir_libro_sin_sesion(&dir.0).unwrap();
+
+    assert!(local.obtener_eventos().unwrap().is_empty());
+    assert_eq!(base.obtener_eventos().unwrap(), antes);
 }
 
 #[test]
