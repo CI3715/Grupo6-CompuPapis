@@ -188,7 +188,7 @@ Registra una tasa de cambio con fecha y fuente.
   "destino": "VES",
   "valor": "45.50",
   "fecha": "2026-11-24",
-  "vigenteHasta": "2026-11-30",
+
   "fuente": "BCV"
 }
 ```
@@ -464,7 +464,7 @@ Asi podemos obtener los mismos ids de las categorías antiguas en varios disposi
 
 Aun podemos leer los movimientos que no tienen el campo `categoria_id`, los que usaban `tipo_movimiento` en vez de `tipo` y los que guardaban el monto como una cadena decimal.
 
-En ese caso usamos la moneda de la cuenta y la fecha en la que se registro el evento, tomando en cuenta la hora local.
+Si un movimiento viejo no tiene su propia fecha usamos el dia UTC en el que se registro y asi podemos abrir el mismo libro en otros dispositivos sin que cambie la fecha del movimiento.
 
 También podemos leer los ajustes antiguos que guardaban `monto_ajuste` en vez de `diferencia`.
 

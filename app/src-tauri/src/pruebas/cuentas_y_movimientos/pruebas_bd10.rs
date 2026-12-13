@@ -4822,3 +4822,94 @@ fn sincronizacion_personal_no_mezcla_libros() {
 
     assert!(local.obtener_eventos().unwrap().is_empty());
 }
+
+#[test]
+fn tasas_de_otro_horario_conservan_su_fecha() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+    let reloj = RelojPrueba("2026-12-12T00:30:00+01:00");
+    let id = uuid::Uuid::new_v4().to_string();
+
+    // Registramos una tasa con la hora de Madrid
+    let tasa = EventoLibro {
+        id: id.clone(),
+        tipo: "TasaRegistrada".into(),
+        momento_registro: reloj.ahora(),
+        dispositivo_origen: "prueba".into(),
+        datos_json: json!({
+            "id": id,
+            "origen": "EUR",
+            "destino": "USD",
+            "valor": "1.25",
+            "fecha": "2026-12-12",
+            "fuente": "manual"
+        }).to_string(),
+    };
+
+    // En Madrid ya era 12 pero en UTC todavia era 11
+    let hora = tasa.momento_registro.to_rfc3339();
+    assert_eq!(hora, "2026-12-11T23:30:00+00:00");
+
+    repo.guardar_evento_local(&tasa).unwrap();
+    let antes = repo.obtener_eventos().unwrap();
+
+    // Volvemos a abrir el libro para ver si cambio la fecha
+    drop(repo);
+    let mut repo = dir.abrir();
+
+    let tasas = ejecutar_listar_tasas(&repo).unwrap();
+
+    assert_eq!(tasas[0].fecha, "2026-12-12");
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+
+    // Tratamos de guardar una tasa con una fecha del futuro
+    let mut mala = tasa.clone();
+    mala.id = uuid::Uuid::new_v4().to_string();
+
+    let mut datos: Value = serde_json::from_str(&mala.datos_json).unwrap();
+    datos["id"] = json!(mala.id.clone());
+    datos["fecha"] = json!("2026-12-14");
+    mala.datos_json = datos.to_string();
+
+    let resp = repo.guardar_evento_local(&mala);
+
+    assert!(resp.is_err());
+    assert_eq!(repo.obtener_eventos().unwrap(), antes);
+}
+
+#[test]
+fn fechas_de_sincronizacion_en_utc() {
+    let dir = LibroPrueba::nuevo();
+    let mut repo = dir.abrir();
+
+    // Guardamos la hora de Madrid
+    repo.aplicar_lote_cambios_con_fecha(
+        1, vec![], Some("2026-12-12T00:30:00+01:00"),
+    ).unwrap();
+
+    let fecha = repo.obtener_ultima_sincronizacion().unwrap().unwrap();
+
+    assert_eq!(fecha, "2026-12-11T23:30:00+00:00");
+
+    // Ahora probamos con la hora de Venezuela
+    repo.confirmar_publicacion_sync(
+        "destino", &[], &[], "2026-12-11T19:30:00-04:00",
+    ).unwrap();
+
+    // Las 2 horas deberian ser iguales al pasarlas a UTC
+    let personal = repo.obtener_config_local("sync_personal_ultima").unwrap();
+
+    assert_eq!(personal.as_deref(), Some(fecha.as_str()));
+
+    // Vemos que pasa si mandamos una fecha sin hora
+    let resp = repo.aplicar_lote_cambios_con_fecha(
+        2, vec![], Some("2026-12-12"),
+    );
+
+    assert!(resp.is_err());
+
+    // Como fallo el cursor debe seguir siendo 1
+    let cursor = repo.obtener_cursor_sincronizacion().unwrap();
+
+    assert_eq!(cursor, 1);
+}

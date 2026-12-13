@@ -65,7 +65,7 @@ pub fn extraer_gastos_vigentes_desde_eventos(
                         continue;
                     }
                     let cuenta = libro.cuentas.get(&h.cuenta_id).ok_or_else(error_libro)?;
-                    let fecha = ev.momento_registro.with_timezone(&Local).date_naive();
+                    let fecha = ev.momento_registro.date_naive();
                     let categoria_id = id_categoria_historica(&h.categoria, &TipoMovimiento::Gasto);
                     gastos.push(GastoVigenteLibro {
                         movimiento_id: h.movimiento_id,

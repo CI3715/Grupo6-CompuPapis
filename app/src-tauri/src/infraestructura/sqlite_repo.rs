@@ -144,6 +144,18 @@ fn error_sqlite(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
+fn fecha_sync_utc(texto: &str) -> Result<String, String> {
+    let fecha = DateTime::parse_from_rfc3339(texto)
+        .map_err(|_| "La fecha de sincronizacion no es valida.".to_string())?;
+
+    // Si ya esta en UTC dejamos el mismo formato
+    if fecha.offset().local_minus_utc() == 0 {
+        return Ok(texto.to_string());
+    }
+
+    Ok(fecha.with_timezone(&Utc).to_rfc3339())
+}
+
 fn abrir_conexion(ruta: &std::path::Path) -> Result<Connection, String> {
     let conn = Connection::open(ruta).map_err(error_sqlite)?;
 
@@ -356,6 +368,7 @@ impl RepositorioSqlite {
         ids: &[String],
         ultima: &str,
     ) -> Result<(), String> {
+        let ultima = fecha_sync_utc(ultima)?;
         let mut conn = self.abrir()?;
         let tx = iniciar_escritura(&mut conn)?;
 
@@ -1183,6 +1196,7 @@ impl RepositorioSqlite {
 
         // Guardamos la fecha si ya terminamos de sincronizar
         if let Some(f) = fecha {
+            let f = fecha_sync_utc(f)?;
             let sql = self.sql("INSERT OR REPLACE INTO estado_sincronizacion (clave, valor) VALUES ('ultima_sincronizacion', ?1)");
             tx.execute(&sql, params![f]).map_err(error_sqlite)?;
         }
@@ -1211,7 +1225,8 @@ impl RepositorioSqlite {
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
         if let Some(fila) = filas.next() {
-            Ok(Some(fila.map_err(|e| e.to_string())?))
+            let fecha = fila.map_err(|e| e.to_string())?;
+            Ok(Some(fecha_sync_utc(&fecha)?))
         } else {
             Ok(None)
         }

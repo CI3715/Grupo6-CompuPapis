@@ -201,17 +201,20 @@ pub fn ejecutar_crear_cuenta_con_puertos<R: RepositorioEventos>(
         monto_inicial.cantidad(),
     )?;
     let cuenta_id = ids.nuevo_id();
+    // Guardamos el instante y el dia en el que se creo la cuenta
+    let ahora = reloj.ahora();
     let datos = DatosCuentaCreada {
         cuenta_id: cuenta_id.clone(),
         nombre: nombre_limpio.to_string(),
         tipo: tipo.clone(),
         saldo_inicial: monto_inicial.clone(),
+        fecha_creacion: Some(ahora.with_timezone(&Local).date_naive()),
     };
 
     let evento = EventoLibro {
         id: ids.nuevo_id(),
         tipo: "CuentaCreada".to_string(),
-        momento_registro: reloj.ahora(),
+        momento_registro: ahora,
         dispositivo_origen: dispositivo_id.to_string(),
         datos_json: serde_json::to_string(&datos).unwrap(),
     };
