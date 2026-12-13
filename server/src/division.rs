@@ -153,7 +153,6 @@ pub fn dividir(
     }
 
     Ok(result)
-
 }
 #[cfg(test)]
 mod tests {
@@ -173,12 +172,7 @@ mod tests {
             p("carla", Some("66.67")),
         ];
 
-        let partes = dividir(
-            "0.01",
-            &Regla::Porcentajes,
-            &participantes,
-        )
-        .unwrap();
+        let partes = dividir("0.01", &Regla::Porcentajes, &participantes).unwrap();
 
         // El orden es alfabético: ana, beto, carla.
         assert_eq!(partes[0].monto, "0.00");
