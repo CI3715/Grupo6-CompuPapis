@@ -709,7 +709,6 @@ impl RepositorioSqlite {
         cuenta_id: &str,
     ) -> Result<(), String> {
         let cuentas = crate::domain::ejecutar_listar_cuentas(self).map_err(|e| e.mensaje)?;
-        let monedas = crate::domain::ejecutar_listar_monedas(self).map_err(|e| e.mensaje)?;
         let cuenta = cuentas
             .cuentas
             .iter()
@@ -1221,7 +1220,6 @@ impl RepositorioSqlite {
         eventos_cambio: Vec<EventoCambioRecibido>,
         fecha: Option<&str>,
     ) -> Result<usize, String> {
-        use std::str::FromStr;
         if nuevo_cursor < 0 {
             return Err("El cursor no puede ser negativo.".into());
         }
@@ -1273,6 +1271,8 @@ impl RepositorioSqlite {
         drop(stmt_aplicados);
 
         let cuentas = crate::domain::ejecutar_listar_cuentas(self).map_err(|e| e.mensaje)?;
+
+        let monedas = crate::domain::ejecutar_listar_monedas(self).map_err(|e| e.mensaje)?;
 
         let mut aplicados = 0;
 
