@@ -1,6 +1,6 @@
 [package]
 name = "server"
-version = "0.1.0"
+version = "1.1.1"
 description = "Servidor HTTP de Cuentas Claras para identidad, amistades, grupos y sincronización"
 authors = ["CompuPapis"]
 license = "MIT"
