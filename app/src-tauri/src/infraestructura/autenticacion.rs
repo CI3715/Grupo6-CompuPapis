@@ -149,8 +149,8 @@ pub async fn registrar_usuario(
     nombre_visible: String,
     correo: String,
     password: String,
-    state: State<'_, super::PingState>,
-    app: State<'_, super::AppState>,
+    state: State<'_, crate::PingState>,
+    app: State<'_, crate::AppState>,
 ) -> Result<UsuarioAuth, ErrorAuth> {
     let datos = RegistroAuth {
         nombre_usuario,
@@ -173,9 +173,9 @@ pub async fn iniciar_sesion(
     correo: String,
     password: String,
     usar_libro_anterior: Option<bool>,
-    state: State<'_, super::PingState>,
+    state: State<'_, crate::PingState>,
     auth: State<'_, AuthState>,
-    app: State<'_, super::AppState>,
+    app: State<'_, crate::AppState>,
 ) -> Result<SesionAuth, ErrorAuth> {
     let datos = CredencialesAuth { correo, password };
     let sesion: SesionServidor = respuesta(
@@ -227,9 +227,9 @@ pub async fn iniciar_sesion(
 
 #[tauri::command]
 pub async fn obtener_perfil(
-    state: State<'_, super::PingState>,
+    state: State<'_, crate::PingState>,
     auth: State<'_, AuthState>,
-    app: State<'_, super::AppState>,
+    app: State<'_, crate::AppState>,
 ) -> Result<UsuarioAuth, ErrorAuth> {
     let sesion = auth.sesion_actual()?;
     let resp = respuesta(
@@ -248,7 +248,7 @@ pub async fn obtener_perfil(
 #[tauri::command]
 pub fn cerrar_sesion(
     auth: State<'_, AuthState>,
-    app: State<'_, super::AppState>,
+    app: State<'_, crate::AppState>,
     mantener_libro: Option<bool>,
     id_sesion: Option<String>,
 ) -> Result<(), ErrorAuth> {

@@ -4,13 +4,8 @@
 //! (`infraestructura`) y los casos de uso de `cuentas_claras_aplicacion` / `cuentas_claras_dominio`.
 
 pub mod comandos;
-pub mod infraestructura {
-    pub mod config_servidor;
-    pub mod reloj_y_id;
-}
+pub mod infraestructura;
 
-#[path = "infraestructura/autenticacion.rs"]
-mod autenticacion;
 mod diagnostico_libro;
 pub mod domain;
 mod exportar_informes_csv;
@@ -18,13 +13,12 @@ mod exportar_resumen_grupo;
 pub mod respaldo;
 pub mod sincronizacion;
 pub mod sincronizacion_personal;
-#[path = "infraestructura/social.rs"]
-mod social;
-#[path = "infraestructura/sqlite_repo.rs"]
-pub mod sqlite_repo;
 pub mod tasas_monedas;
 
+pub(crate) use infraestructura::autenticacion;
 pub(crate) use infraestructura::reloj_y_id::{GeneradorUuid, RelojSistema};
+pub(crate) use infraestructura::social;
+pub use infraestructura::sqlite as sqlite_repo;
 
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -33,6 +27,9 @@ pub(crate) use comandos::respaldo::{
     resolver_conflicto_gasto_grupo_con_estado, ruta_respaldo_sugerida_con_estado,
 };
 
+#[cfg(test)]
+#[path = "pruebas/sqlite/mod.rs"]
+mod pruebas_sqlite;
 #[cfg(test)]
 #[path = "pruebas/soporte/memoria_pruebas.rs"]
 mod memoria_pruebas;
