@@ -8,11 +8,13 @@ use crate::domain::{
     id_categoria_historica,
 };
 use crate::sqlite_repo::RepositorioSqlite;
-use crate::{
-    AppState, cambiar_presupuesto, consultar_avance_presupuestos,
-    consultar_gasto_mensual_categoria, consultar_informe_gastos_por_categoria,
-    crear_categoria_jerarquica, crear_cuenta, definir_presupuesto, listar_presupuestos,
-    quitar_presupuesto, registrar_movimiento,
+use crate::AppState;
+use crate::comandos::categorias::crear_categoria_jerarquica;
+use crate::comandos::cuentas::{crear_cuenta, registrar_movimiento};
+use crate::comandos::informes::consultar_informe_gastos_por_categoria;
+use crate::comandos::presupuestos::{
+    cambiar_presupuesto, consultar_avance_presupuestos, consultar_gasto_mensual_categoria,
+    definir_presupuesto, listar_presupuestos, quitar_presupuesto,
 };
 use chrono::{DateTime, Local, Utc};
 use cuentas_claras_aplicacion::avisos_presupuesto::{

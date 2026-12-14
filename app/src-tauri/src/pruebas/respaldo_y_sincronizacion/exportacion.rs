@@ -637,12 +637,12 @@ fn comandos_tauri_validan_ruta_vacia_y_sugieren_extension() {
         asegurar_mensaje_sin_trazas(&err_imp.mensaje);
     });
 
-    let err_ver_vacia = crate::verificar_archivo_cifrado("   ".to_string())
+    let err_ver_vacia = crate::comandos::respaldo::verificar_archivo_cifrado("   ".to_string())
         .expect_err("Debe rechazar ruta vacía al verificar");
     assert_eq!(err_ver_vacia.campo, "ruta");
     asegurar_mensaje_sin_trazas(&err_ver_vacia.mensaje);
 
-    let err_ver_inexistente = crate::verificar_archivo_cifrado(
+    let err_ver_inexistente = crate::comandos::respaldo::verificar_archivo_cifrado(
         dir.path()
             .join("no_existe.ccbackup")
             .to_string_lossy()
@@ -685,7 +685,7 @@ fn comandos_tauri_exportan_verifican_e_importan_sin_servidor() {
             ADVERTENCIA_EXPORTACION_SIN_CIFRAR
         );
         assert_eq!(
-            crate::verificar_archivo_cifrado(ruta_clara.clone()),
+            crate::comandos::respaldo::verificar_archivo_cifrado(ruta_clara.clone()),
             Ok(false)
         );
 
@@ -712,7 +712,7 @@ fn comandos_tauri_exportan_verifican_e_importan_sin_servidor() {
         assert_eq!(resumen_cifrado.cantidad_eventos, 3);
         assert_eq!(resumen_cifrado.advertencia, ADVERTENCIA_EXPORTACION_CIFRADA);
         assert_eq!(
-            crate::verificar_archivo_cifrado(ruta_cifrada.clone()),
+            crate::comandos::respaldo::verificar_archivo_cifrado(ruta_cifrada.clone()),
             Ok(true)
         );
 
