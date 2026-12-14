@@ -4,7 +4,7 @@
 
 Proyecto del laboratorio de Ingeniería de Software I (CI-3715) de la Universidad Simón Bolívar, desarrollado por **CompuPapis**.
 
-**Versión final:** [`v1.2.0`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0) · [Informe final (PDF)](docs/informe-final.pdf) · [Manual de instalación](docs/instalacion.md) · [Deuda técnica](docs/deuda-tecnica.md)
+**Versión publicada:** [`v1.2.0`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0) · [Informe final (PDF)](docs/informe-final.pdf) · [Manual de instalación](docs/instalacion.md) · [Deuda técnica](docs/deuda-tecnica.md)
 
 Cuentas Claras permite gestionar cuentas personales multimoneda, movimientos, tasas y patrimonio en el dispositivo sin registro ni conexión. También incorpora usuarios, grupos y gastos compartidos, cuyas partes pueden sincronizarse con el libro personal.
 

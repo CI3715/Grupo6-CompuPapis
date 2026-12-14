@@ -2,7 +2,7 @@
 
 Este documento explica cómo descargar, verificar, instalar y actualizar **Cuentas Claras** en Windows, Linux (`.deb` para Debian/Ubuntu y `.AppImage` portable para distribuciones no basadas en Debian como Arch Linux y CachyOS) y Android, dónde se almacenan los datos locales del usuario y cómo el equipo publica nuevas versiones desde GitHub Actions.
 
-**Versión actual:** [Cuentas Claras v1.2.0](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0)
+**Versión publicada:** [Cuentas Claras v1.2.0](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0)
 
 ## 1. Descarga y verificación de integridad (SHA-256)
 

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada e implementada (`v1.1.0` y `v1.1.1`, publicadas el 11 de diciembre de 2026; vigente para `v1.2.0` con el workspace Cargo unificado en `app/Cargo.toml`). Los cuatro instaladores y `SHA256SUMS.txt` se generaron automáticamente en GitHub Actions; las pruebas de instalación limpia y actualización in-place en equipos de destino permanecen documentadas como pendientes en [docs/entrega-10-verificacion.md](../entrega-10-verificacion.md).
+Aceptada e implementada (`v1.1.0`, `v1.1.1` y **`v1.2.0`**, publicada desde `main` el 14 de diciembre de 2026 con el workspace Cargo unificado en `app/Cargo.toml`). Los cuatro instaladores y `SHA256SUMS.txt` se generaron y publicaron automáticamente en GitHub Actions; las pruebas manuales de instalación limpia y actualización in-place en equipos de destino se documentan en [docs/entrega-10-verificacion.md](../entrega-10-verificacion.md).
 
 ## Contexto
 
@@ -31,5 +31,5 @@ Adicionalmente, durante el cierre de la Entrega 10 fue necesario mantener las de
 ## Consecuencias
 
 - **Ventajas:** Cuentas Claras `v1.2.0` ofrece instalación directa en Windows, Debian/Ubuntu, distribuciones Linux x86_64 mediante AppImage portable y Android ARM64 desde una única Release verificable con `SHA256SUMS.txt`.
-- **Compromisos:** El archivo `.AppImage` tiene mayor tamaño (~81,39 MiB frente a ~7,01 MiB del `.deb`) al empaquetar sus bibliotecas autocontenidas, y su ejecución depende del entorno gráfico del sistema de destino, por lo que no se afirma compatibilidad universal sin comprobación local.
+- **Compromisos:** El archivo `.AppImage` tiene mayor tamaño (~81,64 MiB frente a ~7,26 MiB del `.deb` en `v1.2.0`) al empaquetar sus bibliotecas autocontenidas, y su ejecución depende del entorno gráfico del sistema de destino, por lo que no se afirma compatibilidad universal sin comprobación local.
 - **Referencias relacionadas:** [ADR 001](001-stack-aplicacion.md), [ADR 006](006-licencia-mit.md), [ADR 015](015-libro-personal-sincronizado.md), [ADR 022](022-despliegue-servidor-https.md) y [Manual de instalación](../instalacion.md).
