@@ -221,8 +221,8 @@ export default function DetalleGrupo({
           Exportar resumen de {detalle.nombre}
         </summary>
 
-        <div className="mt-4 space-y-4">
-          <p className="social-muted m-0!">
+        <div className="mt-4">
+          <p className="social-muted mb-5!">
             El resumen incluye los gastos, las partes y los balances del grupo.
           </p>
 
@@ -239,7 +239,7 @@ export default function DetalleGrupo({
               void ejecutar(() => onExportarResumen(detalle.id, ruta));
             }}
           >
-            <div className="space-y-1.5">
+            <div className="form-group">
               <label
                 className="form-label"
                 htmlFor={`ruta-exportar-${detalle.id}`}
@@ -254,19 +254,19 @@ export default function DetalleGrupo({
                 placeholder="Vacío para guardar en informes, o ruta completa .csv"
                 disabled={ocupado}
               />
-              <p className="field-hint m-0!">
+              <p className="field-hint">
                 Puedes dejar este campo vacío para guardarlo en informes. Si no,
                 escribe la ruta completa del archivo .csv.
               </p>
             </div>
 
-            <div className="space-y-1.5 text-sm text-(--text-muted)">
-              <p className="m-0!">El archivo se guarda sin cifrar.</p>
-              <p className="m-0!">
+            <div className="warning-alert" role="note">
+              El archivo se guarda sin cifrar. Guárdalo en un lugar seguro.
+              <p>
                 Formato UTF-8, separado por punto y coma (;). Los montos llevan
                 punto decimal.
               </p>
-              <p className="m-0!">Debes tener conexión para exportar.</p>
+              <p>Debes tener conexión para exportar.</p>
             </div>
 
             <div className="form-actions form-actions-spaced">
