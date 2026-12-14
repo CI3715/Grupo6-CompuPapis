@@ -1648,7 +1648,7 @@ impl RepositorioEventos for RepositorioSqlite {
             &conn,
             "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
             FROM eventos_libro
-            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             rusqlite::params_from_iter(tipos),
         )
     }
@@ -1659,7 +1659,7 @@ impl RepositorioEventos for RepositorioSqlite {
             &conn,
             "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
             FROM eventos_libro
-            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             rusqlite::params_from_iter(crate::domain::TIPOS_EVENTOS_E9),
         )?;
 
@@ -1823,7 +1823,7 @@ fn leer_eventos_categorias(conn: &Connection) -> Result<Vec<EventoLibro>, String
         conn,
         "SELECT id, tipo, momento_registro, dispositivo_origen, datos_json
             FROM eventos_libro NOT INDEXED
-            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6)
+            WHERE tipo IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ORDER BY rowid ASC",
         rusqlite::params_from_iter(crate::domain::TIPOS_EVENTOS_CATEGORIAS),
     )

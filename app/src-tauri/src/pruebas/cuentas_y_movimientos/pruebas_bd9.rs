@@ -1081,6 +1081,10 @@ fn libro_completo(repo: &mut RepositorioSqlite) -> String {
 
     archivar_categoria_jerarquica(repo, &hija, "prueba", &RelojPrueba, &GeneradorUuid).unwrap();
 
+    desarchivar_categoria_jerarquica(repo, &hija, "prueba", &RelojPrueba, &GeneradorUuid).unwrap();
+
+    archivar_categoria_jerarquica(repo, &hija, "prueba", &RelojPrueba, &GeneradorUuid).unwrap();
+
     eliminar_categoria_jerarquica(repo, &vacia, "prueba", &RelojPrueba, &GeneradorUuid).unwrap();
 
     padre
