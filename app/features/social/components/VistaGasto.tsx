@@ -231,57 +231,60 @@ export default function VistaGasto({
             : "Gasto registrado."}
         </p>
       )}
-      <button
-        type="button"
-        className="btn btn-primary social-submit"
-        disabled={
-          guardando ||
-          !concepto.trim() ||
-          !fecha ||
-          !pagador ||
-          partes.length === 0
-        }
-        onClick={() => {
-          if (envioEnCurso.current) return;
-          envioEnCurso.current = true;
-          setGuardando(true);
-          setErrorServidor("");
-          setExito(false);
-          setPendienteEnvio(false);
-          void registrar({
-            concepto: concepto.trim(),
-            monto,
-            fecha,
-            pagado_por: pagador,
-            regla,
-            participantes: participantes.map((usuario_id) => ({
-              usuario_id,
-              valor: regla === "iguales" ? null : (valores[usuario_id] ?? ""),
-            })),
-          })
-            .then((resultado) => {
-              setMonto("");
-              setConcepto("");
-              setParticipantes([]);
-              setValores({});
-              setExito(true);
-              setPendienteEnvio(resultado.pendiente === true);
+      <div className="form-actions form-actions-spaced">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={
+            guardando ||
+            !concepto.trim() ||
+            !fecha ||
+            !pagador ||
+            partes.length === 0
+          }
+          onClick={() => {
+            if (envioEnCurso.current) return;
+            envioEnCurso.current = true;
+            setGuardando(true);
+            setErrorServidor("");
+            setExito(false);
+            setPendienteEnvio(false);
+            void registrar({
+              concepto: concepto.trim(),
+              monto,
+              fecha,
+              pagado_por: pagador,
+              regla,
+              participantes: participantes.map((usuario_id) => ({
+                usuario_id,
+                valor:
+                  regla === "iguales" ? null : (valores[usuario_id] ?? ""),
+              })),
             })
-            .catch((e: unknown) =>
-              setErrorServidor(
-                typeof e === "object" && e !== null && "mensaje" in e
-                  ? String(e.mensaje)
-                  : "No se pudo registrar el gasto.",
-              ),
-            )
-            .finally(() => {
-              envioEnCurso.current = false;
-              setGuardando(false);
-            });
-        }}
-      >
-        {guardando ? "Guardando…" : "Registrar gasto"}
-      </button>
+              .then((resultado) => {
+                setMonto("");
+                setConcepto("");
+                setParticipantes([]);
+                setValores({});
+                setExito(true);
+                setPendienteEnvio(resultado.pendiente === true);
+              })
+              .catch((e: unknown) =>
+                setErrorServidor(
+                  typeof e === "object" && e !== null && "mensaje" in e
+                    ? String(e.mensaje)
+                    : "No se pudo registrar el gasto.",
+                ),
+              )
+              .finally(() => {
+                envioEnCurso.current = false;
+                setGuardando(false);
+              });
+          }}
+        >
+          {guardando ? "Guardando…" : "Registrar gasto"}
+        </button>
+      </div>
     </section>
   );
 }

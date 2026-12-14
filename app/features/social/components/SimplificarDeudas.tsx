@@ -21,12 +21,14 @@ interface Propuesta {
 
 interface Props {
   grupoId: string;
+  decimales?: number;
   ocupado: boolean;
   ejecutar: (accion: () => Promise<void>, mensaje?: string) => Promise<void>;
 }
 
 export default function SimplificarDeudas({
   grupoId,
+  decimales = 2,
   ocupado,
   ejecutar,
 }: Props) {
@@ -65,7 +67,7 @@ export default function SimplificarDeudas({
   if (propuesta !== null) {
     for (let i = 0; i < propuesta.pagos.length; i++) {
       const p = propuesta.pagos[i];
-      const monto = formatearMontoLocal(p.monto, propuesta.moneda);
+      const monto = formatearMontoLocal(p.monto, propuesta.moneda, false, decimales);
 
       pagos.push(
         <div className="social-row" key={i}>
@@ -88,14 +90,16 @@ export default function SimplificarDeudas({
         Consulta cómo pueden pagarse las deudas del grupo con menos pagos.
       </p>
 
-      <button
-        className="btn btn-primary"
-        type="button"
-        disabled={ocupado}
-        onClick={() => void consultar()}
-      >
-        {ocupado ? "Espera..." : "Ver pagos sugeridos"}
-      </button>
+      <div className="form-actions form-actions-spaced">
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={ocupado}
+          onClick={() => void consultar()}
+        >
+          {ocupado ? "Espera..." : "Ver pagos sugeridos"}
+        </button>
+      </div>
 
       {/* Mostramos los pagos sin cambiar los balances del grupo */}
       {propuesta !== null && (

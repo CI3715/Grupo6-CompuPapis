@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Moneda } from "@/lib/tipos";
 
 interface Props {
@@ -25,6 +25,16 @@ export default function FormularioCrearGrupo({
   const [descripcion, setDescripcion] = useState("");
   const [actividad, setActividad] = useState("");
   const [moneda, setMoneda] = useState("");
+  const seccionRef = useRef<HTMLElement>(null);
+  const nombreInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    seccionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+    nombreInputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const monedaSeleccionada = monedasDisponibles.some((m) => m.codigo === moneda)
     ? moneda
@@ -50,7 +60,7 @@ export default function FormularioCrearGrupo({
   };
 
   return (
-    <section className="form-card social-wide">
+    <section ref={seccionRef} className="form-card social-wide">
       <h2 className="form-title">Crear grupo</h2>
 
       <form onSubmit={(e) => void manejarEnvio(e)}>
@@ -59,6 +69,7 @@ export default function FormularioCrearGrupo({
         </label>
 
         <input
+          ref={nombreInputRef}
           id="nombre-grupo"
           className="form-control"
           value={nombre}
