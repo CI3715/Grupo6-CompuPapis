@@ -67,7 +67,12 @@ export default function SimplificarDeudas({
   if (propuesta !== null) {
     for (let i = 0; i < propuesta.pagos.length; i++) {
       const p = propuesta.pagos[i];
-      const monto = formatearMontoLocal(p.monto, propuesta.moneda, false, decimales);
+      const monto = formatearMontoLocal(
+        p.monto,
+        propuesta.moneda,
+        false,
+        decimales,
+      );
 
       pagos.push(
         <div className="social-row" key={i}>

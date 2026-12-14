@@ -15,12 +15,13 @@ function centesimasPorcentaje(valor: string): bigint {
   return BigInt(entero) * BigInt("100") + BigInt(decimal.padEnd(2, "0"));
 }
 
-function parsearMontoCrudo(valor: string): { unidades: bigint; escala: number } {
+function parsearMontoCrudo(valor: string): {
+  unidades: bigint;
+  escala: number;
+} {
   const limpio = valor.trim();
   if (!/^\d+(\.\d{1,8})?$/.test(limpio)) {
-    throw new Error(
-      "Introduce valores no negativos con hasta ocho decimales.",
-    );
+    throw new Error("Introduce valores no negativos con hasta ocho decimales.");
   }
   const [entero, decimal = ""] = limpio.split(".");
   const e = BigInt(entero);
@@ -70,10 +71,8 @@ export function calcularPorcentajeParticipacion(
     const escala = Math.max(p.escala, t.escala);
     const pEsc = reescalar(p.unidades, p.escala, escala);
     const tEsc = reescalar(t.unidades, t.escala, escala);
-    const centesimas =
-      (pEsc * BigInt("10000") + tEsc / BigInt("2")) / tEsc;
-    const acotado =
-      centesimas > BigInt("10000") ? BigInt("10000") : centesimas;
+    const centesimas = (pEsc * BigInt("10000") + tEsc / BigInt("2")) / tEsc;
+    const acotado = centesimas > BigInt("10000") ? BigInt("10000") : centesimas;
     return {
       texto: formatearPorcentajeCentesimas(acotado),
       ancho: Number(acotado) / 100,
@@ -103,7 +102,10 @@ export function dividirGasto(
         : 0,
   );
 
-  const minEscala = Math.max(2, Math.min(MAX_DECIMALES_MONTO, decimalesMinimos));
+  const minEscala = Math.max(
+    2,
+    Math.min(MAX_DECIMALES_MONTO, decimalesMinimos),
+  );
   let escala = Math.max(minEscala, totalCrudo.escala);
   let valores: bigint[];
 

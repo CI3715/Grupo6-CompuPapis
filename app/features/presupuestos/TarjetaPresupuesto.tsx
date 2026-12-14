@@ -120,10 +120,7 @@ export default function TarjetaPresupuesto({
           />
 
           {resultado.estado === "excedido" && resultado.montoExcedido && (
-            <p
-              className="m-0 text-[13px] text-(--text-danger)"
-              role="status"
-            >
+            <p className="m-0 text-[13px] text-(--text-danger)" role="status">
               Excedido por{" "}
               <strong>
                 {formatearMontoLocal(
@@ -136,10 +133,7 @@ export default function TarjetaPresupuesto({
           )}
 
           {resultado.estado === "cerca_del_limite" && (
-            <p
-              className="m-0 text-[13px] text-(--warning-text)"
-              role="status"
-            >
+            <p className="m-0 text-[13px] text-(--warning-text)" role="status">
               Alcanzaste el umbral del {presupuesto.umbralAviso}% de este
               presupuesto.
             </p>

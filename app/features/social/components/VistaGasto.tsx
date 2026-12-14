@@ -257,8 +257,7 @@ export default function VistaGasto({
               regla,
               participantes: participantes.map((usuario_id) => ({
                 usuario_id,
-                valor:
-                  regla === "iguales" ? null : (valores[usuario_id] ?? ""),
+                valor: regla === "iguales" ? null : (valores[usuario_id] ?? ""),
               })),
             })
               .then((resultado) => {
