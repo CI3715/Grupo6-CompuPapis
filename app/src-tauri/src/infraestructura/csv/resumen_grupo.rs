@@ -53,7 +53,7 @@ pub(crate) async fn guardar_resumen_grupo(
 }
 
 #[cfg(test)]
-#[path = "../../crates/aplicacion/src/contrato_archivo_csv.rs"]
+#[path = "../../../../crates/aplicacion/src/contrato_archivo_csv.rs"]
 mod contrato;
 
 #[cfg(test)]

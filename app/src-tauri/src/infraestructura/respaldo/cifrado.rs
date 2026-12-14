@@ -1,39 +1,36 @@
-//! respaldo.rs: Adaptadores concretos de cifrado (Argon2id + AES-256-GCM),
-//! disco atómico y wrappers con RelojSistema. Los contratos y casos de uso viven en cuentas_claras_aplicacion::respaldo.
+//! Adaptadores de cifrado de respaldos (Argon2id + AES-256-GCM y cifrador en memoria para pruebas).
 
-pub use cuentas_claras_aplicacion::respaldo::*;
-
-use crate::domain::{ErrorDominio, RepositorioEventos, ResultadoFusion};
-use crate::sqlite_repo::RepositorioSqlite;
+use crate::domain::ErrorDominio;
 use argon2::{Algorithm, Argon2, Params, Version};
-use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
+use cuentas_claras_aplicacion::respaldo::*;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
 use zeroize::Zeroizing;
 
 const TAMANO_CLAVE: usize = 32;
 const TAMANO_ETIQUETA_MEMORIA: usize = 32;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct InfoKdf {
-    algoritmo: String,
-    memoria_kib: u32,
-    iteraciones: u32,
-    paralelismo: u32,
+pub(crate) struct InfoKdf {
+    pub(crate) algoritmo: String,
+    pub(crate) memoria_kib: u32,
+    pub(crate) iteraciones: u32,
+    pub(crate) paralelismo: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ArchivoCifrado {
-    formato: String,
-    version: u32,
-    kdf: InfoKdf,
-    cifrado: String,
-    sal: String,
-    nonce: String,
-    datos: String,
+pub(crate) struct ArchivoCifrado {
+    pub(crate) formato: String,
+    pub(crate) version: u32,
+    pub(crate) kdf: InfoKdf,
+    pub(crate) cifrado: String,
+    pub(crate) sal: String,
+    pub(crate) nonce: String,
+    pub(crate) datos: String,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -203,7 +200,7 @@ fn generar_sal_y_nonce() -> Result<([u8; TAMANO_SAL], [u8; TAMANO_NONCE]), Error
 }
 
 /// Deriva una clave de 32 bytes usando Argon2id v0x13.
-fn derivar_clave_argon2(
+pub(crate) fn derivar_clave_argon2(
     frase: &str,
     sal: &[u8],
     params: ParametrosKdf,
@@ -345,297 +342,4 @@ fn descifrar_json_anterior(contenido: &[u8], frase: &str) -> Result<Vec<u8>, Err
         )
         .map_err(|_| fallo())?
         .to_vec())
-}
-
-/// Exporta eventos a bytes usando el puerto de cifrado y el reloj del sistema.
-pub fn exportar_bytes_con_cifrador(
-    repo: &impl RepositorioEventos,
-    cifrado: bool,
-    frase: Option<&str>,
-    confirmacion: Option<&str>,
-    cifrador: &dyn CifradorRespaldo,
-) -> Result<(Vec<u8>, usize, String), ErrorDominio> {
-    exportar_bytes_con_cifrador_y_reloj(
-        repo,
-        cifrado,
-        frase,
-        confirmacion,
-        cifrador,
-        &crate::RelojSistema,
-    )
-}
-
-/// Exporta eventos a bytes delegando el cifrado al adaptador real.
-pub fn exportar_bytes(
-    repo: &impl RepositorioEventos,
-    cifrado: bool,
-    frase: Option<&str>,
-    confirmacion: Option<&str>,
-    params_kdf: ParametrosKdf,
-) -> Result<(Vec<u8>, usize, String), ErrorDominio> {
-    let adaptador = CifradorArgon2AesGcm::con_parametros(params_kdf);
-    exportar_bytes_con_cifrador(repo, cifrado, frase, confirmacion, &adaptador)
-}
-
-/// Exporta eventos a bytes y adjunta la advertencia del modo elegido.
-pub fn exportar_bytes_con_advertencia(
-    repo: &impl RepositorioEventos,
-    cifrado: bool,
-    frase: Option<&str>,
-    confirmacion: Option<&str>,
-    params_kdf: ParametrosKdf,
-) -> Result<ExportacionBytes, ErrorDominio> {
-    let (bytes, cantidad_eventos, fecha_exportacion) =
-        exportar_bytes(repo, cifrado, frase, confirmacion, params_kdf)?;
-    Ok(ExportacionBytes {
-        bytes,
-        cantidad_eventos,
-        fecha_exportacion,
-        advertencia: advertencia_exportacion(cifrado).to_string(),
-    })
-}
-
-/// Valida, descifra e importa eventos delegando al adaptador real.
-pub fn importar_bytes(
-    repo: &mut RepositorioSqlite,
-    contenido: &[u8],
-    frase: Option<&str>,
-) -> Result<ResultadoFusion, ErrorDominio> {
-    let adaptador = CifradorArgon2AesGcm::estandar();
-    importar_bytes_con_cifrador(repo, contenido, frase, &adaptador)
-}
-
-/// Escribe un archivo de forma atómica (temporal + rename) para evitar archivos a medio escribir.
-pub fn escribir_archivo_atomico(ruta: &Path, contenido: &[u8]) -> Result<(), ErrorDominio> {
-    if let Some(padre) = ruta.parent()
-        && !padre.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(padre).map_err(|_| {
-            ErrorDominio::nuevo(
-                "ruta",
-                "No se pudo crear la carpeta de destino para el archivo.",
-            )
-        })?;
-    }
-    let nombre = ruta
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("respaldo");
-    let temporal = ruta.with_file_name(format!(".{nombre}.tmp-{}", uuid::Uuid::new_v4()));
-    if std::fs::write(&temporal, contenido).is_err() {
-        let _ = std::fs::remove_file(&temporal);
-        return Err(ErrorDominio::nuevo(
-            "ruta",
-            "No se pudo escribir el archivo en la ruta indicada.",
-        ));
-    }
-    if std::fs::rename(&temporal, ruta).is_err() {
-        let _ = std::fs::remove_file(&temporal);
-        return Err(ErrorDominio::nuevo(
-            "ruta",
-            "No se pudo guardar el archivo en la ruta indicada.",
-        ));
-    }
-    Ok(())
-}
-
-/// Exporta el libro completo a un archivo en disco devolviendo su advertencia.
-pub fn exportar_a_archivo(
-    repo: &impl RepositorioEventos,
-    ruta: &Path,
-    cifrado: bool,
-    frase: Option<&str>,
-    confirmacion: Option<&str>,
-) -> Result<ResumenExportacion, ErrorDominio> {
-    let resultado = exportar_bytes_con_advertencia(
-        repo,
-        cifrado,
-        frase,
-        confirmacion,
-        ParametrosKdf::estandar(),
-    )?;
-    escribir_archivo_atomico(ruta, &resultado.bytes)?;
-    Ok(ResumenExportacion {
-        ruta: ruta.to_string_lossy().to_string(),
-        cantidad_eventos: resultado.cantidad_eventos,
-        cifrado,
-        fecha_exportacion: resultado.fecha_exportacion,
-        advertencia: resultado.advertencia,
-    })
-}
-
-/// Importa un respaldo desde un archivo en disco, aplicando todos los eventos válidos en una sola transacción.
-pub fn importar_desde_archivo(
-    repo: &mut RepositorioSqlite,
-    ruta: &Path,
-    frase: Option<&str>,
-) -> Result<ResultadoFusion, ErrorDominio> {
-    let bytes = std::fs::read(ruta).map_err(|_| {
-        ErrorDominio::nuevo(
-            "ruta",
-            "No se pudo abrir el archivo de copia de seguridad indicado.",
-        )
-    })?;
-    importar_bytes(repo, &bytes, frase)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Comprueba que el error de dominio señale el campo esperado con un mensaje claro y sin trazas técnicas.
-    fn verificar_error_legible(error: &ErrorDominio, campo_esperado: &str) {
-        assert_eq!(error.campo, campo_esperado);
-        assert!(!error.mensaje.trim().is_empty());
-
-        let mensaje_bajo = error.mensaje.to_lowercase();
-        let marcas_tecnicas = [
-            "panic",
-            "backtrace",
-            "stack",
-            "unwrap",
-            "::",
-            "errorcifrado",
-            "errordominio",
-        ];
-        for marca in marcas_tecnicas {
-            assert!(
-                !mensaje_bajo.contains(marca),
-                "El mensaje no debe exponer detalles técnicos ({marca}): {}",
-                error.mensaje
-            );
-        }
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_vacia() {
-        let error = validar_frase_minima("").unwrap_err();
-        verificar_error_legible(&error, "frase");
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_solo_espacios_y_blancos() {
-        let casos = ["            ", "                ", "\t\n   \r\n     "];
-        for frase in casos {
-            let error = validar_frase_minima(frase).unwrap_err();
-            verificar_error_legible(&error, "frase");
-        }
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_relleno_con_espacios() {
-        let casos = ["   abc123   ", "  12345678901  "];
-        for frase in casos {
-            let error = validar_frase_minima(frase).unwrap_err();
-            verificar_error_legible(&error, "frase");
-        }
-    }
-
-    #[test]
-    fn validar_frase_minima_rechaza_once_caracteres_ascii_y_unicode() {
-        let frase_ascii = "12345678901";
-        assert_eq!(frase_ascii.chars().count(), 11);
-        let error_ascii = validar_frase_minima(frase_ascii).unwrap_err();
-        verificar_error_legible(&error_ascii, "frase");
-
-        let frase_unicode = "áéíóúñ😀😀😀😀😀";
-        assert_eq!(frase_unicode.chars().count(), 11);
-        assert!(frase_unicode.len() > LONGITUD_MINIMA_FRASE);
-        let error_unicode = validar_frase_minima(frase_unicode).unwrap_err();
-        verificar_error_legible(&error_unicode, "frase");
-    }
-
-    #[test]
-    fn validar_frase_minima_acepta_doce_caracteres_ascii_y_unicode() {
-        let frase_ascii = "abcdefghijkl";
-        assert_eq!(frase_ascii.chars().count(), 12);
-        assert!(validar_frase_minima(frase_ascii).is_ok());
-
-        let frase_unicode = "áéíóúñ😀12345";
-        assert_eq!(frase_unicode.chars().count(), 12);
-        assert!(validar_frase_minima(frase_unicode).is_ok());
-    }
-
-    #[test]
-    fn validar_frase_doble_rechaza_frase_invalida_y_confirmacion_distinta() {
-        // Frases inválidas incluso cuando la confirmación es idéntica deben fallar en "frase".
-        for frase_invalida in ["", "            ", "   abc123   "] {
-            let error = validar_frase_doble(frase_invalida, frase_invalida).unwrap_err();
-            verificar_error_legible(&error, "frase");
-        }
-
-        // Confirmación distinta falla en "confirmacion".
-        let err_distinta = validar_frase_doble("mi-frase-123", "mi-frase-124").unwrap_err();
-        verificar_error_legible(&err_distinta, "confirmacion");
-
-        // Diferencia sutil de espacio extra al inicio o al final falla en "confirmacion".
-        let err_espacio_final = validar_frase_doble("mi-frase-123", "mi-frase-123 ").unwrap_err();
-        verificar_error_legible(&err_espacio_final, "confirmacion");
-
-        let err_espacio_inicio = validar_frase_doble("mi-frase-123", " mi-frase-123").unwrap_err();
-        verificar_error_legible(&err_espacio_inicio, "confirmacion");
-
-        // La comparación exacta respeta los espacios externos si ambos campos son idénticos.
-        assert!(validar_frase_doble("  abcdefghijkl  ", "  abcdefghijkl  ").is_ok());
-        let err_sin_espacios = validar_frase_doble("  abcdefghijkl  ", "abcdefghijkl").unwrap_err();
-        verificar_error_legible(&err_sin_espacios, "confirmacion");
-
-        // Coincidencia exacta válida en ASCII y Unicode.
-        assert!(validar_frase_doble("abcdefghijkl", "abcdefghijkl").is_ok());
-        assert!(validar_frase_doble("áéíóúñ😀12345", "áéíóúñ😀12345").is_ok());
-    }
-}
-
-#[cfg(test)]
-mod compatibilidad_json_anterior {
-    use super::*;
-
-    #[test]
-    fn descifra_respaldo_json_publicado_por_version_anterior() {
-        let frase = "una frase de prueba segura";
-        let params = ParametrosKdf::para_pruebas();
-        let sal = [7u8; TAMANO_SAL];
-        let nonce = [9u8; TAMANO_NONCE];
-        let sal_b64 = B64.encode(sal);
-        let nonce_b64 = B64.encode(nonce);
-        let aad = format!(
-            "{}|v{}|{}|{}|{}|{}|{}|{}|{}",
-            FORMATO_CIFRADO,
-            VERSION_FORMATO_ACTUAL,
-            ALGORITMO_KDF,
-            params.memoria_kib,
-            params.iteraciones,
-            params.paralelismo,
-            ALGORITMO_CIFRADO,
-            sal_b64,
-            nonce_b64
-        );
-        let clave = derivar_clave_argon2(frase, &sal, params).unwrap();
-        let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, clave.as_ref()).unwrap());
-        let mut datos = b"libro anterior".to_vec();
-        key.seal_in_place_append_tag(
-            Nonce::assume_unique_for_key(nonce),
-            Aad::from(aad.as_bytes()),
-            &mut datos,
-        )
-        .unwrap();
-        let archivo = ArchivoCifrado {
-            formato: FORMATO_CIFRADO.into(),
-            version: VERSION_FORMATO_ACTUAL,
-            kdf: InfoKdf {
-                algoritmo: ALGORITMO_KDF.into(),
-                memoria_kib: params.memoria_kib,
-                iteraciones: params.iteraciones,
-                paralelismo: params.paralelismo,
-            },
-            cifrado: ALGORITMO_CIFRADO.into(),
-            sal: sal_b64,
-            nonce: nonce_b64,
-            datos: B64.encode(datos),
-        };
-        let bytes = serde_json::to_vec(&archivo).unwrap();
-        assert!(es_archivo_cifrado(&bytes));
-        assert_eq!(descifrar(&bytes, frase).unwrap(), b"libro anterior");
-        assert!(descifrar(&bytes, "frase incorrecta").is_err());
-    }
 }

@@ -1,4 +1,5 @@
 //! Transporte Git sin ejecutables externos para Android.
+use super::carpeta::{escribir_lote_atomico_en_carpeta, listar_lotes_en_carpeta};
 use super::*;
 use git2::{Cred, FetchOptions, PushOptions, RemoteCallbacks, Repository};
 

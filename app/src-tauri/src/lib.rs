@@ -4,19 +4,18 @@
 //! (`infraestructura`) y los casos de uso de `cuentas_claras_aplicacion` / `cuentas_claras_dominio`.
 
 pub mod comandos;
-pub mod infraestructura;
-
-mod diagnostico_libro;
 pub mod domain;
-mod exportar_informes_csv;
-mod exportar_resumen_grupo;
-pub mod respaldo;
-pub mod sincronizacion;
-pub mod sincronizacion_personal;
+pub mod infraestructura;
 pub mod tasas_monedas;
 
 pub(crate) use infraestructura::autenticacion;
+pub(crate) use infraestructura::csv::informes as exportar_informes_csv;
+pub(crate) use infraestructura::csv::resumen_grupo as exportar_resumen_grupo;
+pub(crate) use infraestructura::diagnostico_libro;
 pub(crate) use infraestructura::reloj_y_id::{GeneradorUuid, RelojSistema};
+pub use infraestructura::respaldo;
+pub use infraestructura::sincronizacion::grupal as sincronizacion;
+pub use infraestructura::sincronizacion::personal as sincronizacion_personal;
 pub(crate) use infraestructura::social;
 pub use infraestructura::sqlite as sqlite_repo;
 
@@ -72,6 +71,9 @@ mod pruebas_patrimonio;
 #[cfg(test)]
 #[path = "pruebas/sincronizacion_grupal/pruebas_sincronizacion.rs"]
 mod pruebas_sincronizacion;
+#[cfg(test)]
+#[path = "pruebas/sincronizacion_grupal/pruebas_motor.rs"]
+mod pruebas_motor_sincronizacion;
 #[cfg(test)]
 #[path = "pruebas/sincronizacion_grupal/ping_tests.rs"]
 mod ping_tests;
