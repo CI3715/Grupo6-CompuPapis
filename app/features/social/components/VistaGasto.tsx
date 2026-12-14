@@ -192,18 +192,29 @@ export default function VistaGasto({
         <div>
           <h3 className="social-subheading">Partes</h3>
           {partes.map((p) => (
-            <div className="social-row" key={p.id}>
-              <span>
-                @{p.nombre_usuario}{" "}
-                {p.residuo && (
-                  <span className="badge badge-grupo">
-                    +{p.unidadResiduo} de redondeo
+            <div className="social-part-row" key={p.id}>
+              <div className="social-part-header">
+                <span className="social-part-user">
+                  @{p.nombre_usuario}
+                  <span className="badge badge-porcentaje">
+                    {p.porcentajeTexto}
                   </span>
-                )}
-              </span>
-              <strong>
-                {formatearMontoLocal(p.monto, moneda, false, decimales)}
-              </strong>
+                  {p.residuo && (
+                    <span className="badge badge-grupo">
+                      +{p.unidadResiduo} de redondeo
+                    </span>
+                  )}
+                </span>
+                <strong>
+                  {formatearMontoLocal(p.monto, moneda, false, decimales)}
+                </strong>
+              </div>
+              <div className="social-part-bar-track" aria-hidden="true">
+                <div
+                  className="social-part-bar-fill"
+                  style={{ width: `${p.porcentajeAncho}%` }}
+                />
+              </div>
             </div>
           ))}
         </div>

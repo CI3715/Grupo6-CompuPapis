@@ -1,5 +1,8 @@
 import type { Detalle } from "@/features/social/types";
-import { unidadResiduoParaEscala } from "@/lib/division";
+import {
+  calcularPorcentajeParticipacion,
+  unidadResiduoParaEscala,
+} from "@/lib/division";
 import { formatearFecha } from "@/lib/utilidades";
 
 interface Props {
@@ -30,14 +33,18 @@ export default function ListaGastosGrupo({ detalle }: Props) {
                   ?.nombre_visible ?? "un miembro"}
               </p>
 
-              {g.partes.map((p) => (
-                <p className="social-muted" key={p.usuario_id}>
-                  @{p.nombre_usuario}: {p.monto} {detalle.moneda}
-                  {p.recibio_residuo === true
-                    ? ` · incluye ${unidadResiduoParaEscala(decimalesDeTexto(p.monto))} de redondeo`
-                    : ""}
-                </p>
-              ))}
+              {g.partes.map((p) => {
+                const pct = calcularPorcentajeParticipacion(p.monto, g.monto);
+                return (
+                  <p className="social-muted" key={p.usuario_id}>
+                    @{p.nombre_usuario}: {p.monto} {detalle.moneda}
+                    {pct ? ` (${pct.texto})` : ""}
+                    {p.recibio_residuo === true
+                      ? ` · incluye ${unidadResiduoParaEscala(decimalesDeTexto(p.monto))} de redondeo`
+                      : ""}
+                  </p>
+                );
+              })}
             </div>
 
             <strong>

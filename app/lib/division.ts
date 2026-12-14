@@ -51,6 +51,38 @@ export function unidadResiduoParaEscala(escala: number): string {
   return mostrarEscala(BigInt("1"), esc).replace(".", ",");
 }
 
+function formatearPorcentajeCentesimas(centesimas: bigint): string {
+  const entero = centesimas / BigInt("100");
+  const dec = Number(centesimas % BigInt("100"));
+  if (dec === 0) return `${entero}%`;
+  const decTexto = String(dec).padStart(2, "0").replace(/0+$/, "");
+  return `${entero},${decTexto}%`;
+}
+
+export function calcularPorcentajeParticipacion(
+  parte: string,
+  total: string,
+): { texto: string; ancho: number } | null {
+  try {
+    const p = parsearMontoCrudo(parte);
+    const t = parsearMontoCrudo(total);
+    if (t.unidades <= BigInt("0") || p.unidades < BigInt("0")) return null;
+    const escala = Math.max(p.escala, t.escala);
+    const pEsc = reescalar(p.unidades, p.escala, escala);
+    const tEsc = reescalar(t.unidades, t.escala, escala);
+    const centesimas =
+      (pEsc * BigInt("10000") + tEsc / BigInt("2")) / tEsc;
+    const acotado =
+      centesimas > BigInt("10000") ? BigInt("10000") : centesimas;
+    return {
+      texto: formatearPorcentajeCentesimas(acotado),
+      ancho: Number(acotado) / 100,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function dividirGasto(
   monto: string,
   regla: ReglaDivision,
@@ -126,11 +158,19 @@ export function dividirGasto(
       residuo--;
     }
 
+    const unidadesFinal = partes[i] + (extra ? BigInt("1") : BigInt("0"));
+    const pctCentesimas =
+      (unidadesFinal * BigInt("10000") + total / BigInt("2")) / total;
+    const pctAcotado =
+      pctCentesimas > BigInt("10000") ? BigInt("10000") : pctCentesimas;
+
     return {
       ...p,
-      monto: mostrarEscala(partes[i] + (extra ? BigInt("1") : BigInt("0")), escala),
+      monto: mostrarEscala(unidadesFinal, escala),
       residuo: extra,
       unidadResiduo,
+      porcentajeTexto: formatearPorcentajeCentesimas(pctAcotado),
+      porcentajeAncho: Number(pctAcotado) / 100,
     };
   });
 }
