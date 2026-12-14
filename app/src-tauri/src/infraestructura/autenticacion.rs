@@ -11,6 +11,7 @@ pub struct AuthState {
 pub(crate) struct SesionLocal {
     pub token: String,
     pub usuario_id: String,
+    pub id_sesion: String,
 }
 
 impl AuthState {
@@ -23,6 +24,30 @@ impl AuthState {
                 campo: "sesion".into(),
                 mensaje: "Inicia sesión para continuar.".into(),
             })
+    }
+    pub(crate) fn proteger_sesion(
+        &self,
+        anterior: &SesionLocal,
+    ) -> Result<std::sync::MutexGuard<'_, Option<SesionLocal>>, ErrorAuth> {
+        let guardia = match self.sesion.lock() {
+            Ok(g) => g,
+            Err(_) => return Err(ErrorAuth::general("No se pudo consultar la sesión.")),
+        };
+
+        if let Some(actual) = guardia.as_ref() {
+            // Vemos si seguimos con el mismo usuario
+            if actual.usuario_id == anterior.usuario_id {
+                // Vemos tambien el token por si volvio a iniciar sesion
+                if actual.token == anterior.token && actual.id_sesion == anterior.id_sesion {
+                    return Ok(guardia);
+                }
+            }
+        }
+
+        Err(ErrorAuth {
+            campo: "sesion_cambiada".into(),
+            mensaje: "La sesión cambió. Vuelve a realizar la operación.".into(),
+        })
     }
 }
 
@@ -75,6 +100,7 @@ struct SesionServidor {
 pub struct SesionAuth {
     usuario: UsuarioAuth,
     vencimiento: String,
+    id_sesion: String,
 }
 
 // Traduce errores de red o espera en autenticación a mensajes claros en español
@@ -123,8 +149,8 @@ pub async fn registrar_usuario(
     nombre_visible: String,
     correo: String,
     password: String,
-    state: State<'_, super::PingState>,
-    app: State<'_, super::AppState>,
+    state: State<'_, crate::PingState>,
+    app: State<'_, crate::AppState>,
 ) -> Result<UsuarioAuth, ErrorAuth> {
     let datos = RegistroAuth {
         nombre_usuario,
@@ -146,9 +172,10 @@ pub async fn registrar_usuario(
 pub async fn iniciar_sesion(
     correo: String,
     password: String,
-    state: State<'_, super::PingState>,
+    usar_libro_anterior: Option<bool>,
+    state: State<'_, crate::PingState>,
     auth: State<'_, AuthState>,
-    app: State<'_, super::AppState>,
+    app: State<'_, crate::AppState>,
 ) -> Result<SesionAuth, ErrorAuth> {
     let datos = CredencialesAuth { correo, password };
     let sesion: SesionServidor = respuesta(
@@ -159,41 +186,100 @@ pub async fn iniciar_sesion(
         false,
     )
     .await?;
-    *auth
+    let _cambio = app
+        .cambio_libro
+        .try_lock()
+        .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?;
+
+    let mut guardia = auth
         .sesion
         .lock()
-        .map_err(|_| ErrorAuth::general("No se pudo guardar la sesión."))? = Some(SesionLocal {
+        .map_err(|_| ErrorAuth::general("No se pudo guardar la sesión."))?;
+
+    let mut repo = app
+        .repo
+        .lock()
+        .map_err(|_| ErrorAuth::general("No se pudo abrir el libro."))?;
+
+    // Abrimos el archivo que le corresponde al usuario que acaba de entrar
+    let nuevo = crate::sqlite_repo::RepositorioSqlite::abrir_libro_usuario(
+        &app.app_dir,
+        &sesion.usuario.id,
+        usar_libro_anterior.unwrap_or(false),
+    )
+    .map_err(|e| ErrorAuth::general(&e))?;
+
+    *repo = nuevo;
+
+    // Guardamos la sesion cuando ya tenemos su libro abierto
+    let id_sesion = uuid::Uuid::new_v4().to_string();
+    *guardia = Some(SesionLocal {
         token: sesion.token,
         usuario_id: sesion.usuario.id.clone(),
+        id_sesion: id_sesion.clone(),
     });
     Ok(SesionAuth {
         usuario: sesion.usuario,
         vencimiento: sesion.vencimiento,
+        id_sesion,
     })
 }
 
 #[tauri::command]
 pub async fn obtener_perfil(
-    state: State<'_, super::PingState>,
+    state: State<'_, crate::PingState>,
     auth: State<'_, AuthState>,
-    app: State<'_, super::AppState>,
+    app: State<'_, crate::AppState>,
 ) -> Result<UsuarioAuth, ErrorAuth> {
-    let token = auth.sesion_actual()?.token;
-    respuesta(
+    let sesion = auth.sesion_actual()?;
+    let resp = respuesta(
         state
             .http_client
             .get(format!("{}/usuarios/yo", app.server_url))
-            .bearer_auth(token),
+            .bearer_auth(&sesion.token),
         true,
     )
-    .await
+    .await;
+
+    drop(auth.proteger_sesion(&sesion)?);
+    resp
 }
 
 #[tauri::command]
-pub fn cerrar_sesion(auth: State<'_, AuthState>) -> Result<(), ErrorAuth> {
-    *auth
+pub fn cerrar_sesion(
+    auth: State<'_, AuthState>,
+    app: State<'_, crate::AppState>,
+    mantener_libro: Option<bool>,
+    id_sesion: Option<String>,
+) -> Result<(), ErrorAuth> {
+    let _bloqueo = if mantener_libro == Some(true) {
+        None
+    } else {
+        Some(
+            app.cambio_libro
+                .try_lock()
+                .map_err(|_| ErrorAuth::general("Espera a que termine la operacion del libro."))?,
+        )
+    };
+
+    let mut sesion = auth
         .sesion
         .lock()
-        .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))? = None;
+        .map_err(|_| ErrorAuth::general("No se pudo cerrar la sesión."))?;
+
+    // Vemos si seguimos en la sesion que queremos cerrar
+    let actual = sesion.as_ref().map(|s| s.id_sesion.as_str());
+
+    if actual != id_sesion.as_deref() {
+        return Err(ErrorAuth {
+            campo: "sesion_cambiada".into(),
+            mensaje: "La sesión cambió.".into(),
+        });
+    }
+
+    // El libro personal permanece disponible sin sesión y sin conexión.
+    // El siguiente inicio de sesión selecciona el libro del usuario autenticado.
+    *sesion = None;
+
     Ok(())
 }

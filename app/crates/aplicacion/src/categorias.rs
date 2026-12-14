@@ -185,6 +185,58 @@ pub fn archivar_categoria_jerarquica<R: RepositorioEventos>(
     )
 }
 
+pub fn desarchivar_categoria_jerarquica<R: RepositorioEventos>(
+    repo: &mut R,
+    id: &str,
+    dispositivo: &str,
+    reloj: &impl Reloj,
+    ids: &impl GeneradorId,
+) -> Result<(), ErrorDominio> {
+    let categorias = listar_categorias_jerarquicas(repo)?;
+    let actual = categorias
+        .iter()
+        .find(|c| c.id == id && c.archivada)
+        .ok_or_else(|| {
+            ErrorDominio::nuevo("categoria", "La categoría no existe o no está archivada.")
+        })?;
+
+    if let Some(padre_id) = &actual.padre_id {
+        let padre_activo = categorias.iter().any(|c| &c.id == padre_id && !c.archivada);
+        if !padre_activo {
+            return Err(ErrorDominio::nuevo(
+                "categoria",
+                "Primero debes desarchivar la categoría padre.",
+            ));
+        }
+    }
+
+    let clave = normalizar_nombre_categoria(&actual.nombre);
+    let conflicto = categorias.iter().any(|c| {
+        c.id != actual.id
+            && !c.archivada
+            && c.tipo == actual.tipo
+            && c.padre_id == actual.padre_id
+            && normalizar_nombre_categoria(&c.nombre) == clave
+    });
+    if conflicto {
+        return Err(ErrorDominio::nuevo(
+            "categoria",
+            "Ya existe una categoría activa con ese nombre.",
+        ));
+    }
+
+    guardar(
+        repo,
+        "CategoriaDesarchivada",
+        CategoriaModificada {
+            categoria_id: id.into(),
+        },
+        dispositivo,
+        reloj,
+        ids,
+    )
+}
+
 /// Elimina únicamente categorías sin historial asociado, sin reescribir eventos.
 pub fn eliminar_categoria_jerarquica<R: RepositorioEventos>(
     repo: &mut R,

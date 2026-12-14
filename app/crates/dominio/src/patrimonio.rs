@@ -235,8 +235,7 @@ pub(crate) fn calcular_saldos_en_fecha(
     })
 }
 
-/// Tasa original seleccionada y sentido de aplicación. Las tasas se reciben
-/// en orden de inserción del libro, con las anuladas ya excluidas.
+/// Tasa original seleccionada y sentido de aplicación. Las tasas se reciben en orden de inserción del libro, con las anuladas ya excluidas.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TasaAplicable {
     pub tasa: Option<TasaCambio>,
@@ -245,7 +244,7 @@ pub struct TasaAplicable {
 
 pub fn formatear_aviso_tasa_faltante(origen: &str, base: &str, fecha: NaiveDate) -> String {
     format!(
-        "Falta una tasa de {} a {} con fecha igual o anterior al {}",
+        "Falta una tasa de {} a {} que este vigente el {}",
         origen.trim().to_uppercase(),
         base.trim().to_uppercase(),
         fecha.format("%d/%m/%Y")
@@ -278,12 +277,18 @@ pub fn buscar_tasa_aplicable(
             .iter()
             .filter(|t| &t.origen == desde && &t.destino == hasta)
         {
-            let dia =
-                NaiveDate::parse_from_str(&tasa.fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
+            let (dia, fin) = tasa.periodo().map_err(|_| error_libro())?;
+
             if tasa.valor <= Decimal::ZERO || tasa.valor.scale() > 8 {
                 return Err(error_libro());
             }
-            if dia <= fecha && mejor.as_ref().is_none_or(|(anterior, _)| dia >= *anterior) {
+
+            // No usamos tasas que aun no empiezan o que ya vencieron
+            if fecha < dia || fin.is_some_and(|f| fecha > f) {
+                continue;
+            }
+
+            if mejor.as_ref().is_none_or(|(anterior, _)| dia >= *anterior) {
                 mejor = Some((dia, tasa));
             }
         }

@@ -11,7 +11,20 @@ export interface Punto {
   y: number;
 }
 
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const MESES = [
+  "ene",
+  "feb",
+  "mar",
+  "abr",
+  "may",
+  "jun",
+  "jul",
+  "ago",
+  "sep",
+  "oct",
+  "nov",
+  "dic",
+];
 
 function aNumero(valor: string | null): number | null {
   if (valor === null) return null;
@@ -20,7 +33,9 @@ function aNumero(valor: string | null): number | null {
 }
 
 // Barras horizontales; admite negativos (el cero queda donde corresponda).
-export function segmentosBarras(valores: (string | null)[]): (SegmentoBarra | null)[] {
+export function segmentosBarras(
+  valores: (string | null)[],
+): (SegmentoBarra | null)[] {
   const nums = valores.map(aNumero);
   const validos = nums.filter((n): n is number => n !== null);
   const min = Math.min(0, ...validos);
@@ -35,7 +50,12 @@ export function segmentosBarras(valores: (string | null)[]): (SegmentoBarra | nu
 }
 
 // Posición horizontal del índice i de n, dentro de un área con margen.
-export function posicionX(i: number, n: number, ancho: number, margen: number): number {
+export function posicionX(
+  i: number,
+  n: number,
+  ancho: number,
+  margen: number,
+): number {
   if (n <= 1) return ancho / 2;
   return margen + (i * (ancho - 2 * margen)) / (n - 1);
 }
@@ -110,13 +130,22 @@ export interface MesAgrupado {
 }
 
 // Centro de la banda i de n (barras), en unidades del SVG.
-export function centroBanda(i: number, n: number, ancho: number, margen: number): number {
+export function centroBanda(
+  i: number,
+  n: number,
+  ancho: number,
+  margen: number,
+): number {
   return margen + ((i + 0.5) * (ancho - 2 * margen)) / Math.max(n, 1);
 }
 
 // Columnas de ingresos y gastos desde el cero, y punto del neto; todo en una escala común.
 export function geometriaAgrupada(
-  meses: { ingresos: string | null; gastos: string | null; neto: string | null }[],
+  meses: {
+    ingresos: string | null;
+    gastos: string | null;
+    neto: string | null;
+  }[],
   ancho: number,
   alto: number,
   margen: number,
@@ -132,10 +161,13 @@ export function geometriaAgrupada(
   const min = Math.min(0, ...todos);
   const max = Math.max(0, ...todos);
   const rango = max - min || 1;
-  const y = (v: number) => margen + (1 - (v - min) / rango) * (alto - 2 * margen);
+  const y = (v: number) =>
+    margen + (1 - (v - min) / rango) * (alto - 2 * margen);
   const cero = y(0);
   const col = (v: number | null): Columna | null =>
-    v === null ? null : { y: Math.min(y(v), cero), alto: Math.abs(y(v) - cero) };
+    v === null
+      ? null
+      : { y: Math.min(y(v), cero), alto: Math.abs(y(v) - cero) };
   return {
     cero,
     meses: nums.map((m, i) => {

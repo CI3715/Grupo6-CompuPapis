@@ -195,6 +195,12 @@ fn tasa_vigente_y_saldos_a_fecha_redondeo_solo_al_final() {
         ejecutar_crear_cuenta(&mut temporal, codigo, "efectivo", codigo, "1", "test").unwrap();
         let mut ev = temporal.obtener_eventos().unwrap().remove(0);
         ev.momento_registro = Utc.with_ymd_and_hms(2026, 10, 10, 16, 0, 0).unwrap();
+        if ev.tipo == "CuentaCreada" {
+            let mut datos: serde_json::Value = serde_json::from_str(&ev.datos_json).unwrap();
+            datos["fecha_creacion"] =
+                serde_json::json!(ev.momento_registro.date_naive().to_string());
+            ev.datos_json = datos.to_string();
+        }
         repo.guardar_evento(&ev).unwrap();
     }
     base(&mut repo, "VES");

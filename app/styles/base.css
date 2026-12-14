@@ -1,0 +1,232 @@
+/* =========================================================
+   SISTEMA DE DISEÑO — CUENTAS CLARAS
+   Patrón fintech estilo Cashea (sidebar desktop, bottom nav
+   móvil, tarjetas hero e íconos) conservando la paleta
+   índigo / pizarra original (WCAG AA).
+   ========================================================= */
+
+:root {
+  /* Superficies y fondos (paleta original conservada) */
+  --bg-app: #f4f6fb;
+  --bg-card: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-hover: #eef2f7;
+
+  /* Tipografía y jerarquía de texto (contraste >= 4.5:1 incluso sobre fondos suaves) */
+  --text-main: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+
+  /* Marca principal: Índigo profundo (paleta original conservada) */
+  --brand-primary: #4f46e5;
+  --brand-primary-hover: #4338ca;
+  --brand-deep: #3730a3;
+  --brand-soft: #eef2ff;
+  --brand-border: #c7d2fe;
+  --brand-ring: rgba(79, 70, 229, 0.24);
+  --brand-light: #ecfdf5;
+
+  /* Bordes */
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --border-hover: #818cf8;
+
+  /* Estados financieros */
+  --text-success: #15803d;
+  --success-bg: #f0fdf4;
+  --success-border: #86efac;
+
+  --text-danger: #b91c1c;
+  --danger-bg: #fef2f2;
+  --danger-border: #fca5a5;
+
+  --text-ajust: #b45309;
+  --warning-bg: #fffbeb;
+  --warning-border: #f59e0b;
+  --warning-text: #92400e;
+
+  --info-bg: #eff6ff;
+  --info-border: #bfdbfe;
+  --info-text: #1e40af;
+
+  /* Errores */
+  --error-bg: #fef2f2;
+  --error-border: #dc2626;
+  --error-text: #991b1b;
+
+  /* Badges por moneda */
+  --usd-bg: #ecfdf5;
+  --usd-text: #047857;
+  --usd-border: #a7f3d0;
+
+  --ves-bg: #eff6ff;
+  --ves-text: #1d4ed8;
+  --ves-border: #bfdbfe;
+
+  --eur-bg: #eef2ff;
+  --eur-text: #4338ca;
+  --eur-border: #c7d2fe;
+
+  --usdt-bg: #f0fdfa;
+  --usdt-text: #0f766e;
+  --usdt-border: #99f6e4;
+
+  /* Radios y sombras suaves estilo fintech */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 3px 10px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
+  --shadow-brand: 0 12px 28px rgba(79, 70, 229, 0.22);
+}
+
+@theme inline {
+  --color-app: var(--bg-app);
+  --color-card: var(--bg-card);
+  --color-subtle: var(--bg-subtle);
+  --color-hover: var(--bg-hover);
+
+  --color-ink: var(--text-main);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-brand: var(--brand-primary);
+  --color-brand-hover: var(--brand-primary-hover);
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-border: var(--brand-border);
+
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+
+  --color-success: var(--text-success);
+  --color-success-bg: var(--success-bg);
+  --color-danger: var(--text-danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-warning: var(--warning-text);
+  --color-warning-bg: var(--warning-bg);
+  --color-info: var(--info-text);
+  --color-info-bg: var(--info-bg);
+
+  --radius-card-sm: var(--radius-sm);
+  --radius-card-md: var(--radius-md);
+  --radius-card-lg: var(--radius-lg);
+
+  --shadow-card-xs: var(--shadow-xs);
+  --shadow-card-sm: var(--shadow-sm);
+  --shadow-card-md: var(--shadow-md);
+  --shadow-card-brand: var(--shadow-brand);
+}
+
+/* Reset y base dentro de @layer base para no pisar utilidades de Tailwind */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: var(--bg-app);
+    color: var(--text-main);
+    font-family:
+      "Inter",
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      Helvetica,
+      Arial,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    line-height: 1.5;
+    font-size: 15px;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--brand-primary);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--brand-ring);
+}
+
+.hero-card :focus-visible,
+.auth-brand-panel :focus-visible {
+  outline-color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.35);
+}
+
+.skip-link {
+  position: fixed;
+  top: -64px;
+  left: 16px;
+  z-index: 100;
+  background-color: var(--brand-deep);
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: var(--shadow-md);
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+.sidebar-nav-item,
+.bottom-nav-item,
+.sidebar-user-btn,
+.topbar-mobile-brand,
+a.account-card,
+a.btn,
+a.user-pill,
+a.btn-link {
+  text-decoration: none;
+}
+
+a.account-card,
+a.topbar-mobile-brand {
+  color: inherit;
+}
+
+.brand-logo-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.icon-spin {
+  animation: spin 0.9s linear infinite;
+}

@@ -34,6 +34,7 @@ fn evento_cuenta(id: &str, cuenta_id: &str, nombre: &str, seg: i64) -> EventoLib
             nombre: nombre.to_string(),
             tipo: TipoCuenta::Efectivo,
             saldo_inicial: monto_usd("1000.00"),
+            fecha_creacion: None,
         },
     )
 }
@@ -362,6 +363,7 @@ fn evento_cuenta_moneda(
             nombre: nombre.to_string(),
             tipo: TipoCuenta::Efectivo,
             saldo_inicial: Monto::nuevo("1000.00".parse::<Decimal>().unwrap(), moneda).unwrap(),
+            fecha_creacion: None,
         },
     )
 }

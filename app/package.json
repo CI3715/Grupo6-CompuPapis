@@ -1,6 +1,6 @@
 {
   "name": "app",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,7 +18,7 @@
     "format:check:tauri": "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check",
     "format:check:back": "cargo fmt --manifest-path ../server/Cargo.toml -- --check",
     "format:check": "npm run format:check:front && npm run format:check:tauri && npm run format:check:back",
-    "test": "node --experimental-strip-types tests/money.test.mjs && node --experimental-strip-types tests/division.test.mjs && node --experimental-strip-types tests/social-cache.test.mjs && node --test tests/reconstruir-exportacion.test.mjs && node --experimental-strip-types --test tests/entrega9-elias.test.mjs && node --experimental-strip-types tests/categorias.test.mjs && node --experimental-strip-types --test tests/presupuestos-informes.test.mjs && node --experimental-strip-types tests/informes.test.mjs && node --experimental-strip-types --test tests/ux-accesibilidad-e10.test.mjs"
+    "test": "node --experimental-strip-types tests/money.test.mjs && node --experimental-strip-types tests/division.test.mjs && node --experimental-strip-types tests/social-cache.test.mjs && node --test tests/reconstruir-exportacion.test.mjs && node --experimental-strip-types --test tests/entrega9-elias.test.mjs && node --experimental-strip-types tests/categorias.test.mjs && node --experimental-strip-types --test tests/presupuestos-informes.test.mjs && node --experimental-strip-types --test tests/ux-accesibilidad-e10.test.mjs && node --experimental-strip-types --test tests/navegacion.test.mjs && node --experimental-strip-types --test tests/graficas-tasas-refresco.test.mjs && node --experimental-strip-types tests/informes.test.mjs && vitest run"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.1",
@@ -29,12 +29,19 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
     "@tauri-apps/cli": "^2.12.1",
-    "@types/node": "^20",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.5.1",
+    "jsdom": "^27.4.0",
     "prettier": "^3.9.9",
-    "typescript": "^5"
+    "tailwindcss": "^4",
+    "tsx": "4.23.15",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }

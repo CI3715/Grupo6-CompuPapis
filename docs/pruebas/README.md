@@ -133,8 +133,8 @@ Los archivos Rust están en [`app/src-tauri/src/`](../../app/src-tauri/src/). La
 
 | Archivo / prueba                                         | Qué hace                                                                                                                                                                        |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sqlite_repo.rs`: `probar_inmutabilidad_eventos`         | Intenta UPDATE y DELETE sobre un evento de una base temporal; exige que los triggers lo impidan y el evento permanezca.                                                         |
-| `server/src/main.rs`: `ping_conserva_contrato_entrega_1` | Invoca el manejador de ping directamente y verifica estado, mensaje, versión y timestamp RFC3339.                                                                               |
+| `pruebas/sqlite/mod.rs`: `probar_inmutabilidad_eventos`         | Intenta UPDATE y DELETE sobre un evento de una base temporal; exige que los triggers lo impidan y el evento permanezca.                                                         |
+| `app/src-tauri/src/lib.rs`: pruebas de ping | Comprueban el uso de la URL configurada y la respuesta del cliente cuando el servidor no está disponible. |
 | `app/tests/money.test.mjs`: centavos grandes             | Comprueba que el formato local conserva centavos por encima del rango exacto de Number y admite el máximo decimal representable.                                                |
 | `app/tests/money.test.mjs`: formato, signos y cero       | Comprueba separadores venezolanos, signo negativo/positivo, símbolos y cero sin signo.                                                                                          |
 | `app/tests/money.test.mjs`: texto inválido               | Exige rechazo de exceso de decimales, NaN, notación exponencial, vacío y coma como entrada al formateador canónico. Esto no cambia que el dominio acepte coma en el formulario. |
@@ -186,7 +186,7 @@ npm run tauri -- build --debug --no-bundle
 Compila un ejecutable debug con el frontend estático incluido, sin generar instaladores. En Linux se abre así, desde esa misma carpeta:
 
 ```bash
-./src-tauri/target/debug/app
+./target/debug/app
 ```
 
 En otros sistemas, usar la ruta del ejecutable que imprime Tauri al terminar. No necesita que Next.js ni Axum estén ejecutándose para usar las cuentas. Compilar no demuestra que se hayan probado la ventana ni sus interacciones.
@@ -389,7 +389,7 @@ controla esas fechas mediante fixtures; no hace falta cambiar el reloj del siste
 11. Consulta una fecha pasada: solo deben aparecer cuentas ya creadas en ese
     día y sus movimientos/tasas hasta esa fecha. No cambian los saldos actuales.
 12. Compila el ejecutable con el último comando anterior, cierra la aplicación,
-    detén el servidor, desactiva la red y abre `app/src-tauri/target/debug/app`
+    detén el servidor, desactiva la red y abre `app/target/debug/app`
     (en Windows/macOS usa el ejecutable de tu plataforma). Comprueba mismos
     datos, moneda base, tasas y patrimonio; registra/anula otra tasa sin red y
     vuelve a abrir para confirmar la persistencia en una ventana real.
@@ -610,8 +610,11 @@ cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
 Para ejecutar opcionalmente la prueba del almacén de secretos contra el llavero activo del sistema operativo:
 
 ```bash
-cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so -- --ignored
+cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so -- --ignored --nocapture
 ```
+
+En escritorio, si el llavero deniega el acceso a la comprobación inicial, la prueba imprime `OMITIDA` y termina sin ejecutar el contrato. Desbloquea el llavero y vuelve a lanzar el comando para verificar la escritura, lectura y eliminación de secretos. Cualquier fallo del contrato después de comprobar el acceso sigue fallando la prueba.
+
 ## Entrega 9: categorías, presupuestos y valoraciones
 
 Para los comandos de frontend, rendimiento y los resultados de integración, consulta [verificación de la entrega 9](../entrega-9-verificacion.md).
@@ -849,3 +852,52 @@ Para estas pruebas lo primero que hacemos es provocar fallos al guardar los even
 También vemos qué pasa si falla la publicación después de recibir los eventos del otro libro, pues al volver a sincronizar no se deberían perder los conflictos ni crear otro lote con los mismos eventos. Hacemos algo parecido con una carpeta compartida, pero esta vez el lote ya está escrito y el fallo ocurre al guardar los marcadores o la fecha de la última sincronización.
 
 Y por último usamos un repositorio Git local para ver qué pasa si dejamos un lote sin publicar mientras otro dispositivo manda nuevos eventos. La idea es que los 2 libros acaben con los mismos eventos y saldos, que no se dupliquen los lotes y que no se mande el archivo que quedó a medio escribir. 
+
+#### 12. Monedas, montos y fechas en SQLite
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml montos_con_varios_decimales_en_sqlite
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml fechas_de_cuentas_y_transferencias_anteriores
+```
+
+Creamos una moneda de 8 decimales y una cuenta en USDT. Hacemos varios movimientos y recibimos un gasto de grupo para ver si se guardan bien los montos. Tambien mandamos el mismo gasto de nuevo y probamos con montos invalidos. Al volver a abrir la bd vemos que los saldos y el cursor sigan como estaban.
+
+Para las fechas probamos con una cuenta vieja que no tenia guardado el dia en que se creo y otra que si, la idea es que podamos seguir abriendo los libros anteriores sin aceptar transferencias con fechas erroneas en los libros nuevos.
+
+#### 13. Migraciones de monedas y montos en PostgreSQL
+
+```bash
+cargo test --manifest-path server/Cargo.toml migraciones_monedas_y_precision -- --ignored
+```
+
+Primero armamos las tablas que teniamos de antes y guardamos un gasto en USD, luego aplicamos las migraciones nuevas y vemos que los datos anteriores sigan iguales y tambien probamos con USDT, una moneda de 5 letras y montos de hasta 8 decimales.
+
+Ya luego intentamos guardar montos negativos, montos con muchos decimales y codigos de monedas invalidos en la bd de pruebas y ya al acabar deshacemos los cambios.
+
+Para ejecutar esta prueba hay que tener E5_TEST_DATABASE_URL configurada con la bd cuentas_claras_pruebas. No se puede usar la bd de produccion.
+
+#### 14. Cierre de sesion y cambio de libro
+
+```bash
+cargo test --manifest-path app/src-tauri/Cargo.toml --lib cierre_anterior_no_cambia_el_libro
+```
+
+Para esta prueba hicimos una cuenta y simulamos que llega una peticion para cerrar una sesion anterior. Corroboramos que no se cierre la sesion actual ni se cambie el libro y luego cerramos la sesion que estamos usando y vemos que podamos recuperar la cuenta al volver a abrir su libro.
+
+#### 15. Consultas al aplicar gastos de grupo
+
+```bash
+cargo test --manifest-path app/crates/pruebas-bd/Cargo.toml lote_grande_conserva_saldos_y_eventos
+```
+
+Antes, cada vez que aplicabamos una parte de un gasto de grupo volviamos a leer el libro para buscar cuando se habia creado la cuenta. Si nos llegaban muchos gastos solo acababamos leyendo los mismos eventos muchas veces.
+
+Ahora leemos los eventos antes de aplicar las partes y guardamos en la memoria los datos que necesitamos de las cuentas, monedas y categorias. Tambien guardamos los ids de los gastos que ya se aplicaron para no tener que andarlos buscando uno por uno.
+
+Para probar esto armamos 2 libros con las mismas cuentas y mandamos un lote de 100 gastos. En uno aplicamos todos los gastos de una y en el otro los dejamos pendientes hasta elegir las cuentas, luego comparamos los eventos y saldos de los 2 libros. Tambien mandamos otra vez el mismo lote para ver que no se repitan los gastos.
+
+Para el rendimiento de los informes seguimos usando la prueba de los 50000 movimientos que ya teniamos de antes.
+
+```bash
+cargo test --release --manifest-path app/crates/pruebas-bd/Cargo.toml rendimiento_informes_50000_movimientos -- --ignored --nocapture
+```

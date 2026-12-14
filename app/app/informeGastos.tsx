@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import AvisoTasasFaltantes from "@/app/AvisoTasasFaltantes";
-import { GraficaBarras, TablaValores } from "@/app/graficas";
+import { GraficaBarras, TablaValores } from "@/features/informes/graficas";
 import { etiquetaMes } from "@/lib/graficas";
 import {
   agruparPorMes,
@@ -41,8 +41,9 @@ export default function InformeGastosPantalla({
     error: string | null;
   } | null>(null);
 
+  const [recargaLocal, setRecargaLocal] = useState(0);
   const rangoValido = validarRango(filtros.desde, filtros.hasta) === null;
-  const clave = `${filtros.desde}|${filtros.hasta}|${filtros.cuentaId ?? ""}`;
+  const clave = `${filtros.desde}|${filtros.hasta}|${filtros.cuentaId ?? ""}|${recargaLocal}`;
 
   useEffect(() => {
     if (!rangoValido) return;
@@ -281,6 +282,7 @@ export default function InformeGastosPantalla({
       <AvisoTasasFaltantes
         titulo={`Algunos gastos no se pudieron convertir a ${base}:`}
         avisos={avisosGasto}
+        onTasaRegistrada={() => setRecargaLocal((v) => v + 1)}
       />
 
       {avisosPresupuesto.length > 0 && (

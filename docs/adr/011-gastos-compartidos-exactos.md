@@ -10,7 +10,7 @@ La entrega 6 requiere persistir gastos de grupo, repartir céntimos sin pérdida
 
 ## Decisión
 
-Los grupos y gastos compartidos se almacenan en PostgreSQL. El cliente envía importes y porcentajes como texto decimal; el servidor valida la membresía y recalcula las partes con céntimos enteros, distribuyendo el residuo en orden de nombre de usuario. Cada gasto y sus partes se guardan en una transacción; una consulta con instantánea coherente obtiene gastos y balances. La migración 011 registra la regla y la marca de residuo. Para datos anteriores, ambos campos quedan desconocidos cuando no pueden reconstruirse.
+Los grupos y gastos compartidos se almacenan en PostgreSQL. El cliente envía importes y porcentajes como texto decimal; el servidor valida la membresía y recalcula las partes con unidades enteras de la escala del reparto, distribuyendo el residuo en orden de nombre de usuario. Cada gasto y sus partes se guardan en una transacción; una consulta con instantánea coherente obtiene gastos y balances. La migración 011 registra la regla y la marca de residuo. Para datos anteriores, ambos campos quedan desconocidos cuando no pueden reconstruirse. Las migraciones 016 y 017 amplían los códigos a 3–5 letras y los importes a ocho decimales. Los porcentajes se admiten con hasta dos decimales, deben ser positivos para los participantes incluidos y sumar exactamente 100. El reparto usa como mínimo dos decimales y amplía la escala según los importes suministrados.
 
 Las rutas requieren sesión. Solo un miembro aceptado puede consultar o registrar gastos; una persona ajena recibe la misma respuesta que ante un grupo inexistente. Las cuentas, saldos personales, movimientos y tasas no se envían al servidor.
 

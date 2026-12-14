@@ -32,27 +32,48 @@ fn error_balance() -> ErrorDominio {
     ErrorDominio::nuevo("balance", "Los balances del grupo no cuadran.")
 }
 
-fn centavos(monto: Decimal) -> i128 {
-    let n = 2 - monto.scale();
+fn unidades(monto: Decimal) -> i128 {
+    let n = monto.scale();
+    let mut valor = monto.mantissa();
 
-    monto.mantissa() * 10_i128.pow(n)
+    // Pasamos todo a 8 decimales
+    for _ in n..8 {
+        valor *= 10;
+    }
+
+    valor
+}
+
+fn formato_pago(monto: Decimal) -> String {
+    // Quitamos los ceros que sobran
+    let monto = monto.normalize();
+    let mut resp = monto.to_string();
+
+    // Dejamos al menos 2 decimales
+    if monto.scale() == 0 {
+        resp.push_str(".00");
+    } else if monto.scale() == 1 {
+        resp.push('0');
+    }
+
+    resp
 }
 
 fn sumar(a: Decimal, b: Decimal) -> Result<Decimal, ErrorDominio> {
-    if a.scale() > 2 || b.scale() > 2 {
+    if a.scale() > 8 || b.scale() > 8 {
         return Err(error_balance());
     }
 
     let resp = sumar_exacto(a, b)?;
 
-    if resp.scale() > 2 {
+    if resp.scale() > 8 {
         return Err(error_balance());
     }
 
-    // Vemos si se perdieron centavos
-    let total = centavos(a) + centavos(b);
+    // Vemos si se perdio algo al sumar
+    let total = unidades(a) + unidades(b);
 
-    if centavos(resp) != total {
+    if unidades(resp) != total {
         return Err(error_balance());
     }
 
@@ -79,7 +100,7 @@ fn sacar_saldos(balances: &[BalanceDeuda]) -> Result<Vec<Saldo>, ErrorDominio> {
             Err(_) => return Err(error_balance()),
         };
 
-        if monto.scale() > 2 {
+        if monto.scale() > 8 {
             return Err(error_balance());
         }
 
@@ -144,7 +165,7 @@ fn repartir_pagos(saldos: &[Saldo], pagos: &mut Vec<PagoSugerido>) -> Result<(),
         pagos.push(PagoSugerido {
             deudor_id: deben[i].id.clone(),
             acreedor_id: reciben[j].id.clone(),
-            monto: format!("{:.2}", monto),
+            monto: formato_pago(monto),
         });
 
         deben[i].monto = sumar(deben[i].monto, -monto)?;
@@ -243,7 +264,7 @@ fn buscar_pagos(
             continue;
         }
 
-        montos.push(centavos(m));
+        montos.push(unidades(m));
         if m < Decimal::ZERO {
             deben.push(i);
         } else {
@@ -313,7 +334,7 @@ fn buscar_pagos(
             actuales.push(PagoSugerido {
                 deudor_id: saldos[i].id.clone(),
                 acreedor_id: saldos[j].id.clone(),
-                monto: format!("{:.2}", monto),
+                monto: formato_pago(monto),
             });
 
             buscar_pagos(saldos, actuales, mejor, vistos)?;

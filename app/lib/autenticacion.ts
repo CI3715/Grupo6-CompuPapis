@@ -15,7 +15,11 @@ export type RegistroAuth = {
   password: string;
 };
 export type CredencialesAuth = { correo: string; password: string };
-export type SesionAuth = { usuario: UsuarioAuth; vencimiento: string };
+export type SesionAuth = {
+  usuario: UsuarioAuth;
+  vencimiento: string;
+  id_sesion: string;
+};
 
 export const registrarUsuario = (datos: RegistroAuth) =>
   invoke<UsuarioAuth>("registrar_usuario", {
@@ -30,4 +34,5 @@ export const iniciarSesion = (datos: CredencialesAuth) =>
     password: datos.password,
   });
 export const obtenerPerfil = () => invoke<UsuarioAuth>("obtener_perfil");
-export const cerrarSesion = () => invoke<void>("cerrar_sesion");
+export const cerrarSesion = (idSesion: string | null) =>
+  invoke<void>("cerrar_sesion", { idSesion });

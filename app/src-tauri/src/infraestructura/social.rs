@@ -102,13 +102,16 @@ pub async fn operacion_social(
     app_state: State<'_, AppState>,
 ) -> Result<Value, ErrorAuth> {
     let sesion = auth.sesion_actual()?;
-    let token = sesion.token;
-    let repo = app_state
-        .repo
-        .lock()
-        .map_err(|_| ErrorAuth::general("Error de acceso al almacenamiento."))?
-        .para_usuario(&sesion.usuario_id)
-        .map_err(|e| ErrorAuth::general(&e))?;
+    let token = &sesion.token;
+    let repo = {
+        let _sesion = auth.proteger_sesion(&sesion)?;
+        app_state
+            .repo
+            .lock()
+            .map_err(|_| ErrorAuth::general("Error de acceso al almacenamiento."))?
+            .para_usuario(&sesion.usuario_id)
+            .map_err(|e| ErrorAuth::general(&e))?
+    };
     let cliente = &state.http_client;
     let base = &app_state.server_url;
     let id = || -> Result<Uuid, ErrorAuth> {
@@ -125,6 +128,7 @@ pub async fn operacion_social(
         let payload = datos_gasto_grupo(&datos);
 
         let hay_pendientes = {
+            let _sesion = auth.proteger_sesion(&sesion)?;
             let mut repo = repo.clone();
             let hay_pendientes = repo
                 .listar_cola_gastos()
@@ -153,7 +157,8 @@ pub async fn operacion_social(
             .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
             .send()
             .await;
-
+        // Si cambio la sesion dejamos el gasto en la cola de su usuario
+        drop(auth.proteger_sesion(&sesion)?);
         match resp {
             Ok(response) => {
                 if response.status() == reqwest::StatusCode::UNAUTHORIZED {
@@ -173,12 +178,14 @@ pub async fn operacion_social(
                         .get("mensaje")
                         .and_then(Value::as_str)
                         .unwrap_or("No se pudo completar la operación.");
+                    let _sesion = auth.proteger_sesion(&sesion)?;
                     repo.clone()
                         .marcar_gasto_rechazado(&clave, mensaje)
                         .map_err(|e| ErrorAuth::general(&e))?;
                     return Err(ErrorAuth::general(mensaje));
                 }
                 let body: Value = response.json().await.unwrap_or(json!({}));
+                let _sesion = auth.proteger_sesion(&sesion)?;
                 repo.clone()
                     .eliminar_de_cola(&clave)
                     .map_err(|e| ErrorAuth::general(&e))?;
@@ -208,8 +215,9 @@ pub async fn operacion_social(
         .bearer_auth(token)
         .timeout(crate::infraestructura::config_servidor::TIMEOUT_PETICION_HTTP)
         .send()
-        .await
-        .map_err(|err| error_conexion_social(&err))?;
+        .await;
+    drop(auth.proteger_sesion(&sesion)?);
+    let response = response.map_err(|err| error_conexion_social(&err))?;
     if !response.status().is_success() {
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             return Err(ErrorAuth {
@@ -217,12 +225,23 @@ pub async fn operacion_social(
                 mensaje: "Tu sesión venció, inicia sesión de nuevo.".into(),
             });
         }
-        let body = response.json::<Value>().await.unwrap_or_default();
-        return Err(ErrorAuth::general(
-            body.get("mensaje")
-                .and_then(Value::as_str)
-                .unwrap_or("No se pudo completar la operación."),
-        ));
+
+        let texto = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "No se pudo leer la respuesta HTTP.".to_string());
+
+        let mensaje = serde_json::from_str::<Value>(&texto)
+            .ok()
+            .and_then(|body| {
+                body.get("mensaje")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "No se pudo completar la operación.".to_string());
+
+        let _sesion = auth.proteger_sesion(&sesion)?;
+        return Err(ErrorAuth::general(&mensaje));
     }
     if response.status() == reqwest::StatusCode::NO_CONTENT
         && accion != "exportar_resumen_grupo"
@@ -235,6 +254,7 @@ pub async fn operacion_social(
         .json()
         .await
         .map_err(|_| ErrorAuth::general("No se pudo leer la respuesta del servidor."))?;
+    drop(auth.proteger_sesion(&sesion)?);
     // Si queremos exportar usamos los datos que acabamos de recibir
     if accion == "exportar_resumen_grupo" {
         let grupo_id = id()?.to_string();
@@ -251,17 +271,17 @@ pub async fn operacion_social(
         };
 
         // Vemos si seguimos en la misma sesion
-        if auth.sesion_actual()?.usuario_id != sesion.usuario_id {
-            return Err(ErrorAuth::general("La sesion cambio."));
-        }
+        drop(auth.proteger_sesion(&sesion)?);
 
-        return crate::exportar_resumen_grupo::guardar_resumen_grupo(
+        let resp = crate::exportar_resumen_grupo::guardar_resumen_grupo(
             body,
             grupo_id,
             ruta,
-            app_state.app_dir.join("informes"),
+            repo.directorio_libro().join("informes"),
         )
         .await;
+        drop(auth.proteger_sesion(&sesion)?);
+        return resp;
     }
     // Buscamos los pagos del grupo
     if accion == "simplificar_deudas" {
@@ -288,12 +308,7 @@ pub async fn operacion_social(
         };
 
         // Vemos si seguimos en la misma sesion
-        let actual = auth.sesion_actual()?;
-
-        if actual.usuario_id != sesion.usuario_id {
-            return Err(ErrorAuth::general("La sesion cambio."));
-        }
-
+        let _sesion = auth.proteger_sesion(&sesion)?;
         // Mandamos los pagos a la interfaz
         return match serde_json::to_value(propuesta) {
             Ok(p) => Ok(p),
@@ -301,6 +316,7 @@ pub async fn operacion_social(
         };
     }
 
+    let _sesion = auth.proteger_sesion(&sesion)?;
     if accion == "detalle_grupo" || accion == "listar_grupos" {
         let grupos: Vec<&Value> = if accion == "detalle_grupo" {
             vec![&body]

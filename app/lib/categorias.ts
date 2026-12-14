@@ -47,7 +47,8 @@ export function listarArchivadas(
       padreNombre:
         nodo.padreId === null
           ? null
-          : (nodos.find((p) => p.id === nodo.padreId)?.nombre ?? "otra categoría"),
+          : (nodos.find((p) => p.id === nodo.padreId)?.nombre ??
+            "otra categoría"),
     }));
 }
 

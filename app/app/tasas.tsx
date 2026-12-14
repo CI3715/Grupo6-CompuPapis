@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 
 import type { ErrorDominio, Moneda, PropsPantalla, Tasa } from "@/lib/tipos";
 import { formatearFecha, normalizarError } from "@/lib/utilidades";
-import GraficaHistorialTasas from "./GraficaHistorialTasas";
+import GraficaHistorialTasas from "@/features/tasas/GraficaHistorialTasas";
+import FormularioTasa from "@/app/FormularioTasa";
 
 export default function PantallaTasas({ onIr }: PropsPantalla) {
   const [monedas, setMonedas] = useState<Moneda[]>([]);
@@ -13,12 +14,9 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
   const [error, setError] = useState<ErrorDominio | null>(null);
 
   const [mostrarFormTasa, setMostrarFormTasa] = useState(false);
-  const [origen, setOrigen] = useState("");
-  const [destino, setDestino] = useState("");
-  const [valor, setValor] = useState("");
+  const [tasaParaCorregir, setTasaParaCorregir] = useState<Tasa | null>(null);
+
   const [fecha, setFecha] = useState("");
-  const [fuente, setFuente] = useState("");
-  const [errorTasa, setErrorTasa] = useState<ErrorDominio | null>(null);
 
   const cargarTasas = async () => {
     try {
@@ -57,30 +55,18 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
       setError(normalizarError(err));
       return;
     }
-    setOrigen("");
-    setDestino("");
-    setValor("");
-    setFuente("");
-    setErrorTasa(null);
+    setTasaParaCorregir(null);
     setMostrarFormTasa(true);
-  };
-
-  const manejarRegistrarTasa = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorTasa(null);
-    try {
-      await invoke("registrar_tasa", { origen, destino, valor, fecha, fuente });
-      setMostrarFormTasa(false);
-      await cargarTasas();
-    } catch (err: unknown) {
-      setErrorTasa(normalizarError(err));
-    }
   };
 
   const eliminarTasa = async (tasaId: string) => {
     setError(null);
     try {
       await invoke("eliminar_tasa", { tasaId });
+      if (tasaParaCorregir?.id === tasaId) {
+        setMostrarFormTasa(false);
+        setTasaParaCorregir(null);
+      }
       await cargarTasas();
     } catch (err: unknown) {
       setError(normalizarError(err));
@@ -131,125 +117,34 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
       )}
 
       {mostrarFormTasa && (
-        <section className="form-card" aria-label="Registrar tasa de cambio">
-          <h2 className="form-title">Registrar tasa de cambio</h2>
-          <p className="form-subtitle">
-            Valor: cuántas unidades de la moneda destino equivalen a 1 unidad de
-            la moneda origen. Se guarda únicamente en este dispositivo.
-          </p>
-
-          {errorTasa && (
-            <div className="error-alert" role="alert">
-              <div className="error-alert-body">
-                <strong aria-hidden="true">!</strong>
-                <div>
-                  <strong>Revisa el campo «{errorTasa.campo}»: </strong>
-                  <span>{errorTasa.mensaje}</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <form onSubmit={manejarRegistrarTasa}>
-            <div className="form-row">
-              <div>
-                <label className="form-label" htmlFor="tasa-origen">
-                  Moneda origen
-                </label>
-                <select
-                  id="tasa-origen"
-                  value={origen}
-                  onChange={(e) => setOrigen(e.target.value)}
-                  className={`form-control ${errorTasa?.campo === "origen" ? "input-error" : ""}`}
-                >
-                  <option value="" disabled hidden>
-                    Seleccione...
-                  </option>
-                  {monedas.map((m) => (
-                    <option key={m.codigo} value={m.codigo}>
-                      {m.codigo} ({m.simbolo})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="form-label" htmlFor="tasa-destino">
-                  Moneda destino
-                </label>
-                <select
-                  id="tasa-destino"
-                  value={destino}
-                  onChange={(e) => setDestino(e.target.value)}
-                  className={`form-control ${errorTasa?.campo === "destino" ? "input-error" : ""}`}
-                >
-                  <option value="" disabled hidden>
-                    Seleccione...
-                  </option>
-                  {monedas.map((m) => (
-                    <option key={m.codigo} value={m.codigo}>
-                      {m.codigo} ({m.simbolo})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="form-label" htmlFor="tasa-valor">
-                  Valor
-                </label>
-                <input
-                  id="tasa-valor"
-                  type="text"
-                  inputMode="decimal"
-                  value={valor}
-                  onChange={(e) => setValor(e.target.value)}
-                  placeholder="0.00"
-                  className={`form-control ${errorTasa?.campo === "valor" ? "input-error" : ""}`}
-                />
-              </div>
-            </div>
-
-            <div className="form-row">
-              <div>
-                <label className="form-label" htmlFor="tasa-fecha">
-                  Fecha
-                </label>
-                <input
-                  id="tasa-fecha"
-                  type="date"
-                  value={fecha}
-                  onChange={(e) => setFecha(e.target.value)}
-                  className={`form-control ${errorTasa?.campo === "fecha" ? "input-error" : ""}`}
-                />
-              </div>
-              <div>
-                <label className="form-label" htmlFor="tasa-fuente">
-                  Fuente
-                </label>
-                <input
-                  id="tasa-fuente"
-                  type="text"
-                  value={fuente}
-                  onChange={(e) => setFuente(e.target.value)}
-                  placeholder="Ej: BCV, casa de cambio, estimación propia"
-                  className={`form-control ${errorTasa?.campo === "fuente" ? "input-error" : ""}`}
-                />
-              </div>
-            </div>
-
-            <div className="form-actions">
-              <button
-                type="button"
-                onClick={() => setMostrarFormTasa(false)}
-                className="btn btn-ghost"
-              >
-                Cancelar
-              </button>
-              <button type="submit" className="btn btn-primary">
-                Guardar tasa
-              </button>
-            </div>
-          </form>
-        </section>
+        <FormularioTasa
+          key={tasaParaCorregir?.id ?? "nueva"}
+          monedas={monedas}
+          titulo={tasaParaCorregir ? "Corregir tasa de cambio" : undefined}
+          valoresIniciales={
+            tasaParaCorregir
+              ? {
+                  origen: tasaParaCorregir.origen,
+                  destino: tasaParaCorregir.destino,
+                  valor: tasaParaCorregir.valor,
+                  vigenteDesde:
+                    tasaParaCorregir.vigenteDesde ?? tasaParaCorregir.fecha,
+                  vigenteHasta: tasaParaCorregir.vigenteHasta ?? "",
+                  fuente: tasaParaCorregir.fuente,
+                }
+              : { vigenteDesde: fecha }
+          }
+          avisoCorreccion={Boolean(tasaParaCorregir)}
+          onCancelar={() => {
+            setMostrarFormTasa(false);
+            setTasaParaCorregir(null);
+          }}
+          onGuardado={async () => {
+            setMostrarFormTasa(false);
+            setTasaParaCorregir(null);
+            await cargarTasas();
+          }}
+        />
       )}
 
       {tasas.length > 0 && (
@@ -281,16 +176,32 @@ export default function PantallaTasas({ onIr }: PropsPantalla) {
                       </span>
                     </div>
                     <p className="account-meta text-normal">
-                      Fecha: {formatearFecha(t.fecha)} • Fuente: {t.fuente}
+                      Vigencia: {formatearFecha(t.vigenteDesde ?? t.fecha)}
+                      {t.vigenteHasta
+                        ? ` al ${formatearFecha(t.vigenteHasta)}`
+                        : " en adelante"}{" "}
+                      • Fuente: {t.fuente}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() => eliminarTasa(t.id)}
-                  >
-                    Eliminar
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setTasaParaCorregir(t);
+                        setMostrarFormTasa(true);
+                      }}
+                    >
+                      Corregir
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => eliminarTasa(t.id)}
+                    >
+                      Eliminar
+                    </button>
+                  </div>
                 </article>
               ))}
             </div>

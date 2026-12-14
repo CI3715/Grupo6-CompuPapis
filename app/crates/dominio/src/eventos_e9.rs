@@ -6,10 +6,11 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-pub const TIPOS_EVENTOS_E9: [&str; 8] = [
+pub const TIPOS_EVENTOS_E9: [&str; 9] = [
     "CategoriaJerarquicaCreada",
     "CategoriaRenombrada",
     "CategoriaArchivada",
+    "CategoriaDesarchivada",
     "CategoriaEliminada",
     "PresupuestoDefinido",
     "PresupuestoCambiado",
@@ -88,7 +89,7 @@ pub(crate) fn leer_cambio(tipo: &str, datos: &str) -> Result<Option<CambioE9>, E
             CambioE9::Categoria
         }
 
-        "CategoriaArchivada" | "CategoriaEliminada" => {
+        "CategoriaArchivada" | "CategoriaDesarchivada" | "CategoriaEliminada" => {
             let d: CategoriaModificada = leer(datos)?;
 
             if d.categoria_id.trim().is_empty() {

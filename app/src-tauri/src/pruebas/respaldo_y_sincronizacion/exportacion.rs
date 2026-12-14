@@ -599,6 +599,7 @@ fn estado_app_prueba(dir: &Path, nombre: &str) -> crate::AppState {
         ruta_token_fallback: dir.join(".sesion_token"),
         app_dir: dir.to_path_buf(),
         dispositivo_id,
+        cambio_libro: Default::default(),
     }
 }
 
@@ -608,11 +609,11 @@ fn comandos_tauri_validan_ruta_vacia_y_sugieren_extension() {
     let dir = DirTemp::nuevo("tauri_validaciones");
     let estado = estado_app_prueba(dir.path(), "libro");
 
-    let ruta_cifrada = crate::ruta_respaldo_sugerida_con_estado(&estado, true);
+    let ruta_cifrada = crate::ruta_respaldo_sugerida_con_estado(&estado, true).unwrap();
     assert!(ruta_cifrada.contains("respaldos"));
     assert!(ruta_cifrada.ends_with(".ccbackup"));
 
-    let ruta_clara = crate::ruta_respaldo_sugerida_con_estado(&estado, false);
+    let ruta_clara = crate::ruta_respaldo_sugerida_con_estado(&estado, false).unwrap();
     assert!(ruta_clara.contains("respaldos"));
     assert!(ruta_clara.ends_with(".ndjson"));
 
@@ -636,12 +637,12 @@ fn comandos_tauri_validan_ruta_vacia_y_sugieren_extension() {
         asegurar_mensaje_sin_trazas(&err_imp.mensaje);
     });
 
-    let err_ver_vacia = crate::verificar_archivo_cifrado("   ".to_string())
+    let err_ver_vacia = crate::comandos::respaldo::verificar_archivo_cifrado("   ".to_string())
         .expect_err("Debe rechazar ruta vacía al verificar");
     assert_eq!(err_ver_vacia.campo, "ruta");
     asegurar_mensaje_sin_trazas(&err_ver_vacia.mensaje);
 
-    let err_ver_inexistente = crate::verificar_archivo_cifrado(
+    let err_ver_inexistente = crate::comandos::respaldo::verificar_archivo_cifrado(
         dir.path()
             .join("no_existe.ccbackup")
             .to_string_lossy()
@@ -667,7 +668,7 @@ fn comandos_tauri_exportan_verifican_e_importan_sin_servidor() {
 
     tauri::async_runtime::block_on(async {
         // Flujo sin cifrar pasando por los comandos envoltorio Tauri.
-        let ruta_clara = crate::ruta_respaldo_sugerida_con_estado(&estado_origen, false);
+        let ruta_clara = crate::ruta_respaldo_sugerida_con_estado(&estado_origen, false).unwrap();
         let resumen_claro = crate::exportar_copia_seguridad_con_estado(
             &estado_origen,
             ruta_clara.clone(),
@@ -684,7 +685,7 @@ fn comandos_tauri_exportan_verifican_e_importan_sin_servidor() {
             ADVERTENCIA_EXPORTACION_SIN_CIFRAR
         );
         assert_eq!(
-            crate::verificar_archivo_cifrado(ruta_clara.clone()),
+            crate::comandos::respaldo::verificar_archivo_cifrado(ruta_clara.clone()),
             Ok(false)
         );
 
@@ -697,7 +698,7 @@ fn comandos_tauri_exportan_verifican_e_importan_sin_servidor() {
         assert!(fusion_clara.rechazados.is_empty());
 
         // Flujo cifrado pasando por los comandos envoltorio Tauri.
-        let ruta_cifrada = crate::ruta_respaldo_sugerida_con_estado(&estado_origen, true);
+        let ruta_cifrada = crate::ruta_respaldo_sugerida_con_estado(&estado_origen, true).unwrap();
         let resumen_cifrado = crate::exportar_copia_seguridad_con_estado(
             &estado_origen,
             ruta_cifrada.clone(),
@@ -711,7 +712,7 @@ fn comandos_tauri_exportan_verifican_e_importan_sin_servidor() {
         assert_eq!(resumen_cifrado.cantidad_eventos, 3);
         assert_eq!(resumen_cifrado.advertencia, ADVERTENCIA_EXPORTACION_CIFRADA);
         assert_eq!(
-            crate::verificar_archivo_cifrado(ruta_cifrada.clone()),
+            crate::comandos::respaldo::verificar_archivo_cifrado(ruta_cifrada.clone()),
             Ok(true)
         );
 

@@ -142,10 +142,20 @@ fn simplificar_balances_invalidos() {
 
     assert!(simplificar_deudas(&datos).is_err());
 
-    // Los montos del grupo no pueden tener mas de 2 decimales
-    let datos = balances(&[("ana", "-1.123"), ("beto", "1.123")]);
+    // Los montos del grupo no pueden tener mas de 8 decimales
+    let datos = balances(&[("ana", "-1.123456789"), ("beto", "1.123456789")]);
 
     assert!(simplificar_deudas(&datos).is_err());
+
+    // Ahora podemos trabajar con montos de hasta 8 decimales
+    let datos = balances(&[("ana", "-1.12345678"), ("beto", "1.12345678")]);
+
+    let resp = simplificar_deudas(&datos).unwrap();
+
+    assert_eq!(resp.pagos.len(), 1);
+    assert_eq!(resp.pagos[0].monto, "1.12345678");
+
+    revisar_pagos(&datos, &resp);
 }
 
 #[test]

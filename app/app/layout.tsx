@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import AppProvider from "@/app/AppProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,13 +17,16 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: "#4f46e5",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="es">
-      <body>{children}</body>
+    <html lang="es-VE">
+      <body>
+        <AppProvider>{children}</AppProvider>
+      </body>
     </html>
   );
 }

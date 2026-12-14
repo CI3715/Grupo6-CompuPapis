@@ -188,9 +188,19 @@ Registra una tasa de cambio con fecha y fuente.
   "destino": "VES",
   "valor": "45.50",
   "fecha": "2026-11-24",
+  "vigenteHasta": "2026-11-30",
+
   "fuente": "BCV"
 }
 ```
+
+La fecha sigue siendo el inicio de vigencia de la tasa. El campo vigenteHasta es opcional y nos dice hasta qué día podemos usarla (incluyendo ese último día).
+
+Si abrimos un libro anterior que no tenga ese campo seguimos usando la tasa como antes, desde su fecha de registro civil en adelante.
+
+No cambiamos los eventos anteriores ni volvemos a calcular las valoraciones que ya estaban guardadas y al exportar e importar dejamos los mismos identificadores, valores y fechas de las tasas.
+
+Para intercambiar tasas con fecha final entre dispositivos ambos deben tener una versión que tome en cuenta este campo.
 
 ### 3.8. `TasaEliminada`
 Anula una tasa previamente registrada.
@@ -278,6 +288,10 @@ El campo `categoria_id` nos dice cuál es la categoría que estamos archivando.
 Si archivamos una categoría principal, también quedan archivadas sus subcategorías, incluso las que lleguen después de otro dispositivo.
 
 La idea es que estas categorías no salgan al registrar movimientos nuevos, pero que aun podamos consultar los movimientos y presupuestos que ya tenían.
+
+### `CategoriaDesarchivada`
+
+Registra la reactivación de una categoría mediante el mismo payload `{"categoria_id":"uuid-categoria"}`. Conserva su identificador, sus movimientos y los eventos de archivo anteriores. Para reactivar una subcategoría, su padre debe estar activo. Archivar una categoría padre oculta sus hijas mientras el padre siga archivado. Al reactivar el padre, vuelven a aparecer las hijas que estaban activas. Las que se archivaron individualmente conservan su estado. El caso de uso comprueba el nombre de la categoría seleccionada frente a sus hermanas activas. Para intercambiar este evento, utiliza una versión del cliente que lo reconozca.
 
 ### 3.14. `CategoriaEliminada`
 
@@ -406,7 +420,7 @@ Usamos esta clave junto con el prefijo `cuentas-claras:valoracion-gasto` para ge
 
 También tomamos el `momento_registro` y el `dispositivo_origen` del evento de la tasa usada. Asi, 2 dispositivos que usen la misma tasa para el mismo gasto y moneda pueden generar el mismo evento.
 
-Al reconstruir el libro revisamos que el gasto y la tasa existan, que las monedas coincidan en sentido directo o inverso y que la fecha de la tasa no sea despues de la fecha del gasto.
+Al reconstruir el libro vemos que el gasto y la tasa existan, que las monedas coincidan en sentido directo o inverso y que la fecha del gasto esté dentro del período de vigencia de la tasa. Si la tasa no tiene fecha final entonces chequeamos que su fecha de inicio no sea posterior a la del gasto, como hacíamos antes.
 
 Hacemos la revisión después de recorrer los eventos, porque la valoración puede tener una fecha de registro anterior a la del gasto.
 
@@ -455,7 +469,7 @@ Asi podemos obtener los mismos ids de las categorías antiguas en varios disposi
 
 Aun podemos leer los movimientos que no tienen el campo `categoria_id`, los que usaban `tipo_movimiento` en vez de `tipo` y los que guardaban el monto como una cadena decimal.
 
-En ese caso usamos la moneda de la cuenta y la fecha en la que se registro el evento, tomando en cuenta la hora local.
+Si un movimiento viejo no tiene su propia fecha usamos el dia UTC en el que se registro y asi podemos abrir el mismo libro en otros dispositivos sin que cambie la fecha del movimiento.
 
 También podemos leer los ajustes antiguos que guardaban `monto_ajuste` en vez de `diferencia`.
 
@@ -593,7 +607,7 @@ Los archivos creados antes del formato binario son un documento JSON. La aplicac
    - `TransferenciaRegistrada` → resta `monto_origen` de la cuenta origen y suma `monto_destino` a la cuenta destino.
    - `GastoDeGrupoAplicado` → `-monto`, pero **solo el primero** de cada `evento_servidor_id` en el orden anterior; los siguientes con el mismo `evento_servidor_id` y otra `cuenta_id` no restan
    - `GastoDeGrupoCuentaResuelta` → al acabar de recorrer todos los eventos, para cada `evento_servidor_id` toma la última resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
-   - `CategoriaJerarquicaCreada`, `CategoriaRenombrada`, `CategoriaArchivada` y `CategoriaEliminada` → cambian las categorías del libro, pero no los saldos de las cuentas.
+   - `CategoriaJerarquicaCreada`, `CategoriaRenombrada`, `CategoriaArchivada`, `CategoriaDesarchivada` y `CategoriaEliminada` → cambian las categorías del libro, pero no los saldos de las cuentas.
    - `PresupuestoDefinido`, `PresupuestoCambiado` y `PresupuestoQuitado` → nos permiten saber qué límite de gasto teníamos en cada mes, pero tampoco afectan los saldos.
    - `ValoracionGastoFijada` y `ValoracionIngresoFijada` → guardan la referencia a la tasa que usamos para valorar un movimiento en otra moneda, pero sin cambiar su monto original.
 

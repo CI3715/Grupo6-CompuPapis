@@ -46,3 +46,23 @@ export function formatearFechaHora(iso: string): string {
     timeStyle: "short",
   });
 }
+
+let fechaLocalCache: string | null = null;
+
+export function obtenerFechaLocalNavegador(): string {
+  const ahora = new Date();
+  const anio = String(ahora.getUTCFullYear());
+  const mes = String(ahora.getUTCMonth() + 1).padStart(2, "0");
+  const dia = String(ahora.getUTCDate()).padStart(2, "0");
+  return `${anio}-${mes}-${dia}`;
+}
+
+export function obtenerFechaLocalInicial(): string {
+  return fechaLocalCache ?? obtenerFechaLocalNavegador();
+}
+
+export function actualizarFechaLocalCache(fecha: string): void {
+  if (fecha) {
+    fechaLocalCache = fecha;
+  }
+}

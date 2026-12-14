@@ -33,6 +33,12 @@ fn crear_cuenta_fixture(repo: &mut impl RepositorioEventos, moneda: &str, saldo:
         + chrono::Duration::nanoseconds(
             SECUENCIA_RELOJ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         );
+    if evento.tipo == "CuentaCreada" {
+        let mut datos: serde_json::Value = serde_json::from_str(&evento.datos_json).unwrap();
+        datos["fecha_creacion"] =
+            serde_json::json!(evento.momento_registro.date_naive().to_string());
+        evento.datos_json = datos.to_string();
+    }
     repo.guardar_evento(&evento).unwrap();
     cuenta.id().to_string()
 }
@@ -161,6 +167,7 @@ fn inversa_divide_sin_aproximacion_previa_y_conversion_fuera_de_rango_es_error()
         destino: "VES".into(),
         valor: "887".parse().unwrap(),
         fecha: "2026-10-20".into(),
+        vigente_hasta: None,
         fuente: "BCV".into(),
     };
     let (valor, usada, inversa) = convertir_monto_a_base(

@@ -1,19 +1,19 @@
 //! Caso de uso para registrar movimientos y detectar avisos de presupuesto sin bloquear el guardado.
 
-use crate::gasto_mensual::{RepositorioValoracionesGasto, SinPersistenciaValoraciones};
+use crate::gasto_mensual::{
+    RepositorioValoracionesGasto, SinPersistenciaValoraciones, valorar_categoria_del_libro,
+};
 use chrono::NaiveDate;
 use cuentas_claras_dominio::{
-    AvisoPresupuesto, CategoriaJerarquica, DatosMovimientoRegistrado, DetalleCuenta, ErrorDominio,
-    EventoLibro, GastoVigenteLibro, GeneradorId, MesPresupuesto, Moneda, PresupuestoMensual,
-    RegistrarMovimiento, Reloj, RepositorioEventos, ResultadoAvancePresupuesto, TasaAplicadaGasto,
-    TasaCambio, TipoMovimiento, buscar_moneda_en, calcular_resumen_gasto_mensual,
-    categorias_presupuesto_afectadas, detectar_aviso_por_cruce, ejecutar_listar_monedas,
-    ejecutar_listar_tasas, ejecutar_registrar_movimiento_con_puertos, evaluar_avance_presupuesto,
-    extraer_gastos_vigentes_del_libro, filtrar_gastos_de_categoria_en_mes, id_categoria_historica,
-    ids_categoria_con_subcategorias, proyectar_categorias, proyectar_presupuesto_categoria_en_mes,
+    AvisoPresupuesto, DatosConsultaGastos, DatosMovimientoRegistrado, DetalleCuenta, ErrorDominio,
+    EventoLibro, GeneradorId, MesPresupuesto, Moneda, PresupuestoMensual, RegistrarMovimiento,
+    Reloj, RepositorioEventos, ResultadoAvancePresupuesto, TipoMovimiento, buscar_moneda_en,
+    categorias_presupuesto_afectadas, detectar_aviso_por_cruce,
+    ejecutar_registrar_movimiento_con_puertos, evaluar_avance_presupuesto, id_categoria_historica,
+    proyectar_presupuestos_en_mes, reconstruir_datos_gastos,
 };
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Resultado del registro de un movimiento junto con los avisos presupuestarios emitidos.
 #[derive(Debug, Clone, Serialize)]
@@ -22,14 +22,6 @@ pub struct ResultadoRegistroMovimiento {
     #[serde(flatten)]
     pub detalle: DetalleCuenta,
     pub avisos_presupuesto: Vec<AvisoPresupuesto>,
-}
-
-/// Datos compartidos del libro para valorar categorías afectadas dentro de un mes.
-struct ContextoValoracion {
-    mes: MesPresupuesto,
-    monedas: Vec<Moneda>,
-    categorias: Vec<CategoriaJerarquica>,
-    tasas: Vec<TasaCambio>,
 }
 
 /// Extrae la categoría y el mes del gasto recién guardado comparando eventos.
@@ -69,59 +61,40 @@ fn extraer_categoria_y_mes_del_nuevo_gasto(
     None
 }
 
-/// Evalúa el avance mensual de una categoría sin propagar errores de valoración.
 fn evaluar_avance_categoria<V: RepositorioValoracionesGasto>(
     presupuesto: &PresupuestoMensual,
-    moneda_presupuesto: &Moneda,
-    gastos_libro: &[GastoVigenteLibro],
-    contexto: &ContextoValoracion,
+    moneda: &Moneda,
+    mes: MesPresupuesto,
+    datos: &DatosConsultaGastos,
     valoraciones: &mut V,
-    guardar_valoraciones: bool,
+    guardar: bool,
 ) -> Option<ResultadoAvancePresupuesto> {
-    let (categoria, ids) =
-        ids_categoria_con_subcategorias(&presupuesto.categoria_id, &contexto.categorias).ok()?;
-    let gastos_mes = filtrar_gastos_de_categoria_en_mes(gastos_libro, contexto.mes, &ids);
+    // Calculamos los gastos igual que en los informes
+    let resumen =
+        valorar_categoria_del_libro(&presupuesto.categoria_id, mes, moneda, datos).ok()?;
 
-    let mut tasas_conservadas: HashMap<String, TasaAplicadaGasto> = HashMap::new();
-    for gasto in &gastos_mes {
-        let encontrada = valoraciones
-            .obtener_valoracion(&gasto.movimiento_id, &moneda_presupuesto.codigo)
-            .ok()?;
-        if let Some(tasa) = encontrada {
-            tasas_conservadas.insert(gasto.movimiento_id.clone(), tasa);
+    for gasto in &resumen.detalle {
+        let id = &gasto.movimiento_id;
+
+        // Vemos si ya teniamos una tasa guardada
+        let anterior = valoraciones.obtener_valoracion(id, &moneda.codigo).ok()?;
+
+        if anterior.is_some() || !guardar {
+            continue;
+        }
+
+        // Si no la teniamos guardamos la que usamos para el gasto
+        if let Some(tasa) = &gasto.tasa_aplicada {
+            let _ = valoraciones.guardar_valoracion_si_no_existe(id, &moneda.codigo, tasa);
         }
     }
 
-    let resumen = calcular_resumen_gasto_mensual(
-        &categoria,
-        contexto.mes,
-        moneda_presupuesto,
-        &contexto.monedas,
-        &gastos_mes,
-        &contexto.tasas,
-        &tasas_conservadas,
-    )
-    .ok()?;
+    // Vemos cuanto se ha gastado del presupuesto
+    let resp = evaluar_avance_presupuesto(presupuesto, &resumen, moneda);
 
-    if guardar_valoraciones {
-        for valorado in &resumen.detalle {
-            if !tasas_conservadas.contains_key(&valorado.movimiento_id)
-                && let Some(tasa) = &valorado.tasa_aplicada
-            {
-                // Ignora fallos de guardado para no bloquear el registro del gasto.
-                let _ = valoraciones.guardar_valoracion_si_no_existe(
-                    &valorado.movimiento_id,
-                    &moneda_presupuesto.codigo,
-                    tasa,
-                );
-            }
-        }
-    }
-
-    evaluar_avance_presupuesto(presupuesto, &resumen, moneda_presupuesto).ok()
+    resp.ok()
 }
 
-/// Evalúa los presupuestos afectados tras guardar un gasto y recoge avisos emitidos.
 fn evaluar_avisos_tras_gasto<R: RepositorioEventos, V: RepositorioValoracionesGasto>(
     repo: &R,
     valoraciones: &mut V,
@@ -138,18 +111,24 @@ fn evaluar_avisos_tras_gasto<R: RepositorioEventos, V: RepositorioValoracionesGa
             None => return Vec::new(),
         };
 
-    let categorias = match proyectar_categorias(&eventos_despues) {
-        Ok(lista) => lista,
+    // Sacamos los gastos y las tasas que tenemos despues del registro
+    let datos_despues = match reconstruir_datos_gastos(&eventos_despues) {
+        Ok(datos) => datos,
         Err(_) => return Vec::new(),
     };
 
-    let afectadas = categorias_presupuesto_afectadas(&categoria_id, &categorias);
+    let afectadas = categorias_presupuesto_afectadas(&categoria_id, &datos_despues.categorias);
+
+    // Sacamos los presupuestos del mes una sola vez
+    let vigentes = match proyectar_presupuestos_en_mes(&eventos_despues, mes) {
+        Ok(p) => p,
+        Err(_) => return Vec::new(),
+    };
+
     let mut presupuestos = Vec::new();
     for cat_id in afectadas {
-        if let Ok(Some(presupuesto)) =
-            proyectar_presupuesto_categoria_en_mes(&eventos_despues, &cat_id, mes)
-        {
-            presupuestos.push(presupuesto);
+        if let Some(p) = vigentes.iter().find(|p| p.categoria_id == cat_id) {
+            presupuestos.push(p.clone());
         }
     }
 
@@ -157,66 +136,35 @@ fn evaluar_avisos_tras_gasto<R: RepositorioEventos, V: RepositorioValoracionesGa
         return Vec::new();
     }
 
-    let monedas = match ejecutar_listar_monedas(repo) {
-        Ok(lista) => lista,
+    // Tambien necesitamos saber cuanto se habia gastado de antes
+    let datos_antes = match reconstruir_datos_gastos(eventos_antes) {
+        Ok(datos) => datos,
         Err(_) => return Vec::new(),
-    };
-    let mut tasas = match ejecutar_listar_tasas(repo) {
-        Ok(lista) => lista,
-        Err(_) => return Vec::new(),
-    };
-    // Invierte el orden descendente para conservar la última tasa del día.
-    tasas.reverse();
-
-    let gastos_antes = match extraer_gastos_vigentes_del_libro(eventos_antes) {
-        Ok(lista) => lista,
-        Err(_) => return Vec::new(),
-    };
-    let gastos_despues = match extraer_gastos_vigentes_del_libro(&eventos_despues) {
-        Ok(lista) => lista,
-        Err(_) => return Vec::new(),
-    };
-
-    let contexto = ContextoValoracion {
-        mes,
-        monedas,
-        categorias,
-        tasas,
     };
 
     let mut avisos = Vec::new();
-    for presupuesto in presupuestos {
-        let moneda_presupuesto =
-            match buscar_moneda_en(presupuesto.monto.moneda(), &contexto.monedas) {
-                Ok(moneda) => moneda,
-                Err(_) => continue,
+
+    for p in presupuestos {
+        let moneda = match buscar_moneda_en(p.monto.moneda(), &datos_despues.monedas) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+
+        // Calculamos el avance antes de agregar el gasto
+        let antes =
+            match evaluar_avance_categoria(&p, &moneda, mes, &datos_antes, valoraciones, false) {
+                Some(resp) => resp,
+                None => continue,
             };
 
-        let antes = match evaluar_avance_categoria(
-            &presupuesto,
-            &moneda_presupuesto,
-            &gastos_antes,
-            &contexto,
-            valoraciones,
-            false,
-        ) {
-            Some(resultado) => resultado,
-            None => continue,
-        };
+        let despues =
+            match evaluar_avance_categoria(&p, &moneda, mes, &datos_despues, valoraciones, true) {
+                Some(resp) => resp,
+                None => continue,
+            };
 
-        let despues = match evaluar_avance_categoria(
-            &presupuesto,
-            &moneda_presupuesto,
-            &gastos_despues,
-            &contexto,
-            valoraciones,
-            true,
-        ) {
-            Some(resultado) => resultado,
-            None => continue,
-        };
-
-        if let Some(aviso) = detectar_aviso_por_cruce(&presupuesto, mes, &antes, &despues) {
+        // Solo mostramos el aviso si pasamos el limite o el umbral
+        if let Some(aviso) = detectar_aviso_por_cruce(&p, mes, &antes, &despues) {
             avisos.push(aviso);
         }
     }
@@ -289,7 +237,8 @@ mod tests {
     use crate::presupuestos::definir_presupuesto;
     use chrono::{DateTime, Utc};
     use cuentas_claras_dominio::{
-        Monto, TipoAvisoPresupuesto, catalogo_monedas, ejecutar_crear_cuenta_con_puertos,
+        Monto, TasaAplicadaGasto, TipoAvisoPresupuesto, catalogo_monedas,
+        ejecutar_crear_cuenta_con_puertos,
     };
     use std::cell::Cell;
 
@@ -730,5 +679,108 @@ mod tests {
         assert!(json.get("composicion").is_some());
         assert!(json.get("movimientos").is_some());
         assert!(json.get("avisosPresupuesto").is_some());
+    }
+
+    #[test]
+    fn aviso_conserva_el_valor_de_los_gastos_anteriores() {
+        use crate::tasas_monedas::ejecutar_registrar_tasa_con_vigencia;
+
+        let mut repo = RepoMemoria::default();
+        let reloj = RelojEditable::nuevo("2026-11-10T12:00:00Z");
+        let ids = IdsSecuenciales::default();
+
+        let cta = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
+        let cat =
+            crear_categoria_jerarquica(&mut repo, "Comida", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
+
+        definir_presupuesto(
+            &mut repo,
+            &cat.id,
+            "100.00",
+            "USD",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        // Registramos la tasa que tenemos al hacer el primer gasto
+        ejecutar_registrar_tasa_con_vigencia(
+            &mut repo,
+            "EUR",
+            "USD",
+            "1.20",
+            "2026-11-01",
+            "manual",
+            Some("2026-11-30"),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        let resp = registrar_gasto(
+            &mut repo,
+            &cta,
+            "50.00",
+            "2026-11-10",
+            &cat.id,
+            &reloj,
+            &ids,
+        );
+
+        assert!(resp.avisos_presupuesto.is_empty());
+
+        // Ahora cambiamos la tasa para una fecha del pasado
+        let reloj = RelojEditable::nuevo("2026-11-12T12:00:00Z");
+
+        ejecutar_registrar_tasa_con_vigencia(
+            &mut repo,
+            "EUR",
+            "USD",
+            "2.00",
+            "2026-11-05",
+            "manual",
+            Some("2026-11-30"),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
+
+        // Hacemos otro gasto con la tasa nueva
+        let reloj = RelojEditable::nuevo("2026-11-13T12:00:00Z");
+
+        let resp = registrar_gasto(
+            &mut repo,
+            &cta,
+            "15.00",
+            "2026-11-13",
+            &cat.id,
+            &reloj,
+            &ids,
+        );
+
+        assert_eq!(resp.avisos_presupuesto.len(), 1);
+        assert_eq!(
+            resp.avisos_presupuesto[0].tipo,
+            TipoAvisoPresupuesto::CercaDelLimite
+        );
+        assert_eq!(
+            resp.avisos_presupuesto[0].gastado_en_base,
+            monto_usd("90.00")
+        );
+
+        // El aviso y la consulta del presupuesto deben mostrar lo mismo
+        let avances =
+            crate::gasto_mensual::consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj)
+                .unwrap();
+
+        assert_eq!(
+            avances[0].gasto.total_en_base.as_ref().unwrap(),
+            &resp.avisos_presupuesto[0].gastado_en_base
+        );
     }
 }

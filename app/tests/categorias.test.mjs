@@ -42,7 +42,10 @@ test("agrupa en dos niveles y separa gastos de ingresos", () => {
 
   assert.equal(gastos.length, 1);
   assert.equal(gastos[0].categoria.nombre, "Alimentación");
-  assert.deepEqual(nombres(gastos[0].subcategorias), ["Mercado", "Restaurantes"]);
+  assert.deepEqual(nombres(gastos[0].subcategorias), [
+    "Mercado",
+    "Restaurantes",
+  ]);
   assert.equal(ingresos.length, 1);
   assert.deepEqual(nombres(ingresos[0].subcategorias), ["Bono"]);
   assert.equal(contarSubcategorias(gastos), 2);
@@ -108,18 +111,25 @@ test("lista las archivadas por tipo con el nombre de su categoría padre", () =>
       ["Taxi", "Transporte"],
     ],
   );
-  assert.deepEqual(nombres(listarArchivadas(nodos, "ingreso").map((a) => a.nodo)), [
-    "Freelance antiguo",
-  ]);
+  assert.deepEqual(
+    nombres(listarArchivadas(nodos, "ingreso").map((a) => a.nodo)),
+    ["Freelance antiguo"],
+  );
 });
 
 test("archivada cuyo padre no está en la lista usa un nombre de respaldo", () => {
   const nodos = [n("x", "Huérfana", "gasto", "no-existe", { archivada: true })];
-  assert.equal(listarArchivadas(nodos, "gasto")[0].padreNombre, "otra categoría");
+  assert.equal(
+    listarArchivadas(nodos, "gasto")[0].padreNombre,
+    "otra categoría",
+  );
 });
 
 test("sin archivadas la lista queda vacía", () => {
-  assert.deepEqual(listarArchivadas([n("g1", "Alimentación", "gasto")], "gasto"), []);
+  assert.deepEqual(
+    listarArchivadas([n("g1", "Alimentación", "gasto")], "gasto"),
+    [],
+  );
 });
 
 // ---------- Hermanas con nombre duplicado ----------
@@ -169,17 +179,26 @@ test("la selección por defecto es la primera categoría activa del tipo", () =>
 });
 
 test("al cambiar de gasto a ingreso se elige la primera del nuevo tipo", () => {
-  assert.notEqual(primeraCategoriaId(libro, "gasto"), primeraCategoriaId(libro, "ingreso"));
+  assert.notEqual(
+    primeraCategoriaId(libro, "gasto"),
+    primeraCategoriaId(libro, "ingreso"),
+  );
 });
 
 test("sin categorías activas del tipo la selección queda vacía", () => {
   assert.equal(primeraCategoriaId([], "gasto"), "");
   assert.equal(
-    primeraCategoriaId([n("g3", "Gimnasio", "gasto", null, { archivada: true })], "gasto"),
+    primeraCategoriaId(
+      [n("g3", "Gimnasio", "gasto", null, { archivada: true })],
+      "gasto",
+    ),
     "",
   );
   // una subcategoría nunca es la selección por defecto
-  assert.equal(primeraCategoriaId([n("g1a", "Mercado", "gasto", "g1")], "gasto"), "");
+  assert.equal(
+    primeraCategoriaId([n("g1a", "Mercado", "gasto", "g1")], "gasto"),
+    "",
+  );
 });
 
 test("muestra la ruta con el nombre actual de la categoría o subcategoría", () => {
@@ -188,8 +207,13 @@ test("muestra la ruta con el nombre actual de la categoría o subcategoría", ()
 });
 
 test("tras renombrar, el mismo id muestra el nombre nuevo", () => {
-  const renombrado = libro.map((x) => (x.id === "g1a" ? { ...x, nombre: "Verduras" } : x));
-  assert.equal(rutaCategoriaActiva(renombrado, "g1a"), "Alimentación › Verduras");
+  const renombrado = libro.map((x) =>
+    x.id === "g1a" ? { ...x, nombre: "Verduras" } : x,
+  );
+  assert.equal(
+    rutaCategoriaActiva(renombrado, "g1a"),
+    "Alimentación › Verduras",
+  );
   assert.equal(nombreCategoriaActiva(renombrado, "g1a"), "Verduras");
 });
 
@@ -215,13 +239,23 @@ test("busca una categoría activa por nombre sin distinguir mayúsculas ni espac
 
 test("un error de dominio conserva campo y mensaje (se muestra como motivo)", () => {
   assert.deepEqual(
-    normalizarError({ campo: "categoria", mensaje: "Tiene movimientos registrados." }),
+    normalizarError({
+      campo: "categoria",
+      mensaje: "Tiene movimientos registrados.",
+    }),
     { campo: "categoria", mensaje: "Tiene movimientos registrados." },
   );
 });
 
 test("un fallo técnico se normaliza como «general» (no se ofrece archivar)", () => {
-  for (const raro of ["command not found", null, undefined, 42, { campo: "x" }, { mensaje: "y" }]) {
+  for (const raro of [
+    "command not found",
+    null,
+    undefined,
+    42,
+    { campo: "x" },
+    { mensaje: "y" },
+  ]) {
     assert.equal(normalizarError(raro).campo, "general");
   }
 });

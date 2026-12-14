@@ -43,7 +43,7 @@ Cuando el usuario decide a qué cuenta va un gasto, se registra un evento nuevo 
 
 ### 4. Operaciones del repositorio y comando
 
-`resolver_cuenta_gasto_grupo(evento_servidor_id, cuenta_id)` (`sqlite_repo.rs`) trabaja en una sola transacción `IMMEDIATE`: comprueba que la cuenta exista, que el gasto esté en el libro y que la moneda coincida, verifica que el libro con el evento nuevo siga proyectándose y solo entonces inserta. Si algo falla, el libro queda como estaba y se puede reintentar.
+`resolver_cuenta_gasto_grupo(evento_servidor_id, cuenta_id)` (`sqlite/social_local/resoluciones.rs`) trabaja en una sola transacción `IMMEDIATE`: comprueba que la cuenta exista, que el gasto esté en el libro y que la moneda coincida, verifica que el libro con el evento nuevo siga proyectándose y solo entonces inserta. Si algo falla, el libro queda como estaba y se puede reintentar.
 
 `resolver_conflicto_gasto_grupo(evento_id, cuenta_id)` hace lo mismo a partir del id del evento en conflicto (el que muestra el informe de fusión) y rechaza eventos que no son gastos de grupo. El comando Tauri `resolver_conflicto_gasto_grupo` es un envoltorio sobre esa operación.
 
@@ -87,7 +87,8 @@ Evitar conflictos nuevos no repara los existentes. En un libro con el conflicto,
 | Datos de la resolución, `id_evento_gasto_grupo`, `EventoRechazado` | `app/crates/dominio/src/eventos.rs` |
 | Validación del tipo y proyección (una aplicación por gasto, resoluciones) | `app/crates/dominio/src/proyeccion.rs` |
 | Marca `resuelto` en el informe | `app/crates/aplicacion/src/fusion_eventos.rs` (`preparar_fusion`) |
-| Creación del gasto y operaciones de resolución | `app/src-tauri/src/infraestructura/sqlite_repo.rs` |
+| Creación del gasto | `app/src-tauri/src/infraestructura/sqlite/social_local.rs` |
+| Operaciones de resolución | `app/src-tauri/src/infraestructura/sqlite/social_local/resoluciones.rs` |
 | Comando Tauri | `app/src-tauri/src/lib.rs` |
 | Interfaz | `app/app/ResolverConflictoGasto.tsx`, `app/app/respaldo.tsx` |
 | Pruebas | `app/src-tauri/src/pruebas/respaldo_y_sincronizacion/fusion.rs` |

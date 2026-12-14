@@ -41,7 +41,7 @@ export function mesDesdeFechaIso(fechaIso: string): string {
     return limpia;
   }
   const hoy = new Date();
-  return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+  return `${hoy.getUTCFullYear()}-${String(hoy.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 /** Calcula el último día calendario de un año y mes (1..12). */

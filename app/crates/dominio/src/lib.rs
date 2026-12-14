@@ -65,6 +65,12 @@ pub(crate) use valoraciones_gastos::HistorialValoraciones;
 pub use valoraciones_gastos::{TasaAplicadaGasto, fijaciones_faltantes};
 mod simplificar_deudas;
 pub use simplificar_deudas::*;
+mod operaciones_cuentas;
+pub use operaciones_cuentas::*;
+mod operaciones_movimientos;
+pub use operaciones_movimientos::*;
+mod catalogo_libro;
+pub use catalogo_libro::*;
 pub trait Reloj {
     fn ahora(&self) -> DateTime<Utc>;
 }
@@ -76,12 +82,13 @@ pub trait GeneradorId {
 pub use GeneradorId as GeneradorIdDominio;
 pub use Reloj as RelojDominio;
 
-pub const TIPOS_EVENTOS_CATEGORIAS: [&str; 6] = [
+pub const TIPOS_EVENTOS_CATEGORIAS: [&str; 7] = [
     "CategoriaCreada",
     "MovimientoRegistrado",
     "CategoriaJerarquicaCreada",
     "CategoriaRenombrada",
     "CategoriaArchivada",
+    "CategoriaDesarchivada",
     "CategoriaEliminada",
 ];
 
@@ -148,505 +155,6 @@ impl GeneradorId for IdsFijos {
     }
 }
 
-// ==========================================
-// CASOS DE USO
-// ==========================================
-#[allow(clippy::too_many_arguments)]
-pub fn ejecutar_crear_cuenta_con_puertos<R: RepositorioEventos>(
-    repo: &mut R,
-    nombre: &str,
-    tipo_str: &str,
-    moneda_str: &str,
-    saldo_inicial_str: &str,
-    dispositivo_id: &str,
-    reloj: &impl Reloj,
-    ids: &impl GeneradorId,
-) -> Result<Cuenta, ErrorDominio> {
-    let nombre_limpio = nombre.trim();
-    if nombre_limpio.is_empty() {
-        return Err(ErrorDominio::nuevo(
-            "nombre",
-            "El nombre de la cuenta no puede estar vacío.",
-        ));
-    }
-
-    let tipo = TipoCuenta::desde_str(tipo_str)?;
-
-    let eventos = repo
-        .obtener_eventos()
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo leer el almacenamiento local."))?;
-
-    let proyeccion = proyectar_libro(&eventos)?;
-
-    // Busca en el catálogo proyectado para permitir cuentas con monedas propias
-    let moneda = buscar_moneda_en(moneda_str, &proyeccion.monedas)?;
-
-    let monto_inicial =
-        Monto::desde_str_con_moneda(saldo_inicial_str, &moneda, "saldo_inicial", true)?;
-
-    if proyeccion
-        .cuentas
-        .values()
-        .any(|c| c.nombre.to_lowercase() == nombre_limpio.to_lowercase())
-    {
-        return Err(ErrorDominio::nuevo(
-            "nombre",
-            "Ya existe una cuenta con ese nombre.",
-        ));
-    }
-
-    validar_efecto_subtotal(
-        &proyeccion,
-        monto_inicial.moneda(),
-        monto_inicial.cantidad(),
-    )?;
-    let cuenta_id = ids.nuevo_id();
-    let datos = DatosCuentaCreada {
-        cuenta_id: cuenta_id.clone(),
-        nombre: nombre_limpio.to_string(),
-        tipo: tipo.clone(),
-        saldo_inicial: monto_inicial.clone(),
-    };
-
-    let evento = EventoLibro {
-        id: ids.nuevo_id(),
-        tipo: "CuentaCreada".to_string(),
-        momento_registro: reloj.ahora(),
-        dispositivo_origen: dispositivo_id.to_string(),
-        datos_json: serde_json::to_string(&datos).unwrap(),
-    };
-
-    repo.guardar_evento_local(&evento).map_err(|_| {
-        ErrorDominio::nuevo("general", "No se pudo guardar la cuenta en el dispositivo.")
-    })?;
-
-    Ok(Cuenta::nueva(
-        cuenta_id,
-        nombre_limpio.to_string(),
-        tipo,
-        monto_inicial.moneda().to_string(),
-        monto_inicial,
-    ))
-}
-
-pub fn ejecutar_crear_cuenta<R: RepositorioEventos + Reloj + GeneradorId>(
-    repo: &mut R,
-    nombre: &str,
-    tipo_str: &str,
-    moneda_str: &str,
-    saldo_inicial_str: &str,
-    dispositivo_id: &str,
-) -> Result<Cuenta, ErrorDominio> {
-    let reloj = RelojFijo(repo.ahora());
-    let ids = IdsFijos::desde_iter([repo.nuevo_id(), repo.nuevo_id()]);
-    ejecutar_crear_cuenta_con_puertos(
-        repo,
-        nombre,
-        tipo_str,
-        moneda_str,
-        saldo_inicial_str,
-        dispositivo_id,
-        &reloj,
-        &ids,
-    )
-}
-// Devuelve el catálogo completo de monedas de fábrica y propias
-pub fn ejecutar_listar_monedas<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<Vec<Moneda>, ErrorDominio> {
-    // Convierte fallos de lectura del repositorio en un error de dominio
-    let eventos = match repo.obtener_eventos() {
-        Ok(e) => e,
-        Err(_) => {
-            return Err(ErrorDominio::nuevo(
-                "general",
-                "No se pudieron cargar las monedas.",
-            ));
-        }
-    };
-
-    // Reconstruye el estado del libro aplicando la secuencia histórica de eventos
-    let libro = proyectar_libro(&eventos)?;
-
-    Ok(libro.monedas)
-}
-
-// Devuelve el código de la moneda base activa del libro
-pub fn ejecutar_obtener_moneda_base<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<String, ErrorDominio> {
-    let lista = repo
-        .obtener_eventos()
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudieron cargar los datos."))?;
-
-    // Obtiene la moneda base tras aplicar los eventos registrados
-    let resp = proyectar_libro(&lista)?;
-
-    Ok(resp.moneda_base)
-}
-
-pub fn ejecutar_listar_tasas<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<Vec<TasaCambio>, ErrorDominio> {
-    let eventos = match repo.obtener_eventos() {
-        Ok(e) => e,
-        Err(_) => {
-            return Err(ErrorDominio::nuevo(
-                "general",
-                "No se pudieron cargar las tasas.",
-            ));
-        }
-    };
-
-    let libro = proyectar_libro(&eventos)?;
-
-    let mut tasas = libro.tasas;
-    tasas.reverse();
-    tasas.sort_by(|a, b| b.fecha.cmp(&a.fecha));
-    Ok(tasas)
-}
-
-pub fn ejecutar_listar_categorias<R: RepositorioEventos>(
-    repo: &R,
-) -> Result<Vec<Categoria>, ErrorDominio> {
-    let eventos = repo
-        .obtener_eventos()
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudieron cargar las categorías."))?;
-    Ok(proyectar_libro(&eventos)?.categorias)
-}
-
-pub fn ejecutar_crear_categoria_con_puertos<R: RepositorioEventos>(
-    repo: &mut R,
-    nombre: &str,
-    tipo_str: &str,
-    dispositivo_id: &str,
-    reloj: &impl Reloj,
-    ids: &impl GeneradorId,
-) -> Result<Categoria, ErrorDominio> {
-    let nombre_limpio = nombre.trim();
-    if nombre_limpio.is_empty() {
-        return Err(ErrorDominio::nuevo(
-            "categoria",
-            "El nombre de la categoría no puede estar vacío.",
-        ));
-    }
-    let tipo = TipoMovimiento::desde_str(tipo_str)?;
-
-    let eventos = repo
-        .obtener_eventos()
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo leer el almacenamiento local."))?;
-    proyectar_libro(&eventos)?;
-
-    if proyectar_categorias(&eventos)?.iter().any(|c| {
-        !c.eliminada
-            && c.padre_id.is_none()
-            && c.tipo == tipo
-            && normalizar_nombre_categoria(&c.nombre) == normalizar_nombre_categoria(nombre_limpio)
-    }) {
-        return Err(ErrorDominio::nuevo(
-            "categoria",
-            "Ya existe una categoría con ese nombre para este tipo de movimiento.",
-        ));
-    }
-
-    let datos = DatosCategoriaCreada {
-        nombre: nombre_limpio.to_string(),
-        tipo: tipo.clone(),
-    };
-
-    let evento = EventoLibro {
-        id: ids.nuevo_id(),
-        tipo: "CategoriaCreada".to_string(),
-        momento_registro: reloj.ahora(),
-        dispositivo_origen: dispositivo_id.to_string(),
-        datos_json: serde_json::to_string(&datos).unwrap(),
-    };
-
-    repo.guardar_evento_local(&evento)
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo guardar la categoría."))?;
-
-    Ok(Categoria {
-        nombre: nombre_limpio.to_string(),
-        tipo,
-    })
-}
-
-pub fn ejecutar_crear_categoria<R: RepositorioEventos + Reloj + GeneradorId>(
-    repo: &mut R,
-    nombre: &str,
-    tipo_str: &str,
-    dispositivo_id: &str,
-) -> Result<Categoria, ErrorDominio> {
-    let reloj = RelojFijo(repo.ahora());
-    let ids = IdsFijos::desde_iter([repo.nuevo_id()]);
-    ejecutar_crear_categoria_con_puertos(repo, nombre, tipo_str, dispositivo_id, &reloj, &ids)
-}
-
-pub struct RegistrarMovimiento<'a> {
-    pub cuenta_id: &'a str,
-    pub tipo_str: &'a str,
-    pub monto_str: &'a str,
-    pub fecha_str: &'a str,
-    pub categoria_str: &'a str,
-    pub nota_opt: Option<String>,
-    pub dispositivo_id: &'a str,
-}
-
-pub fn ejecutar_registrar_movimiento_con_puertos<R: RepositorioEventos>(
-    repo: &mut R,
-    entrada: RegistrarMovimiento<'_>,
-    reloj: &impl Reloj,
-    ids: &impl GeneradorId,
-) -> Result<DetalleCuenta, ErrorDominio> {
-    let RegistrarMovimiento {
-        cuenta_id,
-        tipo_str,
-        monto_str,
-        fecha_str,
-        categoria_str,
-        nota_opt,
-        dispositivo_id,
-    } = entrada;
-    let eventos = repo
-        .obtener_eventos()
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo leer el libro local."))?;
-    let proyeccion = proyectar_libro(&eventos)?;
-
-    let cta = proyeccion
-        .cuentas
-        .get(cuenta_id)
-        .ok_or_else(|| ErrorDominio::nuevo("cuenta", "La cuenta seleccionada no existe."))?;
-
-    // Valida el tipo
-    let tipo = TipoMovimiento::desde_str(tipo_str)?;
-
-    // Valida los decimales de la moneda de la cuenta
-    let moneda = buscar_moneda_en(&cta.moneda, &proyeccion.monedas)?;
-    let monto = Monto::desde_str_con_moneda(monto_str, &moneda, "monto", false)?;
-
-    // Valida la fecha (formato YYYY-MM-DD y no futura)
-    let fecha_limpia =
-        validar_fecha_movimiento(fecha_str, reloj.ahora().with_timezone(&Local).date_naive())?
-            .to_string();
-
-    // Valida la categoría (no vacía, existente y del mismo tipo)
-    let cat_limpia = categoria_str.trim();
-    if cat_limpia.is_empty() {
-        return Err(ErrorDominio::nuevo(
-            "categoria",
-            "La categoría es obligatoria.",
-        ));
-    }
-    // Buscamos la categoria que tenga el mismo nombre y tipo.
-    let arbol = proyectar_categorias(&eventos)?;
-    let seleccion = arbol
-        .iter()
-        .find(|c| !c.archivada && !c.eliminada && c.tipo == tipo && c.id == cat_limpia)
-        .or_else(|| {
-            arbol.iter().find(|c| {
-                !c.archivada
-                    && !c.eliminada
-                    && c.tipo == tipo
-                    && c.padre_id.is_none()
-                    && c.nombre.to_lowercase() == cat_limpia.to_lowercase()
-            })
-        });
-
-    let cat_nombre_oficial = match seleccion {
-        Some(c) => c.nombre.clone(),
-        None => {
-            if proyeccion
-                .categorias
-                .iter()
-                .any(|c| c.nombre.to_lowercase() == cat_limpia.to_lowercase())
-            {
-                return Err(ErrorDominio::nuevo(
-                    "categoria",
-                    "La categoría seleccionada no es valida para este tipo de movimiento.",
-                ));
-            }
-
-            return Err(ErrorDominio::nuevo(
-                "categoria",
-                "La categoría seleccionada no existe.",
-            ));
-        }
-    };
-    let efecto = match tipo {
-        TipoMovimiento::Ingreso => monto.cantidad(),
-        TipoMovimiento::Gasto => -monto.cantidad(),
-    };
-    sumar_exacto(cta.saldo_actual()?, efecto)?;
-    validar_efecto_subtotal(&proyeccion, &cta.moneda, efecto)?;
-    match tipo {
-        TipoMovimiento::Ingreso => sumar_exacto(cta.ingresos, monto.cantidad())?,
-        TipoMovimiento::Gasto => sumar_exacto(cta.gastos, monto.cantidad())?,
-    };
-    let nota_limpia = nota_opt
-        .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty());
-
-    let datos = DatosMovimientoRegistrado {
-        movimiento_id: ids.nuevo_id(),
-        cuenta_id: cuenta_id.to_string(),
-        tipo,
-        monto,
-        fecha: fecha_limpia,
-        categoria: cat_nombre_oficial,
-        categoria_id: seleccion.map(|c| c.id.clone()),
-        nota: nota_limpia,
-    };
-
-    let evento = EventoLibro {
-        id: ids.nuevo_id(),
-        tipo: "MovimientoRegistrado".to_string(),
-        momento_registro: reloj.ahora(),
-        dispositivo_origen: dispositivo_id.to_string(),
-        datos_json: serde_json::to_string(&datos).unwrap(),
-    };
-
-    repo.guardar_evento_local(&evento)
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo guardar el movimiento."))?;
-
-    ejecutar_obtener_detalle_cuenta(repo, cuenta_id)
-}
-
-pub fn ejecutar_registrar_movimiento<R: RepositorioEventos + Reloj + GeneradorId>(
-    repo: &mut R,
-    entrada: RegistrarMovimiento<'_>,
-) -> Result<DetalleCuenta, ErrorDominio> {
-    let reloj = RelojFijo(repo.ahora());
-    let ids = IdsFijos::desde_iter([repo.nuevo_id(), repo.nuevo_id()]);
-    ejecutar_registrar_movimiento_con_puertos(repo, entrada, &reloj, &ids)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn ejecutar_corregir_movimiento_con_puertos<R: RepositorioEventos>(
-    repo: &mut R,
-    cuenta_id: &str,
-    movimiento_id: &str,
-    monto_correcto_str: &str,
-    dispositivo_id: &str,
-    reloj: &impl Reloj,
-    ids: &impl GeneradorId,
-) -> Result<DetalleCuenta, ErrorDominio> {
-    let eventos = repo
-        .obtener_eventos()
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo leer el libro local."))?;
-    let proyeccion = proyectar_libro(&eventos)?;
-
-    let cta = proyeccion
-        .cuentas
-        .get(cuenta_id)
-        .ok_or_else(|| ErrorDominio::nuevo("cuenta", "La cuenta indicada no existe."))?;
-
-    // Verificar que sea un movimiento original y no un ajuste
-    let (tipo_orig, monto_vigente, _cat_orig, _fecha_orig) =
-        cta.originales.get(movimiento_id).ok_or_else(|| {
-            ErrorDominio::nuevo(
-                "movimiento",
-                "Solo se pueden corregir movimientos originales, no ajustes.",
-            )
-        })?;
-
-    let es_gasto_grupo = cta.gastos_de_grupo.contains(movimiento_id)
-        || cta
-            .movimientos
-            .iter()
-            .find(|m| m.id == movimiento_id)
-            .and_then(|m| m.nota.as_deref())
-            .unwrap_or("")
-            .starts_with("[gasto-grupo]");
-
-    if es_gasto_grupo {
-        return Err(ErrorDominio::nuevo(
-            "movimiento",
-            "Los gastos de grupo no se pueden editar ni corregir desde el libro.",
-        ));
-    }
-
-    // El monto correcto puede ser 0 (para anular un movimiento que no debió existir) o positivo
-    let moneda = buscar_moneda_en(&cta.moneda, &proyeccion.monedas)?;
-    let monto_correcto = Monto::desde_str_con_moneda(monto_correcto_str, &moneda, "monto", true)?;
-
-    let nuevo_valor = monto_correcto.cantidad();
-
-    if nuevo_valor == *monto_vigente {
-        return Err(ErrorDominio::nuevo(
-            "monto",
-            "El monto correcto indicado es igual al monto vigente actual.",
-        ));
-    }
-
-    // Calcular efecto sobre el saldo según el tipo original:
-    // - Si era Ingreso: efecto anterior = +monto_vigente, nuevo = +nuevo_valor => diferencia = nuevo_valor - monto_vigente
-    // - Si era Gasto:   efecto anterior = -monto_vigente, nuevo = -nuevo_valor => diferencia = monto_vigente - nuevo_valor
-    let diferencia = match tipo_orig {
-        TipoMovimiento::Ingreso => sumar_exacto(nuevo_valor, -*monto_vigente)?,
-        TipoMovimiento::Gasto => sumar_exacto(*monto_vigente, -nuevo_valor)?,
-    };
-
-    sumar_exacto(cta.ajustes, diferencia)?;
-    sumar_exacto(cta.saldo_actual()?, diferencia)?;
-    validar_efecto_subtotal(&proyeccion, &cta.moneda, diferencia)?;
-    let hoy_str = reloj
-        .ahora()
-        .with_timezone(&Local)
-        .date_naive()
-        .format("%Y-%m-%d")
-        .to_string();
-
-    let dec = moneda.decimales as usize;
-
-    let nota = format!(
-        "Ajuste de corrección (monto anterior: {:.*}, monto correcto: {:.*})",
-        dec, monto_vigente, dec, nuevo_valor
-    );
-
-    let datos = DatosMovimientoCorregido {
-        ajuste_id: ids.nuevo_id(),
-        movimiento_original_id: movimiento_id.to_string(),
-        cuenta_id: cuenta_id.to_string(),
-        monto_correcto,
-        diferencia,
-        fecha: hoy_str,
-        nota,
-    };
-
-    let evento = EventoLibro {
-        id: ids.nuevo_id(),
-        tipo: "MovimientoCorregido".to_string(),
-        momento_registro: reloj.ahora(),
-        dispositivo_origen: dispositivo_id.to_string(),
-        datos_json: serde_json::to_string(&datos).unwrap(),
-    };
-
-    repo.guardar_evento_local(&evento)
-        .map_err(|_| ErrorDominio::nuevo("general", "No se pudo registrar la corrección."))?;
-
-    ejecutar_obtener_detalle_cuenta(repo, cuenta_id)
-}
-
-pub fn ejecutar_corregir_movimiento<R: RepositorioEventos + Reloj + GeneradorId>(
-    repo: &mut R,
-    cuenta_id: &str,
-    movimiento_id: &str,
-    monto_correcto_str: &str,
-    dispositivo_id: &str,
-) -> Result<DetalleCuenta, ErrorDominio> {
-    let reloj = RelojFijo(repo.ahora());
-    let ids = IdsFijos::desde_iter([repo.nuevo_id(), repo.nuevo_id()]);
-    ejecutar_corregir_movimiento_con_puertos(
-        repo,
-        cuenta_id,
-        movimiento_id,
-        monto_correcto_str,
-        dispositivo_id,
-        &reloj,
-        &ids,
-    )
-}
-
 pub fn consultar_eventos_servidor_aplicados<R: RepositorioEventos>(
     repo: &R,
 ) -> Result<HashSet<String>, ErrorDominio> {
@@ -711,11 +219,36 @@ pub struct ResumenCuentas {
 pub fn ejecutar_listar_cuentas<R: RepositorioEventos>(
     repo: &R,
 ) -> Result<ResumenCuentas, ErrorDominio> {
-    let eventos = repo.obtener_eventos().map_err(|_| {
-        ErrorDominio::nuevo("general", "No se pudieron cargar las cuentas locales.")
-    })?;
-    let proyeccion = proyectar_libro(&eventos)?;
+    let eventos = match repo.obtener_eventos() {
+        Ok(e) => e,
+        Err(_) => {
+            return Err(ErrorDominio::nuevo(
+                "general",
+                "No se pudieron cargar las cuentas locales.",
+            ));
+        }
+    };
 
+    let libro = proyectar_libro(&eventos)?;
+
+    resumen_cuentas_de_proyeccion(&libro)
+}
+
+pub fn datos_para_gastos_grupo(
+    eventos: &[EventoLibro],
+) -> Result<(ResumenCuentas, Vec<Moneda>, Vec<CategoriaJerarquica>), ErrorDominio> {
+    // Asi no tenemos que proyectar el libro para cada cosa
+    let libro = proyectar_libro(eventos)?;
+    let cuentas = resumen_cuentas_de_proyeccion(&libro)?;
+    let monedas = libro.monedas;
+    let categorias = libro.arbol_categorias;
+
+    Ok((cuentas, monedas, categorias))
+}
+
+fn resumen_cuentas_de_proyeccion(
+    proyeccion: &ProyeccionLibro,
+) -> Result<ResumenCuentas, ErrorDominio> {
     let mut cuentas = Vec::new();
     let mut mapa_subtotales: BTreeMap<String, Decimal> = BTreeMap::new();
 

@@ -27,13 +27,14 @@ Guardamos los siguientes eventos:
 - `CategoriaJerarquicaCreada`
 - `CategoriaRenombrada`
 - `CategoriaArchivada`
+- `CategoriaDesarchivada`
 - `CategoriaEliminada`
 
 Para saber si una categoría es principal o una subcategoría usamos el campo `padre_id`. Solo permitimos 2 niveles y las subcategorías deben ser del mismo tipo que su padre.
 
 La idea es que, cuando cambiamos el nombre de una categoría, podamos buscarla por su id y mostrar el nombre nuevo sin tener que cambiar los movimientos anteriores.
 
-Si archivamos una categoría, dejamos de ofrecerla para movimientos nuevos, pero dejamos los gastos que ya tenía. Si tiene subcategorías, estas también quedan archivadas.
+Si archivamos una categoría, dejamos de ofrecerla para movimientos nuevos, pero dejamos los gastos que ya tenía. Sus subcategorías quedan ocultas por herencia. Al reactivar el padre vuelven a aparecer las hijas que estaban activas. El archivo individual de una hija se conserva.
 
 Solo se puede eliminar una categoría si ni ella ni sus subcategorías tienen movimientos o presupuestos anteriores, pero incluso en ese caso no borramos sus eventos de la bd, sino que guardamos otro evento que indica que fue eliminada.
 
@@ -161,7 +162,7 @@ También puede pasar que antes de sincronizarse los 2 dispositivos hayan usado t
 - `app/crates/aplicacion/src/consultas_categorias.rs`
 - `app/crates/aplicacion/src/valoraciones_gastos.rs`
 - `app/crates/aplicacion/src/fusion_eventos.rs`
-- `app/src-tauri/src/infraestructura/sqlite_repo.rs`
+- `app/src-tauri/src/infraestructura/sqlite/mod.rs`
 - `app/src-tauri/src/pruebas/cuentas_y_movimientos/pruebas_bd9.rs`
 
 ## ADR relacionados

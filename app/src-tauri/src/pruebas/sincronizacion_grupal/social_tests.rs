@@ -80,6 +80,7 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         ruta_token_fallback: ruta.clone(),
         app_dir: std::env::temp_dir(),
         dispositivo_id,
+        cambio_libro: Default::default(),
     });
     app.manage(PingState {
         http_client: reqwest::Client::new(),
@@ -88,6 +89,7 @@ async fn comandos_y_adaptador_http_cubren_operaciones_y_errores() {
         sesion: Mutex::new(Some(SesionLocal {
             token: "token".into(),
             usuario_id: usuario.clone(),
+            id_sesion: "sesion-prueba".into(),
         })),
     });
     let id = "00000000-0000-0000-0000-000000000001";
@@ -444,12 +446,13 @@ async fn ping_servidor_usa_url_configurada_en_app_state() {
         ruta_token_fallback: ruta.clone(),
         app_dir: std::env::temp_dir(),
         dispositivo_id,
+        cambio_libro: Default::default(),
     });
     app.manage(PingState {
         http_client: reqwest::Client::new(),
     });
 
-    let resultado = crate::ping_servidor(app.state(), app.state())
+    let resultado = crate::comandos::sistema::ping_servidor(app.state(), app.state())
         .await
         .expect("El servidor de prueba debe responder al ping");
     assert_eq!(resultado.estado, "ok");
@@ -481,12 +484,13 @@ async fn ping_servidor_inaccesible_devuelve_mensaje_claro_y_mantiene_operaciones
         ruta_token_fallback: ruta.clone(),
         app_dir: std::env::temp_dir(),
         dispositivo_id,
+        cambio_libro: Default::default(),
     });
     app.manage(PingState {
         http_client: reqwest::Client::new(),
     });
 
-    let error = crate::ping_servidor(app.state(), app.state())
+    let error = crate::comandos::sistema::ping_servidor(app.state(), app.state())
         .await
         .err()
         .expect("Un servidor apagado debe devolver error");

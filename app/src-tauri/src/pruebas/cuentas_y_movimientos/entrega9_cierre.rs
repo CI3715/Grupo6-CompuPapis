@@ -1,6 +1,14 @@
 //! Pruebas de cierre para comandos Tauri y escenario completo de la Entrega 9.
 
+use crate::AppState;
 use crate::GeneradorUuid;
+use crate::comandos::categorias::crear_categoria_jerarquica;
+use crate::comandos::cuentas::{crear_cuenta, registrar_movimiento};
+use crate::comandos::informes::consultar_informe_gastos_por_categoria;
+use crate::comandos::presupuestos::{
+    cambiar_presupuesto, consultar_avance_presupuestos, consultar_gasto_mensual_categoria,
+    definir_presupuesto, listar_presupuestos, quitar_presupuesto,
+};
 use crate::domain::{
     ErrorDominio, EstadoPresupuesto, Monto, RegistrarMovimiento, Reloj, RepositorioEventos,
     ResultadoAvancePresupuesto, TipoAvisoPresupuesto, TipoMovimiento,
@@ -8,12 +16,6 @@ use crate::domain::{
     id_categoria_historica,
 };
 use crate::sqlite_repo::RepositorioSqlite;
-use crate::{
-    AppState, cambiar_presupuesto, consultar_avance_presupuestos,
-    consultar_gasto_mensual_categoria, consultar_informe_gastos_por_categoria,
-    crear_categoria_jerarquica, crear_cuenta, definir_presupuesto, listar_presupuestos,
-    quitar_presupuesto, registrar_movimiento,
-};
 use chrono::{DateTime, Local, Utc};
 use cuentas_claras_aplicacion::avisos_presupuesto::{
     ResultadoRegistroMovimiento, registrar_movimiento_con_avisos,
@@ -81,6 +83,7 @@ fn crear_app_con_sqlite() -> (tauri::App<tauri::test::MockRuntime>, PathBuf) {
         ruta_token_fallback: dir.join(".sesion_token"),
         app_dir: dir.clone(),
         dispositivo_id,
+        cambio_libro: Default::default(),
     });
 
     (app, dir)
