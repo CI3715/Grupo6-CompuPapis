@@ -1,3 +1,11 @@
+//! Adaptadores de salida PostgreSQL (pool, migraciones y repositorios SQLx).
+
+pub mod amistades;
+pub mod gastos;
+pub mod montos;
+pub mod sincronizacion;
+pub mod usuarios;
+
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
 pub async fn conectar_y_migrar(database_url: &str) -> Result<PgPool, sqlx::Error> {
@@ -14,10 +22,6 @@ pub async fn ejecutar_migraciones(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::migrate!("./migrations").run(pool).await?;
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "pruebas_indices.rs"]
-mod pruebas_indices;
 
 #[cfg(test)]
 mod tests {
@@ -100,15 +104,15 @@ mod tests {
 
         // Primero creamos las tablas que teniamos de antes
         let migraciones = [
-            include_str!("../../migrations/001_usuarios.sql"),
-            include_str!("../../migrations/002_grupos.sql"),
-            include_str!("../../migrations/003_gastos.sql"),
-            include_str!("../../migrations/010_amistades.sql"),
-            include_str!("../../migrations/011_gastos_division.sql"),
-            include_str!("../../migrations/012_grupos_actividad.sql"),
-            include_str!("../../migrations/013_sincronizacion.sql"),
-            include_str!("../../migrations/014_claves_gastos.sql"),
-            include_str!("../../migrations/015_indices_consultas.sql"),
+            include_str!("../../../migrations/001_usuarios.sql"),
+            include_str!("../../../migrations/002_grupos.sql"),
+            include_str!("../../../migrations/003_gastos.sql"),
+            include_str!("../../../migrations/010_amistades.sql"),
+            include_str!("../../../migrations/011_gastos_division.sql"),
+            include_str!("../../../migrations/012_grupos_actividad.sql"),
+            include_str!("../../../migrations/013_sincronizacion.sql"),
+            include_str!("../../../migrations/014_claves_gastos.sql"),
+            include_str!("../../../migrations/015_indices_consultas.sql"),
         ];
 
         for sql in migraciones {
@@ -184,8 +188,8 @@ mod tests {
 
         // Ahora aplicamos las 2 migraciones nuevas
         for sql in [
-            include_str!("../../migrations/016_codigos_monedas.sql"),
-            include_str!("../../migrations/017_precision_monetaria.sql"),
+            include_str!("../../../migrations/016_codigos_monedas.sql"),
+            include_str!("../../../migrations/017_precision_monetaria.sql"),
         ] {
             sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
         }

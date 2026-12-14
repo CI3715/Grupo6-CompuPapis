@@ -253,7 +253,7 @@ mod tests {
         let url = std::env::var("E5_TEST_DATABASE_URL")
             .expect("Configura E5_TEST_DATABASE_URL con una base de pruebas");
         let pool = sqlx::PgPool::connect(&url).await.unwrap();
-        sqlx::raw_sql(include_str!("../migrations/001_usuarios.sql"))
+        sqlx::raw_sql(include_str!("../../../migrations/001_usuarios.sql"))
             .execute(&pool)
             .await
             .unwrap();

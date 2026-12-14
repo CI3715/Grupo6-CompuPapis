@@ -23,6 +23,7 @@ pub trait ServicioPassword {
     async fn verificar(&self, password: &str, hash: &str) -> Result<bool, ()>;
 }
 
+#[allow(clippy::result_unit_err)]
 pub trait ServicioToken {
     fn emitir(&self, usuario_id: Uuid) -> Result<(String, DateTime<Utc>), ()>;
     fn verificar(&self, token: &str) -> Result<Uuid, ()>;
