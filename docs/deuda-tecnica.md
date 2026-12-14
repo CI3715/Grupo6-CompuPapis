@@ -4,7 +4,7 @@ Siguiendo la sección 3 de la Guía Técnica (máximo una partida por integrante
 
 ## D-001 · Módulo heredado duplicado de gastos de grupo
 
-- **Ubicación:** `entrega7_local` en `app/src-tauri/src/infraestructura/sqlite_repo.rs`
+- **Ubicación:** `entrega7_local` en `app/src-tauri/src/infraestructura/sqlite/entrega7_local.rs`
 - **Justificación:** Se conservó temporalmente tras migrar al esquema definitivo de sincronización grupal para evitar regresiones en pruebas previas.
 - **Impacto:** Aumenta la superficie de mantenimiento y puede confundir sobre qué funciones de persistencia grupal están activas.
 - **Plan de resolución:** Eliminar `entrega7_local`, sus tablas asociadas y actualizar las pruebas que aún lo referencien (**estimación: 3 h**).
@@ -26,10 +26,11 @@ Siguiendo la sección 3 de la Guía Técnica (máximo una partida por integrante
 - **Plan de resolución:** Unificar ambas vistas dentro de `informes.tsx` conectada a los comandos de informe del núcleo y retirar `informe-gastos.tsx` (**estimación: 4 h**).
 - **Condición de disparo:** Antes de la publicación de la versión `v1.2.0`.
 
-## D-004 · Cobertura de pruebas frontend limitada a módulos de lógica (`app/lib/*.ts`) sin pruebas de componentes (`app/app/*.tsx`)
+## D-004 · Cobertura parcial de interacciones del frontend
 
-- **Ubicación:** `app/tests/` y `app/app/*.tsx`
+- **Estado actual:** La suite ya incluye pruebas de componentes reales con Testing Library y Vitest. Sigue pendiente ampliar la cobertura de flujos completos en Tauri y dispositivos.
+- **Ubicación:** `app/tests/componentes/` y `app/tests/`
 - **Justificación:** Se priorizó la cobertura del núcleo Rust (`dominio` y `aplicacion`) y de las funciones puras en `app/lib` por restricciones de tiempo.
-- **Impacto:** Regresiones visuales o de interacción en formularios TSX solo se detectan mediante verificación manual.
-- **Plan de resolución:** Incorporar pruebas de componentes con Testing Library / Vitest sobre las pantallas principales (**estimación: 6 h**).
+- **Impacto:** Las interacciones sin prueba y las diferencias visuales entre WebViews requieren verificación adicional.
+- **Plan de resolución:** Ampliar la suite existente sobre pantallas y flujos todavía sin pruebas (**estimación: 6 h**).
 - **Condición de disparo:** Antes de incorporar nuevas pantallas o rediseños de interfaz.

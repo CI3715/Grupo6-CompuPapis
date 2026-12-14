@@ -133,8 +133,8 @@ Los archivos Rust están en [`app/src-tauri/src/`](../../app/src-tauri/src/). La
 
 | Archivo / prueba                                         | Qué hace                                                                                                                                                                        |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sqlite_repo.rs`: `probar_inmutabilidad_eventos`         | Intenta UPDATE y DELETE sobre un evento de una base temporal; exige que los triggers lo impidan y el evento permanezca.                                                         |
-| `server/src/main.rs`: `ping_conserva_contrato_entrega_1` | Invoca el manejador de ping directamente y verifica estado, mensaje, versión y timestamp RFC3339.                                                                               |
+| `pruebas/sqlite/mod.rs`: `probar_inmutabilidad_eventos`         | Intenta UPDATE y DELETE sobre un evento de una base temporal; exige que los triggers lo impidan y el evento permanezca.                                                         |
+| `app/src-tauri/src/lib.rs`: pruebas de ping | Comprueban el uso de la URL configurada y la respuesta del cliente cuando el servidor no está disponible. |
 | `app/tests/money.test.mjs`: centavos grandes             | Comprueba que el formato local conserva centavos por encima del rango exacto de Number y admite el máximo decimal representable.                                                |
 | `app/tests/money.test.mjs`: formato, signos y cero       | Comprueba separadores venezolanos, signo negativo/positivo, símbolos y cero sin signo.                                                                                          |
 | `app/tests/money.test.mjs`: texto inválido               | Exige rechazo de exceso de decimales, NaN, notación exponencial, vacío y coma como entrada al formateador canónico. Esto no cambia que el dominio acepte coma en el formulario. |
@@ -186,7 +186,7 @@ npm run tauri -- build --debug --no-bundle
 Compila un ejecutable debug con el frontend estático incluido, sin generar instaladores. En Linux se abre así, desde esa misma carpeta:
 
 ```bash
-./src-tauri/target/debug/app
+./target/debug/app
 ```
 
 En otros sistemas, usar la ruta del ejecutable que imprime Tauri al terminar. No necesita que Next.js ni Axum estén ejecutándose para usar las cuentas. Compilar no demuestra que se hayan probado la ventana ni sus interacciones.
@@ -389,7 +389,7 @@ controla esas fechas mediante fixtures; no hace falta cambiar el reloj del siste
 11. Consulta una fecha pasada: solo deben aparecer cuentas ya creadas en ese
     día y sus movimientos/tasas hasta esa fecha. No cambian los saldos actuales.
 12. Compila el ejecutable con el último comando anterior, cierra la aplicación,
-    detén el servidor, desactiva la red y abre `app/src-tauri/target/debug/app`
+    detén el servidor, desactiva la red y abre `app/target/debug/app`
     (en Windows/macOS usa el ejecutable de tu plataforma). Comprueba mismos
     datos, moneda base, tasas y patrimonio; registra/anula otra tasa sin red y
     vuelve a abrir para confirmar la persistencia en una ventana real.

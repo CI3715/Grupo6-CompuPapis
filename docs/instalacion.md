@@ -2,7 +2,7 @@
 
 Este documento explica cómo descargar, verificar, instalar y actualizar **Cuentas Claras** en Windows, Linux (`.deb` para Debian/Ubuntu y `.AppImage` portable para distribuciones no basadas en Debian como Arch Linux y CachyOS) y Android, dónde se almacenan los datos locales del usuario y cómo el equipo publica nuevas versiones desde GitHub Actions.
 
-**Release definitiva:** [Cuentas Claras v1.1.1](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1)
+**Versión publicada:** [Cuentas Claras v1.1.1](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1)
 
 ## 1. Descarga y verificación de integridad (SHA-256)
 
@@ -123,6 +123,8 @@ El workflow `.github/workflows/release.yml` genera automáticamente los instalad
 4. Configurar obligatoriamente `CUENTAS_CLARAS_API_URL` como secreto de repositorio o variable en **Settings → Secrets and variables → Actions**. Para este despliegue la URL pública es `https://cuentas-claras-server-dbo7.onrender.com` (sin barra final). Ambos workflows de publicación requieren una URL HTTPS; la compilación la incorpora en la aplicación. Nunca colocar `DATABASE_URL` ni `JWT_SECRET` en los secretos de compilación del cliente.
 
 ### 6.2. Disparar una publicación
+
+El workspace del cliente coloca los artefactos de escritorio en `app/target/release/bundle/`. La compilación manual de **Release Cuentas Claras** permite descargar los artefactos de prueba. Consulta la [verificación de la entrega 10](entrega-10-verificacion.md) antes de publicar.
 
 1. Verificar que `app/src-tauri/tauri.conf.json`, `app/src-tauri/Cargo.toml` y `app/package.json` tengan la misma versión (por ejemplo, `1.0.0`).
 2. Desde el commit final aprobado en `main`, crear y subir el tag que coincida con la nueva versión acordada. Por ejemplo, si se decide `1.0.1` y todavía no existe:

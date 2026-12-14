@@ -4,13 +4,17 @@
 
 Proyecto del laboratorio de Ingeniería de Software I (CI-3715) de la Universidad Simón Bolívar, desarrollado por **CompuPapis**.
 
-**Versión final publicada:** [`v1.1.1`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1) · [Informe final (PDF)](docs/informe-final.pdf) · [Manual de instalación](docs/instalacion.md) · [Deuda técnica](docs/deuda-tecnica.md)
+**Versión publicada:** [`v1.1.1`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1) · [Informe final (PDF)](docs/informe-final.pdf) · [Manual de instalación](docs/instalacion.md) · [Deuda técnica](docs/deuda-tecnica.md)
 
 Cuentas Claras permite gestionar cuentas personales multimoneda, movimientos, tasas y patrimonio en el dispositivo sin registro ni conexión. También incorpora usuarios, grupos y gastos compartidos, cuyas partes pueden sincronizarse con el libro personal.
 
+La rama de correcciones finales reorganiza el cliente y servidor, añade el desarchivado de categorías y amplía la precisión de los gastos grupales. Consulta la [verificación de la entrega 10](docs/entrega-10-verificacion.md) para ver qué se verificó en ese código y qué falta antes de publicar otra versión. Los instaladores enlazados abajo corresponden a la versión ya publicada.
+
+Consulta también el [manual de desarrollo](docs/desarrollo.md) y el [manual de grupos](docs/grupos.md).
+
 ## Descarga e instaladores (`v1.1.1`)
 
-La Release definitiva **[Cuentas Claras v1.1.1](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1)** incluye instaladores generados desde el mismo commit junto con `LICENSE`, `THIRD-PARTY-NOTICES` y `SHA256SUMS.txt`:
+La versión publicada **[Cuentas Claras v1.1.1](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1)** incluye instaladores generados desde el mismo commit junto con `LICENSE`, `THIRD-PARTY-NOTICES` y `SHA256SUMS.txt`:
 
 - **Windows (x64):** `Cuentas-Claras-1.1.1-windows-x64.msi`
 - **Linux Debian/Ubuntu (amd64):** `Cuentas-Claras-1.1.1-linux-amd64.deb`
@@ -79,7 +83,7 @@ npm run tauri -- build --debug --no-bundle
 En Linux, desde esa misma carpeta `app/`:
 
 ```bash
-./src-tauri/target/debug/app
+./target/debug/app
 ```
 
 En otros sistemas, utilizar la ruta que imprime Tauri al terminar. El ejecutable permite usar el libro sin Next.js, sin Axum y sin internet. Es el modo indicado para demostrar autonomía: `tauri dev` no sustituye esa comprobación. La primera compilación puede necesitar internet para descargar dependencias.

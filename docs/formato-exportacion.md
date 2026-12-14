@@ -289,6 +289,10 @@ Si archivamos una categoría principal, también quedan archivadas sus subcatego
 
 La idea es que estas categorías no salgan al registrar movimientos nuevos, pero que aun podamos consultar los movimientos y presupuestos que ya tenían.
 
+### `CategoriaDesarchivada`
+
+Registra la reactivación de una categoría mediante el mismo payload `{"categoria_id":"uuid-categoria"}`. Conserva su identificador, sus movimientos y los eventos de archivo anteriores. Para reactivar una subcategoría, su padre debe estar activo. Archivar una categoría padre oculta sus hijas mientras el padre siga archivado. Al reactivar el padre, vuelven a aparecer las hijas que estaban activas. Las que se archivaron individualmente conservan su estado. El caso de uso comprueba el nombre de la categoría seleccionada frente a sus hermanas activas. Para intercambiar este evento, utiliza una versión del cliente que lo reconozca.
+
 ### 3.14. `CategoriaEliminada`
 
 Este evento nos permite eliminar una categoría que nunca hemos usado.
@@ -603,7 +607,7 @@ Los archivos creados antes del formato binario son un documento JSON. La aplicac
    - `TransferenciaRegistrada` → resta `monto_origen` de la cuenta origen y suma `monto_destino` a la cuenta destino.
    - `GastoDeGrupoAplicado` → `-monto`, pero **solo el primero** de cada `evento_servidor_id` en el orden anterior; los siguientes con el mismo `evento_servidor_id` y otra `cuenta_id` no restan
    - `GastoDeGrupoCuentaResuelta` → al acabar de recorrer todos los eventos, para cada `evento_servidor_id` toma la última resolución (en el orden anterior) y mueve ese gasto a su `cuenta_id` (suma el monto a la cuenta donde estaba y réstalo en la nueva); ignórala si el gasto o la cuenta no existen, si la moneda no coincide o si ya está en esa cuenta
-   - `CategoriaJerarquicaCreada`, `CategoriaRenombrada`, `CategoriaArchivada` y `CategoriaEliminada` → cambian las categorías del libro, pero no los saldos de las cuentas.
+   - `CategoriaJerarquicaCreada`, `CategoriaRenombrada`, `CategoriaArchivada`, `CategoriaDesarchivada` y `CategoriaEliminada` → cambian las categorías del libro, pero no los saldos de las cuentas.
    - `PresupuestoDefinido`, `PresupuestoCambiado` y `PresupuestoQuitado` → nos permiten saber qué límite de gasto teníamos en cada mes, pero tampoco afectan los saldos.
    - `ValoracionGastoFijada` y `ValoracionIngresoFijada` → guardan la referencia a la tasa que usamos para valorar un movimiento en otra moneda, pero sin cambiar su monto original.
 
