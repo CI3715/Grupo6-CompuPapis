@@ -1,6 +1,6 @@
 [package]
 name = "cuentas-claras-aplicacion"
-version = "1.1.1"
+version = "1.2.0"
 description = "Capa de aplicación y casos de uso locales de Cuentas Claras"
 authors = ["CompuPapis"]
 license = "MIT"

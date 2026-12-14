@@ -1,14 +1,14 @@
-# Registro de deuda técnica — Cuentas Claras (`v1.1.1`)
+# Registro de deuda técnica — Cuentas Claras (`v1.2.0`)
 
-Siguiendo la sección 3 de la Guía Técnica (máximo una partida por integrante, documentando ubicación, justificación, impacto, plan de resolución en horas y condición de disparo), se registran las cuatro partidas de deuda técnica aceptadas al cierre de la versión **`v1.1.1`**, en coherencia con la sección 6 del [Informe final](informe-final.pdf).
+Siguiendo la sección 3 de la Guía Técnica (máximo una partida por integrante, documentando ubicación, justificación, impacto, plan de resolución en horas y condición de disparo), se registran las cuatro partidas de deuda técnica pendientes al cierre de la versión **`v1.2.0`**, en coherencia con la sección 6 del [Informe final](informe-final.pdf). Las antiguas partidas `D-001` (módulo heredado `entrega7_local.rs` y sus pruebas) y `D-003` (vistas paralelas de informe de gastos con `app/app/informe-gastos.tsx`) quedaron resueltas antes de `v1.2.0`.
 
-## D-001 · Módulo heredado duplicado de gastos de grupo
+## D-001 · Verificación en máquina limpia, actualización in-place y flujo E2E contra Neon en instaladores publicados
 
-- **Ubicación:** `entrega7_local` en `app/src-tauri/src/infraestructura/sqlite/entrega7_local.rs`
-- **Justificación:** Se conservó temporalmente tras migrar al esquema definitivo de sincronización grupal para evitar regresiones en pruebas previas.
-- **Impacto:** Aumenta la superficie de mantenimiento y puede confundir sobre qué funciones de persistencia grupal están activas.
-- **Plan de resolución:** Eliminar `entrega7_local`, sus tablas asociadas y actualizar las pruebas que aún lo referencien (**estimación: 3 h**).
-- **Condición de disparo:** Antes de iniciar la siguiente versión funcional (`v1.2.0`).
+- **Ubicación:** [docs/entrega-10-verificacion.md](entrega-10-verificacion.md) (sección 3) y artefactos `.msi`, `.deb`, `.AppImage` y `.apk` generados por `.github/workflows/release.yml`
+- **Justificación:** GitHub Actions automatiza la compilación, firma y sumas SHA-256 de los cuatro instaladores, pero el registro de ejecución manual en equipos limpios sin herramientas de desarrollo (`RNF-12`) y la prueba de registro/inicio de sesión contra Neon desde los binarios publicados dependen de la publicación del tag `v1.2.0`.
+- **Impacto:** Diferencias específicas de cada sistema operativo de destino (SmartScreen/WebView2 en Windows, dependencias gráficas en Linux/AppImage o permisos en Android) podrían pasar inadvertidas sin ejecutar el protocolo en máquinas limpias.
+- **Plan de resolución:** Descargar los artefactos del Release `v1.2.0`, verificar `SHA256SUMS.txt`, ejecutar instalación limpia, actualización sobre versión anterior y sincronización grupal contra Render/Neon en cada plataforma, y completar la tabla de resultados (**estimación: 4 h**).
+- **Condición de disparo:** Inmediatamente después de publicar el tag `v1.2.0` y antes de la demostración final.
 
 ## D-002 · Versión mínima de Node.js (`>= 22.6`) no fijada en `app/package.json` (`engines`) ni en `.nvmrc`
 
@@ -18,19 +18,19 @@ Siguiendo la sección 3 de la Guía Técnica (máximo una partida por integrante
 - **Plan de resolución:** Declarar `"engines": { "node": ">=22.6.0" }` en `app/package.json` y añadir `.nvmrc` en la raíz (**estimación: 1 h**).
 - **Condición de disparo:** Cuando algún integrante o colaborador no pueda ejecutar `npm test` localmente.
 
-## D-003 · Vistas paralelas de informe de gastos por categoría
+## D-003 · Separación hexagonal pendiente en contextos restantes del servidor
 
-- **Ubicación:** `app/app/informe-gastos.tsx` (Entrega 9) y `app/app/informeGastos.tsx` en `app/app/informes.tsx` (Entrega 10)
-- **Justificación:** Se mantuvo la vista de E9 junto con la nueva pestaña de Informes de E10 para no alterar flujos de presupuestos antes del cierre.
-- **Impacto:** Duplica lógica de presentación y mantiene dos rutas visuales para consultar gastos por categoría.
-- **Plan de resolución:** Unificar ambas vistas dentro de `informes.tsx` conectada a los comandos de informe del núcleo y retirar `informe-gastos.tsx` (**estimación: 4 h**).
-- **Condición de disparo:** Antes de la publicación de la versión `v1.2.0`.
+- **Ubicación:** `server/src/` (contextos de autenticación, amistades y administración de grupos; ver [ADR 033](adr/033-fronteras-backend.md))
+- **Justificación:** En la reorganización de `v1.2.0` se separaron los adaptadores HTTP y PostgreSQL de gastos grupales y cambios incrementales, pero se difirió reorganizar los demás contextos del servidor para no tocar todo el arranque simultáneamente antes del cierre.
+- **Impacto:** Los contextos pendientes mantienen acoplamiento parcial entre casos de uso y adaptadores, dificultando aislar pruebas unitarias sin PostgreSQL.
+- **Plan de resolución:** Extraer puertos y casos de uso de autenticación, amistades y grupos hacia la capa de aplicación del servidor y desacoplar la coordinación transaccional de resoluciones en SQLite (**estimación: 5 h**).
+- **Condición de disparo:** Antes de incorporar nuevos endpoints o contextos en el servidor (`v1.3.0`).
 
-## D-004 · Cobertura parcial de interacciones del frontend
+## D-004 · Cobertura parcial de interacciones del frontend y flujos de cobro/liquidación
 
-- **Estado actual:** La suite ya incluye pruebas de componentes reales con Testing Library y Vitest. Sigue pendiente ampliar la cobertura de flujos completos en Tauri y dispositivos.
-- **Ubicación:** `app/tests/componentes/` y `app/tests/`
+- **Estado actual:** La suite ya incluye pruebas de componentes reales con Testing Library y Vitest en `app/tests/componentes/`. Sigue pendiente ampliar la cobertura de flujos completos en Tauri/dispositivos y completar los flujos de solicitudes de cobro y liquidaciones con confirmación (`ESC-07`).
+- **Ubicación:** `app/tests/componentes/`, `app/tests/` y [diagrama de solicitud de cobro](c4/04-secuencias.md)
 - **Justificación:** Se priorizó la cobertura del núcleo Rust (`dominio` y `aplicacion`) y de las funciones puras en `app/lib` por restricciones de tiempo.
-- **Impacto:** Las interacciones sin prueba y las diferencias visuales entre WebViews requieren verificación adicional.
+- **Impacto:** Las interacciones sin prueba y las diferencias visuales entre WebViews requieren verificación manual adicional.
 - **Plan de resolución:** Ampliar la suite existente sobre pantallas y flujos todavía sin pruebas (**estimación: 6 h**).
 - **Condición de disparo:** Antes de incorporar nuevas pantallas o rediseños de interfaz.

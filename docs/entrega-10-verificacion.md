@@ -18,8 +18,8 @@ Entre los módulos que siguen esta regla están `patrimonio`, `valoracion_patrim
 
 | Criterio | Requisito | Estado | Evidencia |
 | --- | --- | --- | --- |
-| Construcción automatizada `.msi`, `.deb`, `.AppImage` y `.apk` desde el mismo commit (`v1.1.1`) | `ESC-11`, `RNF-11`, `RES-03` | Verificado en CI | `.github/workflows/release.yml` y [Release `v1.1.1`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1) |
-| Verificación automática de versión única (`tauri.conf.json`, `Cargo.toml`, `package.json` y tag `v1.1.1`) | `ESC-11` | Verificado en CI | Job `verificar-version` en `release.yml` |
+| Construcción automatizada `.msi`, `.deb`, `.AppImage` y `.apk` desde el mismo commit (`v1.1.1`; preparado para `v1.2.0`) | `ESC-11`, `RNF-11`, `RES-03` | Verificado en CI (`v1.1.1`) | `.github/workflows/release.yml` y [Release `v1.1.1`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1) |
+| Verificación automática de versión única (`tauri.conf.json`, `Cargo.toml`, `package.json` y tag `v1.2.0`) | `ESC-11` | Alineado en rama | Job `verificar-version` en `release.yml` |
 | Firma de `.apk` mediante GitHub Secrets sin llaves en el repositorio | Empaquetado Android | Verificado en CI | Job `build-android` (`zipalign` + `apksigner verify`) |
 | Licencia MIT y avisos de terceros compatibles | `RNF-22` | Verificado | `LICENSE` y `THIRD-PARTY-NOTICES` |
 | Sumas `SHA-256` generadas y adjuntas al Release | `ESC-11` | Verificado en CI | `SHA256SUMS.txt` en job `publish-release` |
@@ -41,7 +41,7 @@ Al generar un candidato de instalación con la versión acordada, se ejecutan es
 
 ### 3.3. Registro de resultados por plataforma
 
-| Plataforma | Artefacto (`v1.1.1`) | Instalación limpia (`RNF-12`) | Actualización (conserva libro) | Versión en «Acerca de» | Responsable / Fecha |
+| Plataforma | Artefacto (`v1.2.0`) | Instalación limpia (`RNF-12`) | Actualización (conserva libro) | Versión en «Acerca de» | Responsable / Fecha |
 | --- | --- | --- | --- | --- | --- |
 | Windows (x64) | `.msi` | Sin registro de ejecución | Sin registro de ejecución | Pendiente | Maikel |
 | Linux Debian/Ubuntu (amd64) | `.deb` | Sin registro de ejecución | Sin registro de ejecución | Pendiente | Equipo (Linux) |
@@ -58,8 +58,9 @@ El servicio en Render respondió `ok` en `https://cuentas-claras-server-dbo7.onr
 | Comprobación | Evidencia |
 | --- | --- |
 | Cobertura del núcleo | En la medición anterior a la reorganización de módulos, el dominio alcanzó 86,20 % de líneas y 81,84 % de regiones. Aplicación alcanzó 83,94 % de líneas y 82,13 % de regiones. Medición con LLVM sobre pruebas unitarias e integración SQLite. |
-| Rendimiento con 50.000 movimientos | Medición en modo `release` anterior a la reorganización de módulos. Sugerencia desde SQLite hasta la respuesta del backend: 55,23 ms. Patrimonio: 467,53 ms. Gasto por categoría: 409,54 ms. Evolución: 369,34 ms. Falta cronometrar la aparición de la sugerencia en pantalla. |
+| Rendimiento con 50.000 movimientos | Medición en modo `release` tras optimizar la proyección en una sola pasada y el parser RFC3339 en SQLite (`v1.2.0`): `rendimiento_informe_anual_con_50000_movimientos` en **328 ms**; `rendimiento_informes_50000_movimientos` en 3 corridas consecutivas: Patrimonio **545–619 ms**, Gasto por categoría **557–594 ms**, Evolución **580–604 ms** (todos con ~400 ms de margen bajo el límite de 1 s). En medición anterior, sugerencia desde SQLite: 55,23 ms (falta cronometrar la aparición en pantalla). |
+| Calidad del workspace Rust | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` y `cargo test --workspace` pasaron con **0 fallos y 0 advertencias**. La prueba del llavero del SO (`contrato_almacen_secretos_so`) detecta colección bloqueada en Linux y reporta `OMITIDA` en lugar de fallar por estado del entorno. |
 | Estructura del backend | Gastos y cambios tienen adaptadores HTTP separados y la aplicación posee sus modelos y puertos. Se dividieron los módulos de operaciones del libro y de SQLite. Ver [ADR 033](adr/033-fronteras-backend.md). |
-| Empaquetado nuevo | Cargo y los workflows apuntan a `app/target/`. Falta una ejecución del flujo de publicación y la comprobación de los instaladores. Turbopack no pudo abrir su puerto interno al comprobar la exportación estática en este entorno. |
+| Empaquetado nuevo (`v1.2.0`) | Cargo y los workflows apuntan a `app/target/` y todos los manifiestos (`tauri.conf.json`, `package.json`, workspace `app/` y `server/Cargo.toml`) están alineados a `1.2.0`. Falta publicar el tag `v1.2.0` desde `main` y registrar las pruebas de instalación limpia y actualización. |
 
 El alcance general de la Especificación de Requerimientos también incluye solicitudes de cobro y liquidaciones con confirmación. La implementación actual no acredita esos flujos. El [diagrama de solicitud de cobro](c4/04-secuencias.md) registra el diseño del escenario ESC-07.

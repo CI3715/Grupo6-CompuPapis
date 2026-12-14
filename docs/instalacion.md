@@ -2,16 +2,16 @@
 
 Este documento explica cómo descargar, verificar, instalar y actualizar **Cuentas Claras** en Windows, Linux (`.deb` para Debian/Ubuntu y `.AppImage` portable para distribuciones no basadas en Debian como Arch Linux y CachyOS) y Android, dónde se almacenan los datos locales del usuario y cómo el equipo publica nuevas versiones desde GitHub Actions.
 
-**Versión publicada:** [Cuentas Claras v1.1.1](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1)
+**Versión actual:** [Cuentas Claras v1.2.0](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0)
 
 ## 1. Descarga y verificación de integridad (SHA-256)
 
-Cada versión publicada en **[GitHub Releases](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1)** incluye los instaladores compilados desde el mismo commit junto con las licencias y el archivo de sumas de verificación:
+Cada versión publicada en **[GitHub Releases](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0)** incluye los instaladores compilados desde el mismo commit junto con las licencias y el archivo de sumas de verificación:
 
-- `Cuentas-Claras-1.1.1-windows-x64.msi` (Windows 64 bits)
-- `Cuentas-Claras-1.1.1-linux-amd64.deb` (Linux Debian/Ubuntu 64 bits)
-- `Cuentas-Claras-1.1.1-linux-x86_64.AppImage` (Linux x86_64 portable, alternativa para distribuciones no basadas en Debian como Arch Linux y CachyOS)
-- `Cuentas-Claras-1.1.1-android-arm64.apk` (Android ARM64, firmado)
+- `Cuentas-Claras-1.2.0-windows-x64.msi` (Windows 64 bits)
+- `Cuentas-Claras-1.2.0-linux-amd64.deb` (Linux Debian/Ubuntu 64 bits)
+- `Cuentas-Claras-1.2.0-linux-x86_64.AppImage` (Linux x86_64 portable, alternativa para distribuciones no basadas en Debian como Arch Linux y CachyOS)
+- `Cuentas-Claras-1.2.0-android-arm64.apk` (Android ARM64, firmado)
 - `LICENSE` (licencia MIT del proyecto)
 - `THIRD-PARTY-NOTICES` (avisos y licencias de dependencias de terceros)
 - `SHA256SUMS.txt` (huellas SHA-256 de todos los archivos)
@@ -20,7 +20,7 @@ Cada versión publicada en **[GitHub Releases](https://github.com/CI3715/Grupo6-
 
 En **Windows (PowerShell)**:
 
-    Get-FileHash .\Cuentas-Claras-1.1.1-windows-x64.msi -Algorithm SHA256
+    Get-FileHash .\Cuentas-Claras-1.2.0-windows-x64.msi -Algorithm SHA256
 
 Compara el valor obtenido con la línea correspondiente en `SHA256SUMS.txt`.
 
@@ -136,13 +136,13 @@ El workspace del cliente coloca los artefactos de escritorio en `app/target/rele
 
 ### AppImage en Linux (distribuciones no basadas en Debian)
 
-Desde `v1.1.0` (y vigente en **`v1.1.1`**), la publicación incluye un archivo **AppImage** `x86_64` como alternativa portable para usuarios de distribuciones Linux no basadas en Debian (como **Arch Linux** y **CachyOS**), evitando limitar la distribución de Linux al formato `.deb`. En `v1.1.1` se aisló además `LD_LIBRARY_PATH` al invocar `git` del sistema desde el AppImage ([ADR 030](adr/030-empaquetado-distribucion-appimage.md)).
+Desde `v1.1.0` (y vigente en **`v1.2.0`**), la publicación incluye un archivo **AppImage** `x86_64` como alternativa portable para usuarios de distribuciones Linux no basadas en Debian (como **Arch Linux** y **CachyOS**), evitando limitar la distribución de Linux al formato `.deb`. Desde `v1.1.1` se aisló además `LD_LIBRARY_PATH` al invocar `git` del sistema desde el AppImage ([ADR 030](adr/030-empaquetado-distribucion-appimage.md)).
 
-Después de descargarlo desde [GitHub Releases (`v1.1.1`)](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.1.1), concede permiso de ejecución y ábrelo directamente:
+Después de descargarlo desde [GitHub Releases (`v1.2.0`)](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0), concede permiso de ejecución y ábrelo directamente:
 
 ```bash
-chmod +x ./Cuentas-Claras-1.1.1-linux-x86_64.AppImage
-./Cuentas-Claras-1.1.1-linux-x86_64.AppImage
+chmod +x ./Cuentas-Claras-1.2.0-linux-x86_64.AppImage
+./Cuentas-Claras-1.2.0-linux-x86_64.AppImage
 ```
 
 Sustituye el nombre si cambia la versión. La ejecución del AppImage generado depende del entorno de destino y debe comprobarse en el equipo donde se utilice.

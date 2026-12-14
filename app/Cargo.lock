@@ -79,7 +79,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "android-native-keyring-store",
  "argon2",
@@ -688,7 +688,7 @@ checksum = "914a755b7c2d4af2bdcff7ce1739e2db9a1b81a9b07123d8015786ae03c0980d"
 
 [[package]]
 name = "cuentas-claras-aplicacion"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "cuentas-claras-dominio",
@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "cuentas-claras-dominio"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -715,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "cuentas-claras-pruebas-bd"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",

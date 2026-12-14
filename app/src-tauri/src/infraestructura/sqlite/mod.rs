@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-pub mod entrega7_local;
 mod eventos;
 mod integridad;
 mod libros;

@@ -1,6 +1,6 @@
 [package]
 name = "cuentas-claras-dominio"
-version = "1.1.1"
+version = "1.2.0"
 description = "Núcleo de dominio puro de Cuentas Claras (reglas de negocio, eventos y puertos)"
 authors = ["CompuPapis"]
 license = "MIT"
