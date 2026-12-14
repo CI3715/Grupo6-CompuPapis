@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import BannersSyncGrupos from "@/features/social/components/BannersSyncGrupos";
@@ -73,6 +74,8 @@ export default function SocialView({
     alCambiarLibro,
   });
 
+  const [mostrarCrearGrupo, setMostrarCrearGrupo] = useState(false);
+
   const admin =
     detalle && grupos?.grupos.find((g) => g.id === detalle.id)?.es_admin;
   const nombreGrupo = (id: string) =>
@@ -122,7 +125,7 @@ export default function SocialView({
       ) : (
         <>
           <nav
-            className="social-tabs"
+            className="social-tabs social-tabs-centered"
             role="tablist"
             aria-label="Secciones compartidas"
           >
@@ -134,6 +137,7 @@ export default function SocialView({
               onClick={() => {
                 setSeccion("amigos");
                 setDetalle(null);
+                setMostrarCrearGrupo(false);
               }}
             >
               Amigos
@@ -327,20 +331,14 @@ export default function SocialView({
             />
           ) : (
             <div className="social-grid">
-              <FormularioCrearGrupo
-                monedasDisponibles={monedasDisponibles}
-                ocupado={ocupado}
-                onCrear={async (datos) => {
-                  await ejecutar(async () => {
-                    await llamarSocial("crear_grupo", datos);
-                    await cargar();
-                  }, "Grupo creado.");
-                }}
-              />
               <ListaGrupos
                 grupos={grupos}
                 cargandoInicial={cargandoInicial}
                 ocupado={ocupado}
+                mostrarCrearGrupo={mostrarCrearGrupo}
+                onToggleCrearGrupo={() =>
+                  setMostrarCrearGrupo((actual) => !actual)
+                }
                 onAbrirGrupo={(id) => void ejecutar(() => abrir(id))}
                 onResponderInvitacion={(id, aceptar) =>
                   void ejecutar(
@@ -351,7 +349,22 @@ export default function SocialView({
                     aceptar ? "Invitación aceptada." : "Invitación rechazada.",
                   )
                 }
-              />
+              >
+                {mostrarCrearGrupo && (
+                  <FormularioCrearGrupo
+                    monedasDisponibles={monedasDisponibles}
+                    ocupado={ocupado}
+                    onCancelar={() => setMostrarCrearGrupo(false)}
+                    onCrear={async (datos) => {
+                      await ejecutar(async () => {
+                        await llamarSocial("crear_grupo", datos);
+                        await cargar();
+                        setMostrarCrearGrupo(false);
+                      }, "Grupo creado.");
+                    }}
+                  />
+                )}
+              </ListaGrupos>
             </div>
           )}
         </>

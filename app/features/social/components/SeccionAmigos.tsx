@@ -29,7 +29,7 @@ export default function SeccionAmigos({
 
   return (
     <div className="social-grid">
-      <section className="form-card">
+      <section className="form-card social-wide">
         <h2 className="form-title">Buscar amigos</h2>
         <p className="social-muted">Busca el nombre de usuario exacto.</p>
         <form
@@ -82,7 +82,7 @@ export default function SeccionAmigos({
         )}
       </section>
 
-      <section className="form-card">
+      <section className="form-card social-wide">
         <h2 className="form-title">Mis amigos</h2>
         {!amistades ? (
           <p className="social-muted">

@@ -6,6 +6,7 @@ import type { Moneda } from "@/lib/tipos";
 interface Props {
   monedasDisponibles: Moneda[];
   ocupado: boolean;
+  onCancelar?: () => void;
   onCrear: (datos: {
     nombre: string;
     descripcion: string | null;
@@ -17,6 +18,7 @@ interface Props {
 export default function FormularioCrearGrupo({
   monedasDisponibles,
   ocupado,
+  onCancelar,
   onCrear,
 }: Props) {
   const [nombre, setNombre] = useState("");
@@ -48,7 +50,7 @@ export default function FormularioCrearGrupo({
   };
 
   return (
-    <section className="form-card">
+    <section className="form-card social-wide">
       <h2 className="form-title">Crear grupo</h2>
 
       <form onSubmit={(e) => void manejarEnvio(e)}>
@@ -110,15 +112,27 @@ export default function FormularioCrearGrupo({
           ))}
         </select>
 
-        <button
-          type="submit"
-          className="btn btn-primary social-submit"
-          disabled={
-            ocupado || !monedaSeleccionada || monedasDisponibles.length === 0
-          }
-        >
-          Crear grupo
-        </button>
+        <div className="form-actions form-actions-spaced">
+          {onCancelar && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={ocupado}
+              onClick={onCancelar}
+            >
+              Cancelar
+            </button>
+          )}
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={
+              ocupado || !monedaSeleccionada || monedasDisponibles.length === 0
+            }
+          >
+            Crear grupo
+          </button>
+        </div>
       </form>
     </section>
   );
