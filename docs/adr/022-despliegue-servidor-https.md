@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada e implementada para el cierre del proyecto (`v1.1.1` publicada y preparación de `v1.2.0`). El servicio en Render respondió `ok` en `GET /ping` por HTTPS (desplegado inicialmente desde `integration/e10-final`, commit `41b4f0e`), Neon respondió `SELECT 1` por HTTPS, `CUENTAS_CLARAS_API_URL` se configuró en GitHub Actions y la aplicación Tauri en desarrollo verificó el ping HTTPS. Queda pendiente acreditar el registro e inicio de sesión contra Neon desde un instalador publicado. Ver también [ADR 030](030-empaquetado-distribucion-appimage.md).
+Aceptada e implementada para el cierre del proyecto (`v1.2.0`, publicada el 14 de diciembre de 2026). El servicio en Render respondió `ok` en `GET /ping` por HTTPS (desplegado inicialmente desde `integration/e10-final`, commit `41b4f0e`), Neon respondió `SELECT 1` por HTTPS, `CUENTAS_CLARAS_API_URL` se configuró en GitHub Actions y la aplicación Tauri en desarrollo verificó el ping HTTPS. Queda pendiente acreditar el registro e inicio de sesión contra Neon desde los instaladores publicados de `v1.2.0`. Ver también [ADR 030](030-empaquetado-distribucion-appimage.md).
 
 ## Contexto
 

@@ -29,7 +29,7 @@ Cada participante debe poder reflejar su parte de un gasto compartido en su libr
 
 La aplicación mantiene el libro disponible sin conexión y puede reprocesar páginas sin duplicar gastos. Los datos de cuenta quedan en el dispositivo; la sincronización no sube el libro. El cliente debe conservar el estado SQLite y una sesión válida para comunicarse con el servidor. Las pruebas existentes cubren transacciones, reintentos, cursor, pendientes y correcciones con SQLite y un cliente falso; la guía de pruebas incluye el flujo integrado en Tauri.
 
-El código conserva además una implementación local alternativa de persistencia de la entrega 7 con tablas propias. Los comandos de la interfaz usan el repositorio y las tablas `cuentas_grupos`, `pendientes_aplicar` y `estado_sincronizacion`; la consolidación de ambas implementaciones no se da por realizada en esta decisión.
+La implementación alternativa legada de la entrega 7 (`entrega7_local`) fue eliminada en `v1.2.0`; el repositorio local utiliza únicamente las tablas unificadas `cuentas_grupos`, `pendientes_aplicar` y `estado_sincronizacion`.
 
 La prueba del adaptador social utiliza un servidor HTTP temporal en localhost, en un puerto libre asignado por el sistema. Se incluye en la suite normal y requiere permiso para abrir un puerto; desde `app/src-tauri` se puede ejecutar individualmente con:
 

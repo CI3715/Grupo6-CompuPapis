@@ -5,10 +5,10 @@ Siguiendo la sección 3 de la Guía Técnica (máximo una partida por integrante
 ## D-001 · Verificación en máquina limpia, actualización in-place y flujo E2E contra Neon en instaladores publicados
 
 - **Ubicación:** [docs/entrega-10-verificacion.md](entrega-10-verificacion.md) (sección 3) y artefactos `.msi`, `.deb`, `.AppImage` y `.apk` generados por `.github/workflows/release.yml`
-- **Justificación:** GitHub Actions automatiza la compilación, firma y sumas SHA-256 de los cuatro instaladores, pero el registro de ejecución manual en equipos limpios sin herramientas de desarrollo (`RNF-12`) y la prueba de registro/inicio de sesión contra Neon desde los binarios publicados dependen de la publicación del tag `v1.2.0`.
+- **Justificación:** GitHub Actions generó, firmó y publicó automáticamente los cuatro instaladores y `SHA256SUMS.txt` en el [Release `v1.2.0`](https://github.com/CI3715/Grupo6-CompuPapis/releases/tag/v1.2.0) (14 de diciembre de 2026), pero el registro de ejecución manual en equipos limpios sin herramientas de desarrollo (`RNF-12`) y la prueba de registro/inicio de sesión contra Neon desde los binarios publicados siguen pendientes de documentarse en la tabla de verificación.
 - **Impacto:** Diferencias específicas de cada sistema operativo de destino (SmartScreen/WebView2 en Windows, dependencias gráficas en Linux/AppImage o permisos en Android) podrían pasar inadvertidas sin ejecutar el protocolo en máquinas limpias.
 - **Plan de resolución:** Descargar los artefactos del Release `v1.2.0`, verificar `SHA256SUMS.txt`, ejecutar instalación limpia, actualización sobre versión anterior y sincronización grupal contra Render/Neon en cada plataforma, y completar la tabla de resultados (**estimación: 4 h**).
-- **Condición de disparo:** Inmediatamente después de publicar el tag `v1.2.0` y antes de la demostración final.
+- **Condición de disparo:** Antes de la demostración final de la Entrega 10.
 
 ## D-002 · Versión mínima de Node.js (`>= 22.6`) no fijada en `app/package.json` (`engines`) ni en `.nvmrc`
 
