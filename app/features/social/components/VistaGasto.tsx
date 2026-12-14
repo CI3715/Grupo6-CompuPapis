@@ -16,10 +16,12 @@ type Miembro = {
 export default function VistaGasto({
   miembros,
   moneda,
+  decimales = 2,
   registrar,
 }: {
   miembros: Miembro[];
   moneda: string;
+  decimales?: number;
   registrar: (datos: {
     concepto: string;
     monto: string;
@@ -55,6 +57,7 @@ export default function VistaGasto({
             nombre_usuario: m.nombre_usuario,
             valor: valores[m.id] ?? "",
           })),
+        decimales,
       );
     } catch (error: unknown) {
       mensaje = error instanceof Error ? error.message : "Revisa la división.";
@@ -114,7 +117,7 @@ export default function VistaGasto({
           <CampoMonto
             className="form-control"
             id="monto-gasto"
-            decimales={2}
+            decimales={decimales}
             value={monto}
             onValueChange={setMonto}
           />
@@ -159,7 +162,7 @@ export default function VistaGasto({
             <CampoMonto
               className="form-control social-value"
               aria-label={`Monto de ${m.nombre_visible}`}
-              decimales={2}
+              decimales={decimales}
               value={valores[m.id] ?? ""}
               onValueChange={(valor) =>
                 setValores((prev) => ({ ...prev, [m.id]: valor }))
@@ -193,10 +196,14 @@ export default function VistaGasto({
               <span>
                 @{p.nombre_usuario}{" "}
                 {p.residuo && (
-                  <span className="badge badge-grupo">+0,01 de redondeo</span>
+                  <span className="badge badge-grupo">
+                    +{p.unidadResiduo} de redondeo
+                  </span>
                 )}
               </span>
-              <strong>{formatearMontoLocal(p.monto, moneda)}</strong>
+              <strong>
+                {formatearMontoLocal(p.monto, moneda, false, decimales)}
+              </strong>
             </div>
           ))}
         </div>

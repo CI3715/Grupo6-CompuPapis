@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+const MAX_DECIMALES_MONTO: u32 = 8;
+const MAX_ENTERO_MONTO: i128 = 9_999_999_999;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Participante {
     pub usuario_id: Uuid,
@@ -22,7 +25,7 @@ pub struct Parte {
     pub recibio_residuo: bool,
 }
 
-// Representa dinero y porcentajes en centésimas enteras, sin coma flotante.
+// Representa porcentajes (o montos de 2 decimales) en centésimas enteras, sin coma flotante.
 pub fn centesimas(texto: &str) -> Result<i64, String> {
     let (entero, fraccion) = texto.split_once('.').unwrap_or((texto, ""));
     if entero.is_empty()
@@ -43,16 +46,73 @@ pub fn centesimas(texto: &str) -> Result<i64, String> {
         .and_then(|v| v.checked_add(f))
         .ok_or_else(|| "Monto fuera de rango.".into())
 }
+
 pub fn formato(n: i64) -> String {
     format!("{}.{:02}", n / 100, n % 100)
 }
+
+/// Parsea un monto decimal no negativo con hasta 8 decimales sin usar coma flotante.
+/// Devuelve `(unidades_en_su_escala, escala_original)`.
+pub fn parsear_monto_crudo(texto: &str) -> Result<(i128, u32), String> {
+    let texto = texto.trim();
+    let (entero, fraccion) = texto.split_once('.').unwrap_or((texto, ""));
+    if entero.is_empty()
+        || !entero.bytes().all(|b| b.is_ascii_digit())
+        || fraccion.len() > MAX_DECIMALES_MONTO as usize
+        || !fraccion.bytes().all(|b| b.is_ascii_digit())
+        || (texto.contains('.') && fraccion.is_empty())
+    {
+        return Err("Debe ser un decimal no negativo con hasta ocho decimales.".into());
+    }
+    let e = entero
+        .parse::<i128>()
+        .map_err(|_| "Monto fuera de rango.")?;
+    if e > MAX_ENTERO_MONTO {
+        return Err("El monto debe ser positivo y caber en la base de datos.".into());
+    }
+    let escala = fraccion.len() as u32;
+    let factor = 10_i128.pow(escala);
+    let f = if fraccion.is_empty() {
+        0_i128
+    } else {
+        fraccion
+            .parse::<i128>()
+            .map_err(|_| "Monto fuera de rango.")?
+    };
+    let unidades = e
+        .checked_mul(factor)
+        .and_then(|v| v.checked_add(f))
+        .ok_or_else(|| "Monto fuera de rango.".to_string())?;
+    Ok((unidades, escala))
+}
+
+fn reescalar(valor: i128, desde: u32, hasta: u32) -> Result<i128, String> {
+    if hasta <= desde {
+        return Ok(valor);
+    }
+    let factor = 10_i128.pow(hasta - desde);
+    valor
+        .checked_mul(factor)
+        .ok_or_else(|| "Monto fuera de rango.".into())
+}
+
+pub fn formato_escala(n: i128, escala: u32) -> String {
+    if escala == 0 {
+        return n.to_string();
+    }
+    let factor = 10_i128.pow(escala);
+    let entero = n / factor;
+    let fraccion = (n % factor).abs();
+    format!("{entero}.{fraccion:0>width$}", width = escala as usize)
+}
+
 pub fn dividir(
     total: &str,
     regla: &Regla,
     participantes: &[Participante],
 ) -> Result<Vec<Parte>, String> {
-    let total = centesimas(total)?;
-    if total <= 0 || total > 999_999_999_999 {
+    let (total_crudo, escala_total) = parsear_monto_crudo(total)?;
+    if total_crudo <= 0 {
         return Err("El monto debe ser positivo y caber en la base de datos.".into());
     }
     if participantes.is_empty() {
@@ -71,66 +131,109 @@ pub fn dividir(
             .cmp(&b.nombre_usuario)
             .then(a.usuario_id.cmp(&b.usuario_id))
     });
-    let valores: Vec<i64> = match regla {
-        Regla::Iguales => vec![1; orden.len()],
-        _ => orden
-            .iter()
-            .map(|p| {
-                centesimas(
-                    p.valor
-                        .as_deref()
-                        .ok_or_else(|| "Falta un valor de división.".to_string())?,
-                )
-            })
-            .collect::<Result<_, _>>()?,
+
+    let (escala, total_u, valores): (u32, i128, Vec<i128>) = match regla {
+        Regla::Iguales => {
+            let escala = escala_total.max(2);
+            let total_u = reescalar(total_crudo, escala_total, escala)?;
+            (escala, total_u, vec![1; orden.len()])
+        }
+        Regla::Porcentajes => {
+            let escala = escala_total.max(2);
+            let total_u = reescalar(total_crudo, escala_total, escala)?;
+            let pcts: Vec<i128> = orden
+                .iter()
+                .map(|p| {
+                    centesimas(
+                        p.valor
+                            .as_deref()
+                            .ok_or_else(|| "Falta un valor de división.".to_string())?,
+                    )
+                    .map(i128::from)
+                })
+                .collect::<Result<_, _>>()?;
+            (escala, total_u, pcts)
+        }
+        Regla::MontosFijos => {
+            let mut crudos = Vec::with_capacity(orden.len());
+            let mut max_escala = escala_total.max(2);
+            for p in &orden {
+                let txt = p
+                    .valor
+                    .as_deref()
+                    .ok_or_else(|| "Falta un valor de división.".to_string())?;
+                let (v, esc) = parsear_monto_crudo(txt)?;
+                max_escala = max_escala.max(esc);
+                crudos.push((v, esc));
+            }
+            let total_u = reescalar(total_crudo, escala_total, max_escala)?;
+            let vals = crudos
+                .into_iter()
+                .map(|(v, esc)| reescalar(v, esc, max_escala))
+                .collect::<Result<Vec<_>, _>>()?;
+            (max_escala, total_u, vals)
+        }
     };
+
+    let factor_escala = 10_i128.pow(escala);
+    let max_total = (MAX_ENTERO_MONTO + 1) * factor_escala - 1;
+    if total_u <= 0 || total_u > max_total {
+        return Err("El monto debe ser positivo y caber en la base de datos.".into());
+    }
+
     if !matches!(regla, Regla::Iguales) && valores.iter().any(|v| *v <= 0) {
         return Err(match regla {
             Regla::Porcentajes => {
                 "Cada participante incluido debe tener un porcentaje mayor a 0 %.".into()
             }
-            Regla::MontosFijos => {
-                "Cada participante incluido debe tener un monto mayor a 0.00.".into()
-            }
+            Regla::MontosFijos => format!(
+                "Cada participante incluido debe tener un monto mayor a {}.",
+                formato_escala(0, escala)
+            ),
             Regla::Iguales => unreachable!(),
         });
     }
+
     let suma = valores
         .iter()
-        .try_fold(0_i64, |a, b| a.checked_add(*b))
+        .try_fold(0_i128, |a, b| a.checked_add(*b))
         .ok_or("Suma fuera de rango.")?;
+
     match regla {
         Regla::Porcentajes if suma != 10000 => {
             return Err(format!(
                 "Los porcentajes suman {}; {} {}.",
-                formato(suma),
+                formato(suma as i64),
                 if suma < 10000 { "faltan" } else { "sobran" },
-                formato((10000 - suma).abs())
+                formato((10000 - suma).abs() as i64)
             ));
         }
-        Regla::MontosFijos if suma != total => {
+        Regla::MontosFijos if suma != total_u => {
             return Err(format!(
                 "Los montos suman {}; {} {}.",
-                formato(suma),
-                if suma < total { "faltan" } else { "sobran" },
-                formato((total - suma).abs())
+                formato_escala(suma, escala),
+                if suma < total_u { "faltan" } else { "sobran" },
+                formato_escala((total_u - suma).abs(), escala)
             ));
         }
         _ => (),
     }
+
     let denominador = match regla {
         Regla::Iguales => orden.len() as i128,
         Regla::Porcentajes => 10000,
         Regla::MontosFijos => 1,
     };
-    let mut partes: Vec<i64> = valores
+
+    let mut partes: Vec<i128> = valores
         .iter()
         .map(|v| match regla {
             Regla::MontosFijos => *v,
-            _ => ((total as i128 * *v as i128) / denominador) as i64,
+            _ => (total_u * *v) / denominador,
         })
         .collect();
-    let residuo = total - partes.iter().sum::<i64>();
+
+    let residuo = total_u - partes.iter().sum::<i128>();
     let mut recibieron_residuo = vec![false; orden.len()];
 
     for i in (0..orden.len()).take(residuo as usize) {
@@ -143,13 +246,14 @@ pub fn dividir(
     for (i, p) in orden.iter().enumerate() {
         result.push(Parte {
             usuario_id: p.usuario_id,
-            monto: formato(partes[i]),
+            monto: formato_escala(partes[i], escala),
             recibio_residuo: recibieron_residuo[i],
         });
     }
 
     Ok(result)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,6 +325,76 @@ mod tests {
             dividir("10", &Regla::Porcentajes, &[p("ana", Some("95"))])
                 .unwrap_err()
                 .contains("faltan 5.00")
+        );
+    }
+    #[test]
+    fn divide_monedas_de_tres_y_ocho_decimales_con_suma_exacta() {
+        // 3 decimales (ej. KWD / moneda personalizada)
+        let partes_3 = dividir(
+            "10.000",
+            &Regla::Iguales,
+            &[p("carla", None), p("ana", None), p("beto", None)],
+        )
+        .unwrap();
+        assert_eq!(
+            partes_3.iter().map(|p| p.monto.as_str()).collect::<Vec<_>>(),
+            vec!["3.334", "3.333", "3.333"]
+        );
+        assert!(partes_3[0].recibio_residuo);
+        assert!(!partes_3[1].recibio_residuo);
+
+        // 8 decimales en partes iguales (ej. BTC / satoshis)
+        let partes_8 = dividir(
+            "0.00000010",
+            &Regla::Iguales,
+            &[p("carla", None), p("ana", None), p("beto", None)],
+        )
+        .unwrap();
+        assert_eq!(
+            partes_8.iter().map(|p| p.monto.as_str()).collect::<Vec<_>>(),
+            vec!["0.00000004", "0.00000003", "0.00000003"]
+        );
+        assert!(partes_8[0].recibio_residuo);
+
+        // 8 decimales por porcentajes
+        let partes_pct_8 = dividir(
+            "1.00000000",
+            &Regla::Porcentajes,
+            &[
+                p("ana", Some("33.33")),
+                p("beto", Some("33.33")),
+                p("carla", Some("33.34")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            partes_pct_8
+                .iter()
+                .map(|p| p.monto.as_str())
+                .collect::<Vec<_>>(),
+            vec!["0.33330000", "0.33330000", "0.33340000"]
+        );
+
+        // 8 decimales por montos fijos
+        let partes_fijos_8 = dividir(
+            "0.12345678",
+            &Regla::MontosFijos,
+            &[p("ana", Some("0.10000000")), p("beto", Some("0.02345678"))],
+        )
+        .unwrap();
+        assert_eq!(
+            partes_fijos_8
+                .iter()
+                .map(|p| p.monto.as_str())
+                .collect::<Vec<_>>(),
+            vec!["0.10000000", "0.02345678"]
+        );
+
+        // 9 decimales rechazados
+        assert!(
+            dividir("0.123456789", &Regla::Iguales, &[p("ana", None)])
+                .unwrap_err()
+                .contains("hasta ocho decimales")
         );
     }
     #[test]

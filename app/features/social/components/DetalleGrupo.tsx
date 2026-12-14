@@ -13,6 +13,7 @@ import { obtenerClaseBadgeMoneda } from "@/lib/utilidades";
 interface Props {
   usuarioId: string;
   detalle: Detalle;
+  decimalesMoneda: number;
   esAdmin: boolean;
   amistades: Amistades | null;
   cuentas: Cuenta[];
@@ -38,6 +39,7 @@ interface Props {
 export default function DetalleGrupo({
   usuarioId,
   detalle,
+  decimalesMoneda,
   esAdmin,
   amistades,
   cuentas,
@@ -194,6 +196,7 @@ export default function DetalleGrupo({
         key={detalle.id}
         miembros={detalle.miembros}
         moneda={detalle.moneda}
+        decimales={decimalesMoneda}
         registrar={(datos) => onRegistrarGasto(detalle.id, datos)}
       />
 

@@ -259,6 +259,10 @@ export default function SocialView({
             <DetalleGrupo
               usuarioId={usuarioId}
               detalle={detalle}
+              decimalesMoneda={
+                monedasDisponibles.find((m) => m.codigo === detalle.moneda)
+                  ?.decimales ?? 8
+              }
               esAdmin={Boolean(admin)}
               amistades={amistades}
               cuentas={cuentas}

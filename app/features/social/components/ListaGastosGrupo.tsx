@@ -1,8 +1,14 @@
 import type { Detalle } from "@/features/social/types";
+import { unidadResiduoParaEscala } from "@/lib/division";
 import { formatearFecha } from "@/lib/utilidades";
 
 interface Props {
   detalle: Detalle;
+}
+
+function decimalesDeTexto(monto: string): number {
+  const idx = monto.indexOf(".");
+  return idx === -1 ? 2 : Math.max(2, monto.length - idx - 1);
 }
 
 export default function ListaGastosGrupo({ detalle }: Props) {
@@ -28,7 +34,7 @@ export default function ListaGastosGrupo({ detalle }: Props) {
                 <p className="social-muted" key={p.usuario_id}>
                   @{p.nombre_usuario}: {p.monto} {detalle.moneda}
                   {p.recibio_residuo === true
-                    ? " · incluye 0,01 de redondeo"
+                    ? ` · incluye ${unidadResiduoParaEscala(decimalesDeTexto(p.monto))} de redondeo`
                     : ""}
                 </p>
               ))}
