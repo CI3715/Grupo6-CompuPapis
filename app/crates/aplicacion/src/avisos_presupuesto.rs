@@ -5,12 +5,11 @@ use crate::gasto_mensual::{
 };
 use chrono::NaiveDate;
 use cuentas_claras_dominio::{
-    AvisoPresupuesto, DatosConsultaGastos, DatosMovimientoRegistrado, DetalleCuenta,
-    ErrorDominio, EventoLibro, GeneradorId, MesPresupuesto, Moneda, PresupuestoMensual,
-    RegistrarMovimiento, Reloj, RepositorioEventos, ResultadoAvancePresupuesto,
-    TipoMovimiento, buscar_moneda_en, categorias_presupuesto_afectadas,
-    detectar_aviso_por_cruce, ejecutar_registrar_movimiento_con_puertos,
-    evaluar_avance_presupuesto, id_categoria_historica,
+    AvisoPresupuesto, DatosConsultaGastos, DatosMovimientoRegistrado, DetalleCuenta, ErrorDominio,
+    EventoLibro, GeneradorId, MesPresupuesto, Moneda, PresupuestoMensual, RegistrarMovimiento,
+    Reloj, RepositorioEventos, ResultadoAvancePresupuesto, TipoMovimiento, buscar_moneda_en,
+    categorias_presupuesto_afectadas, detectar_aviso_por_cruce,
+    ejecutar_registrar_movimiento_con_puertos, evaluar_avance_presupuesto, id_categoria_historica,
     proyectar_presupuestos_en_mes, reconstruir_datos_gastos,
 };
 use serde::Serialize;
@@ -71,7 +70,8 @@ fn evaluar_avance_categoria<V: RepositorioValoracionesGasto>(
     guardar: bool,
 ) -> Option<ResultadoAvancePresupuesto> {
     // Calculamos los gastos igual que en los informes
-    let resumen = valorar_categoria_del_libro(&presupuesto.categoria_id, mes, moneda, datos).ok()?;
+    let resumen =
+        valorar_categoria_del_libro(&presupuesto.categoria_id, mes, moneda, datos).ok()?;
 
     for gasto in &resumen.detalle {
         let id = &gasto.movimiento_id;
@@ -151,19 +151,17 @@ fn evaluar_avisos_tras_gasto<R: RepositorioEventos, V: RepositorioValoracionesGa
         };
 
         // Calculamos el avance antes de agregar el gasto
-        let antes = match evaluar_avance_categoria(
-            &p, &moneda, mes, &datos_antes, valoraciones, false,
-        ) {
-            Some(resp) => resp,
-            None => continue,
-        };
+        let antes =
+            match evaluar_avance_categoria(&p, &moneda, mes, &datos_antes, valoraciones, false) {
+                Some(resp) => resp,
+                None => continue,
+            };
 
-        let despues = match evaluar_avance_categoria(
-            &p, &moneda, mes, &datos_despues, valoraciones, true,
-        ) {
-            Some(resp) => resp,
-            None => continue,
-        };
+        let despues =
+            match evaluar_avance_categoria(&p, &moneda, mes, &datos_despues, valoraciones, true) {
+                Some(resp) => resp,
+                None => continue,
+            };
 
         // Solo mostramos el aviso si pasamos el limite o el umbral
         if let Some(aviso) = detectar_aviso_por_cruce(&p, mes, &antes, &despues) {
@@ -239,8 +237,8 @@ mod tests {
     use crate::presupuestos::definir_presupuesto;
     use chrono::{DateTime, Utc};
     use cuentas_claras_dominio::{
-        Monto, TipoAvisoPresupuesto, catalogo_monedas, ejecutar_crear_cuenta_con_puertos,
-        TasaAplicadaGasto,
+        Monto, TasaAplicadaGasto, TipoAvisoPresupuesto, catalogo_monedas,
+        ejecutar_crear_cuenta_con_puertos,
     };
     use std::cell::Cell;
 
@@ -692,22 +690,45 @@ mod tests {
         let ids = IdsSecuenciales::default();
 
         let cta = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
-        let cat = crear_categoria_jerarquica(
-            &mut repo, "Comida", "gasto", None, "disp-1", &reloj, &ids,
-        ).unwrap();
+        let cat =
+            crear_categoria_jerarquica(&mut repo, "Comida", "gasto", None, "disp-1", &reloj, &ids)
+                .unwrap();
 
         definir_presupuesto(
-            &mut repo, &cat.id, "100.00", "USD", Some(80), "disp-1", &reloj, &ids,
-        ).unwrap();
+            &mut repo,
+            &cat.id,
+            "100.00",
+            "USD",
+            Some(80),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
 
         // Registramos la tasa que tenemos al hacer el primer gasto
         ejecutar_registrar_tasa_con_vigencia(
-            &mut repo, "EUR", "USD", "1.20", "2026-11-01", "manual",
-            Some("2026-11-30"), "disp-1", &reloj, &ids,
-        ).unwrap();
+            &mut repo,
+            "EUR",
+            "USD",
+            "1.20",
+            "2026-11-01",
+            "manual",
+            Some("2026-11-30"),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
 
         let resp = registrar_gasto(
-            &mut repo, &cta, "50.00", "2026-11-10", &cat.id, &reloj, &ids,
+            &mut repo,
+            &cta,
+            "50.00",
+            "2026-11-10",
+            &cat.id,
+            &reloj,
+            &ids,
         );
 
         assert!(resp.avisos_presupuesto.is_empty());
@@ -716,25 +737,46 @@ mod tests {
         let reloj = RelojEditable::nuevo("2026-11-12T12:00:00Z");
 
         ejecutar_registrar_tasa_con_vigencia(
-            &mut repo, "EUR", "USD", "2.00", "2026-11-05", "manual",
-            Some("2026-11-30"), "disp-1", &reloj, &ids,
-        ).unwrap();
+            &mut repo,
+            "EUR",
+            "USD",
+            "2.00",
+            "2026-11-05",
+            "manual",
+            Some("2026-11-30"),
+            "disp-1",
+            &reloj,
+            &ids,
+        )
+        .unwrap();
 
         // Hacemos otro gasto con la tasa nueva
         let reloj = RelojEditable::nuevo("2026-11-13T12:00:00Z");
 
         let resp = registrar_gasto(
-            &mut repo, &cta, "15.00", "2026-11-13", &cat.id, &reloj, &ids,
+            &mut repo,
+            &cta,
+            "15.00",
+            "2026-11-13",
+            &cat.id,
+            &reloj,
+            &ids,
         );
 
         assert_eq!(resp.avisos_presupuesto.len(), 1);
-        assert_eq!(resp.avisos_presupuesto[0].tipo, TipoAvisoPresupuesto::CercaDelLimite);
-        assert_eq!(resp.avisos_presupuesto[0].gastado_en_base, monto_usd("90.00"));
+        assert_eq!(
+            resp.avisos_presupuesto[0].tipo,
+            TipoAvisoPresupuesto::CercaDelLimite
+        );
+        assert_eq!(
+            resp.avisos_presupuesto[0].gastado_en_base,
+            monto_usd("90.00")
+        );
 
         // El aviso y la consulta del presupuesto deben mostrar lo mismo
-        let avances = crate::gasto_mensual::consultar_avance_presupuestos_mes(
-            &repo, Some("2026-11"), &reloj,
-        ).unwrap();
+        let avances =
+            crate::gasto_mensual::consultar_avance_presupuestos_mes(&repo, Some("2026-11"), &reloj)
+                .unwrap();
 
         assert_eq!(
             avances[0].gasto.total_en_base.as_ref().unwrap(),

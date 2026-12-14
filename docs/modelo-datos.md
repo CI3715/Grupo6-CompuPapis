@@ -1,6 +1,6 @@
 # Modelo de datos
 
-El libro financiero vive en SQLite en cada instalación. PostgreSQL contiene identidad y datos sociales; no es una réplica de cuentas, movimientos, tasas ni saldos personales. Las definiciones vigentes se encuentran en `app/src-tauri/src/infraestructura/sqlite_repo/migraciones.rs`, `app/src-tauri/src/infraestructura/sqlite_repo.rs` y `server/migrations/`.
+El libro financiero vive en SQLite en cada instalación. PostgreSQL contiene identidad y datos sociales; no es una réplica de cuentas, movimientos, tasas ni saldos personales. Las definiciones vigentes se encuentran en `app/src-tauri/src/infraestructura/sqlite/migraciones.rs`, `app/src-tauri/src/infraestructura/sqlite/mod.rs` y `server/migrations/`.
 
 ## SQLite local
 

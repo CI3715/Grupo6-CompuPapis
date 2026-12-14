@@ -16,10 +16,12 @@ type Miembro = {
 export default function VistaGasto({
   miembros,
   moneda,
+  decimales = 2,
   registrar,
 }: {
   miembros: Miembro[];
   moneda: string;
+  decimales?: number;
   registrar: (datos: {
     concepto: string;
     monto: string;
@@ -55,6 +57,7 @@ export default function VistaGasto({
             nombre_usuario: m.nombre_usuario,
             valor: valores[m.id] ?? "",
           })),
+        decimales,
       );
     } catch (error: unknown) {
       mensaje = error instanceof Error ? error.message : "Revisa la división.";
@@ -114,7 +117,7 @@ export default function VistaGasto({
           <CampoMonto
             className="form-control"
             id="monto-gasto"
-            decimales={2}
+            decimales={decimales}
             value={monto}
             onValueChange={setMonto}
           />
@@ -159,7 +162,7 @@ export default function VistaGasto({
             <CampoMonto
               className="form-control social-value"
               aria-label={`Monto de ${m.nombre_visible}`}
-              decimales={2}
+              decimales={decimales}
               value={valores[m.id] ?? ""}
               onValueChange={(valor) =>
                 setValores((prev) => ({ ...prev, [m.id]: valor }))
@@ -189,14 +192,29 @@ export default function VistaGasto({
         <div>
           <h3 className="social-subheading">Partes</h3>
           {partes.map((p) => (
-            <div className="social-row" key={p.id}>
-              <span>
-                @{p.nombre_usuario}{" "}
-                {p.residuo && (
-                  <span className="badge badge-grupo">+0,01 de redondeo</span>
-                )}
-              </span>
-              <strong>{formatearMontoLocal(p.monto, moneda)}</strong>
+            <div className="social-part-row" key={p.id}>
+              <div className="social-part-header">
+                <span className="social-part-user">
+                  @{p.nombre_usuario}
+                  <span className="badge badge-porcentaje">
+                    {p.porcentajeTexto}
+                  </span>
+                  {p.residuo && (
+                    <span className="badge badge-grupo">
+                      +{p.unidadResiduo} de redondeo
+                    </span>
+                  )}
+                </span>
+                <strong>
+                  {formatearMontoLocal(p.monto, moneda, false, decimales)}
+                </strong>
+              </div>
+              <div className="social-part-bar-track" aria-hidden="true">
+                <div
+                  className="social-part-bar-fill"
+                  style={{ width: `${p.porcentajeAncho}%` }}
+                />
+              </div>
             </div>
           ))}
         </div>
@@ -213,57 +231,59 @@ export default function VistaGasto({
             : "Gasto registrado."}
         </p>
       )}
-      <button
-        type="button"
-        className="btn btn-primary social-submit"
-        disabled={
-          guardando ||
-          !concepto.trim() ||
-          !fecha ||
-          !pagador ||
-          partes.length === 0
-        }
-        onClick={() => {
-          if (envioEnCurso.current) return;
-          envioEnCurso.current = true;
-          setGuardando(true);
-          setErrorServidor("");
-          setExito(false);
-          setPendienteEnvio(false);
-          void registrar({
-            concepto: concepto.trim(),
-            monto,
-            fecha,
-            pagado_por: pagador,
-            regla,
-            participantes: participantes.map((usuario_id) => ({
-              usuario_id,
-              valor: regla === "iguales" ? null : (valores[usuario_id] ?? ""),
-            })),
-          })
-            .then((resultado) => {
-              setMonto("");
-              setConcepto("");
-              setParticipantes([]);
-              setValores({});
-              setExito(true);
-              setPendienteEnvio(resultado.pendiente === true);
+      <div className="form-actions form-actions-spaced">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={
+            guardando ||
+            !concepto.trim() ||
+            !fecha ||
+            !pagador ||
+            partes.length === 0
+          }
+          onClick={() => {
+            if (envioEnCurso.current) return;
+            envioEnCurso.current = true;
+            setGuardando(true);
+            setErrorServidor("");
+            setExito(false);
+            setPendienteEnvio(false);
+            void registrar({
+              concepto: concepto.trim(),
+              monto,
+              fecha,
+              pagado_por: pagador,
+              regla,
+              participantes: participantes.map((usuario_id) => ({
+                usuario_id,
+                valor: regla === "iguales" ? null : (valores[usuario_id] ?? ""),
+              })),
             })
-            .catch((e: unknown) =>
-              setErrorServidor(
-                typeof e === "object" && e !== null && "mensaje" in e
-                  ? String(e.mensaje)
-                  : "No se pudo registrar el gasto.",
-              ),
-            )
-            .finally(() => {
-              envioEnCurso.current = false;
-              setGuardando(false);
-            });
-        }}
-      >
-        {guardando ? "Guardando…" : "Registrar gasto"}
-      </button>
+              .then((resultado) => {
+                setMonto("");
+                setConcepto("");
+                setParticipantes([]);
+                setValores({});
+                setExito(true);
+                setPendienteEnvio(resultado.pendiente === true);
+              })
+              .catch((e: unknown) =>
+                setErrorServidor(
+                  typeof e === "object" && e !== null && "mensaje" in e
+                    ? String(e.mensaje)
+                    : "No se pudo registrar el gasto.",
+                ),
+              )
+              .finally(() => {
+                envioEnCurso.current = false;
+                setGuardando(false);
+              });
+          }}
+        >
+          {guardando ? "Guardando…" : "Registrar gasto"}
+        </button>
+      </div>
     </section>
   );
 }

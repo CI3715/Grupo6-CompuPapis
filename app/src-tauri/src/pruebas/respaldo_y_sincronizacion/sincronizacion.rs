@@ -962,6 +962,23 @@ fn contrato_almacen_secretos_so() {
 
     let id_unico = format!("prueba-contrato-so-{}", Uuid::new_v4());
     let almacen = AlmacenSecretosSo::nuevo(&id_unico);
+    #[cfg(not(target_os = "android"))]
+    match almacen.comprobar_escritura_para_prueba() {
+        Ok(()) => {}
+        Err(keyring::Error::NoStorageAccess(error)) => {
+            eprintln!("OMITIDA: el llavero del sistema denegó el acceso ({error}).");
+            return;
+        }
+        // GNOME Keyring devuelve esta denegación como error genérico de D-Bus.
+        #[cfg(target_os = "linux")]
+        Err(keyring::Error::PlatformFailure(error))
+            if error.to_string() == "DBus error: Cannot create an item in a locked collection" =>
+        {
+            eprintln!("OMITIDA: la colección del llavero de Linux está bloqueada.");
+            return;
+        }
+        Err(error) => panic!("Error inesperado al comprobar el acceso al llavero: {error}"),
+    }
     let _limpiador = LimpiadorSecretos(&almacen);
     ejecutar_contrato_almacen_secretos(&almacen);
 }

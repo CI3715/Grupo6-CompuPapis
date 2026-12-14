@@ -228,7 +228,11 @@ where
     let guardada = repo.obtener_categoria_grupo(grupo_id).map_err(|_| {
         ErrorDominio::nuevo("almacenamiento", "No se pudo leer la categoría del grupo.")
     })?;
-    Ok(id_categoria_con_etiqueta(&categorias, guardada.as_deref(), &elegida))
+    Ok(id_categoria_con_etiqueta(
+        &categorias,
+        guardada.as_deref(),
+        &elegida,
+    ))
 }
 
 pub fn categoria_grupo_con_catalogo(
@@ -274,13 +278,12 @@ fn id_categoria_con_etiqueta(
     categorias
         .iter()
         .find(|c| {
-            guardada == Some(c.id.as_str())
-                && etiqueta_categoria_activa(c, &padres).is_some()
+            guardada == Some(c.id.as_str()) && etiqueta_categoria_activa(c, &padres).is_some()
         })
         .or_else(|| {
-            categorias.iter().find(|c| {
-                etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida)
-            })
+            categorias
+                .iter()
+                .find(|c| etiqueta_categoria_activa(c, &padres).as_deref() == Some(elegida))
         })
         .map(|c| c.id.clone())
 }

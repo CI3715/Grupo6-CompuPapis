@@ -98,10 +98,10 @@ export default function TarjetaCategoriaInforme({
 
       {cat.subcategorias.length > 0 && (
         <div
-          className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3"
+          className="flex flex-col gap-2 border-t border-(--border-subtle) pt-3"
           aria-label={`Subcategorías de ${cat.categoriaNombre}`}
         >
-          <span className="text-[11.5px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+          <span className="text-[11.5px] font-bold uppercase tracking-[0.05em] text-(--text-muted)">
             Desglose por subcategoría
           </span>
           <div className="flex flex-col gap-2">
@@ -115,7 +115,7 @@ export default function TarjetaCategoriaInforme({
                     <span className="subcategoria-marca" aria-hidden="true">
                       ↳
                     </span>
-                    <span className="text-sm font-semibold text-[var(--text-main)]">
+                    <span className="text-sm font-semibold text-(--text-main)">
                       {sub.categoriaNombre}
                     </span>
                     {sub.archivada && (
@@ -127,7 +127,7 @@ export default function TarjetaCategoriaInforme({
                     </span>
                   </div>
 
-                  <div className="text-[14.5px] tabular-nums text-[var(--text-main)]">
+                  <div className="text-[14.5px] tabular-nums text-(--text-main)">
                     {sub.totalEnBase ? (
                       <strong>
                         {formatearMontoLocal(

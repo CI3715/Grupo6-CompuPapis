@@ -154,3 +154,5 @@ Se verificó la sincronización personal mediante **Repositorio Git privado en G
 - Las credenciales de Git y la frase de paso se almacenaron en el llavero del sistema (Secret Service en Linux y **Android Keystore** en Android), sin escribir secretos en SQLite ni en `.git/config`.
 - La APK en Android clonó el repositorio privado por HTTPS con validación TLS activa (`webpki-root-certs`), descargó y descifró los lotes `.ccsync` publicados desde Linux, incorporando todas las cuentas, movimientos y eventos del libro personal con saldos consistentes.
 - Al repetir la sincronización en el teléfono, el resultado fue idempotente (`0 enviados, 0 recibidos, 0 rechazados`), sin duplicar ni perder eventos.
+
+En Git, una sincronización interrumpida recupera los lotes completos que quedaron en el clon local. El adaptador nativo de Android excluye los archivos temporales, incluso si quedaron preparados para un commit.

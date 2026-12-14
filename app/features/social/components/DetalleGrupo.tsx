@@ -13,6 +13,7 @@ import { obtenerClaseBadgeMoneda } from "@/lib/utilidades";
 interface Props {
   usuarioId: string;
   detalle: Detalle;
+  decimalesMoneda: number;
   esAdmin: boolean;
   amistades: Amistades | null;
   cuentas: Cuenta[];
@@ -38,6 +39,7 @@ interface Props {
 export default function DetalleGrupo({
   usuarioId,
   detalle,
+  decimalesMoneda,
   esAdmin,
   amistades,
   cuentas,
@@ -92,7 +94,7 @@ export default function DetalleGrupo({
       </section>
 
       {esAdmin && (
-        <section className="form-card">
+        <section className="form-card social-wide">
           <h2 className="form-title">Invitar a un amigo</h2>
           <form
             onSubmit={(e) => {
@@ -124,76 +126,78 @@ export default function DetalleGrupo({
                   </option>
                 ))}
             </select>
-            <button
-              className="btn btn-primary social-submit"
-              disabled={ocupado}
-            >
-              Enviar invitación
-            </button>
+            <div className="form-actions form-actions-spaced">
+              <button className="btn btn-primary" disabled={ocupado}>
+                Enviar invitación
+              </button>
+            </div>
           </form>
         </section>
       )}
 
-      <section className="form-card">
-        <h2 className="form-title">Cuenta para mis partes</h2>
-        <p className="social-muted">
-          Tus partes de los gastos de este grupo se aplicarán en la cuenta que
-          elijas. Solo se ofrecen cuentas en {detalle.moneda}. Si la cambias,
-          afecta solo a las partes que lleguen después.
-        </p>
-        <label className="form-label" htmlFor="cuenta-grupo">
-          Cuenta
-        </label>
-        <select
-          className="form-control"
-          id="cuenta-grupo"
-          value={cuentaGrupo}
-          disabled={ocupado}
-          onChange={(e) => {
-            const cuentaId = e.target.value;
-            if (!cuentaId) return;
+      <div className="social-wide grid grid-cols-1 md:grid-cols-2 gap-4.5 items-stretch">
+        <section className="form-card">
+          <h2 className="form-title">Cuenta para mis partes</h2>
+          <p className="social-muted">
+            Tus partes de los gastos de este grupo se aplicarán en la cuenta que
+            elijas. Solo se ofrecen cuentas en {detalle.moneda}. Si la cambias,
+            afecta solo a las partes que lleguen después.
+          </p>
+          <label className="form-label" htmlFor="cuenta-grupo">
+            Cuenta
+          </label>
+          <select
+            className="form-control"
+            id="cuenta-grupo"
+            value={cuentaGrupo}
+            disabled={ocupado}
+            onChange={(e) => {
+              const cuentaId = e.target.value;
+              if (!cuentaId) return;
+              void ejecutar(
+                () => onElegirCuenta(detalle.id, cuentaId),
+                "Cuenta del grupo guardada.",
+              );
+            }}
+          >
+            <option value="">Selecciona una cuenta</option>
+            {cuentas
+              .filter((c) => c.moneda === detalle.moneda)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre} ({c.moneda})
+                </option>
+              ))}
+          </select>
+          {!cuentas.some((c) => c.moneda === detalle.moneda) && (
+            <p className="social-muted">
+              No tienes cuentas en {detalle.moneda}. Crea una en Mis cuentas
+              para poder recibir tus partes.
+            </p>
+          )}
+        </section>
+
+        <CategoriaGrupoCard
+          grupoId={detalle.id}
+          categoriaElegida={categoriaGrupo}
+          categorias={categorias}
+          ocupado={ocupado}
+          onCambiarCategoria={(cat) => {
             void ejecutar(
-              () => onElegirCuenta(detalle.id, cuentaId),
-              "Cuenta del grupo guardada.",
+              () => onElegirCategoria(detalle.id, cat),
+              cat
+                ? `Categoría «${cat}» guardada para las partes futuras de este grupo.`
+                : "Categoría restablecida a «Otros gastos» (por defecto).",
             );
           }}
-        >
-          <option value="">Selecciona una cuenta</option>
-          {cuentas
-            .filter((c) => c.moneda === detalle.moneda)
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre} ({c.moneda})
-              </option>
-            ))}
-        </select>
-        {!cuentas.some((c) => c.moneda === detalle.moneda) && (
-          <p className="social-muted">
-            No tienes cuentas en {detalle.moneda}. Crea una en Mis cuentas para
-            poder recibir tus partes.
-          </p>
-        )}
-      </section>
-
-      <CategoriaGrupoCard
-        grupoId={detalle.id}
-        categoriaElegida={categoriaGrupo}
-        categorias={categorias}
-        ocupado={ocupado}
-        onCambiarCategoria={(cat) => {
-          void ejecutar(
-            () => onElegirCategoria(detalle.id, cat),
-            cat
-              ? `Categoría «${cat}» guardada para las partes futuras de este grupo.`
-              : "Categoría restablecida a «Otros gastos» (por defecto).",
-          );
-        }}
-      />
+        />
+      </div>
 
       <VistaGasto
         key={detalle.id}
         miembros={detalle.miembros}
         moneda={detalle.moneda}
+        decimales={decimalesMoneda}
         registrar={(datos) => onRegistrarGasto(detalle.id, datos)}
       />
 
@@ -204,59 +208,75 @@ export default function DetalleGrupo({
       <SimplificarDeudas
         key={JSON.stringify([usuarioId, detalle.id, detalle.balances])}
         grupoId={detalle.id}
+        decimales={decimalesMoneda}
         ocupado={ocupado}
         ejecutar={ejecutar}
       />
 
       <details className="form-card social-wide" key={`exportar-${detalle.id}`}>
-        <summary>Exportar resumen de {detalle.nombre}</summary>
+        <summary className="form-title m-0! cursor-pointer select-none">
+          Exportar resumen de {detalle.nombre}
+        </summary>
 
-        <p>El resumen incluye los gastos, las partes y los balances.</p>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ocupado) return;
-
-            const campos = new FormData(e.currentTarget);
-            const valor = campos.get("ruta");
-            const ruta = typeof valor === "string" ? valor : "";
-
-            void ejecutar(() => onExportarResumen(detalle.id, ruta));
-          }}
-        >
-          <label className="form-label">
-            ¿Dónde quieres guardarlo?
-            <input
-              name="ruta"
-              type="text"
-              className="form-control"
-              disabled={ocupado}
-            />
-          </label>
-
-          <small>
-            Puedes dejar este campo vacío para guardarlo en informes. Si no,
-            escribe la ruta completa del archivo .csv.
-          </small>
-
-          <p>El archivo se guarda sin cifrar.</p>
-
-          <p>
-            Formato UTF-8, separado por punto y coma (;). Los montos llevan
-            punto decimal.
+        <div className="mt-4">
+          <p className="social-muted mb-5!">
+            El resumen incluye los gastos, las partes y los balances del grupo.
           </p>
 
-          <p>Debes tener conexión para exportar.</p>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (ocupado) return;
 
-          <button
-            className="btn btn-primary social-submit"
-            disabled={ocupado}
-            type="submit"
+              const campos = new FormData(e.currentTarget);
+              const valor = campos.get("ruta");
+              const ruta = typeof valor === "string" ? valor : "";
+
+              void ejecutar(() => onExportarResumen(detalle.id, ruta));
+            }}
           >
-            {ocupado ? "Guardando..." : "Guardar CSV"}
-          </button>
-        </form>
+            <div className="form-group">
+              <label
+                className="form-label"
+                htmlFor={`ruta-exportar-${detalle.id}`}
+              >
+                ¿Dónde quieres guardarlo?
+              </label>
+              <input
+                id={`ruta-exportar-${detalle.id}`}
+                name="ruta"
+                type="text"
+                className="form-control"
+                placeholder="Vacío para guardar en informes, o ruta completa .csv"
+                disabled={ocupado}
+              />
+              <p className="field-hint">
+                Puedes dejar este campo vacío para guardarlo en informes. Si no,
+                escribe la ruta completa del archivo .csv.
+              </p>
+            </div>
+
+            <div className="warning-alert" role="note">
+              El archivo se guarda sin cifrar. Guárdalo en un lugar seguro.
+              <p>
+                Formato UTF-8, separado por punto y coma (;). Los montos llevan
+                punto decimal.
+              </p>
+              <p>Debes tener conexión para exportar.</p>
+            </div>
+
+            <div className="form-actions form-actions-spaced">
+              <button
+                className="btn btn-primary"
+                disabled={ocupado}
+                type="submit"
+              >
+                {ocupado ? "Guardando..." : "Guardar CSV"}
+              </button>
+            </div>
+          </form>
+        </div>
       </details>
     </div>
   );

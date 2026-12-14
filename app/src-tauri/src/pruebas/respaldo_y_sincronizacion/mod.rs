@@ -84,6 +84,7 @@ fn crear_cuenta_y_movimientos_base(repo: &mut RepositorioSqlite) -> String {
     cid
 }
 
+mod cifrado_y_compatibilidad;
 mod exportacion;
 mod fusion;
 mod respaldo;

@@ -57,4 +57,27 @@ assert.throws(
     ]),
   /mayor a 0\.00/,
 );
+// 3 decimales y 8 decimales con suma exacta
+assert.deepEqual(
+  dividirGasto("10.000", "iguales", participantes, 3).map((p) => p.monto),
+  ["3.334", "3.333", "3.333"],
+);
+const partes8 = dividirGasto("0.00000010", "iguales", participantes, 8);
+assert.deepEqual(
+  partes8.map((p) => p.monto),
+  ["0.00000004", "0.00000003", "0.00000003"],
+);
+assert.equal(partes8[0].unidadResiduo, "0,00000001");
+assert.equal(partes8[0].porcentajeTexto, "40%");
+assert.equal(partes8[1].porcentajeTexto, "30%");
+const partesFijosPct = dividirGasto("100.00", "montos_fijos", [
+  { id: "ana", nombre_usuario: "ana", valor: "20.00" },
+  { id: "beto", nombre_usuario: "beto", valor: "80.00" },
+]);
+assert.equal(partesFijosPct[0].porcentajeTexto, "20%");
+assert.equal(partesFijosPct[1].porcentajeTexto, "80%");
+assert.throws(
+  () => dividirGasto("0.123456789", "iguales", participantes, 8),
+  /hasta ocho decimales/,
+);
 console.log("Vista previa de división: pruebas aprobadas.");

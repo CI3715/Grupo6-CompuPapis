@@ -5,15 +5,15 @@ mod domain {
 
 // Usamos los mismos adaptadores que usa la aplicacion
 #[cfg(test)]
-#[path = "../../../src-tauri/src/infraestructura/sqlite_repo.rs"]
+#[path = "../../../src-tauri/src/infraestructura/sqlite/mod.rs"]
 pub mod sqlite_repo;
 
 #[cfg(test)]
-#[path = "../../../src-tauri/src/respaldo.rs"]
+#[path = "../../../src-tauri/src/infraestructura/respaldo/mod.rs"]
 pub mod respaldo;
 
 #[cfg(test)]
-#[path = "../../../src-tauri/src/sincronizacion_personal.rs"]
+#[path = "../../../src-tauri/src/infraestructura/sincronizacion/personal/mod.rs"]
 pub mod sincronizacion_personal;
 
 #[cfg(test)]

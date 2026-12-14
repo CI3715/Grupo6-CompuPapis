@@ -128,7 +128,7 @@ pub(crate) fn datos_desde_libro(
                 ajuste_id: mov.id.clone(),
                 movimiento_id: referencia.to_string(),
                 fecha: leer_fecha(&mov.fecha)?,
-                fecha_gasto: leer_fecha(&original.3)?,
+                fecha_gasto: original.2,
                 diferencia: leer_decimal(&mov.monto)?,
                 monto_corregido: leer_decimal(&mov.monto_vigente)?,
                 moneda: cta.moneda.clone(),

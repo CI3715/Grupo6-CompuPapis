@@ -29,7 +29,7 @@ export default function SeccionAmigos({
 
   return (
     <div className="social-grid">
-      <section className="form-card">
+      <section className="form-card social-wide">
         <h2 className="form-title">Buscar amigos</h2>
         <p className="social-muted">Busca el nombre de usuario exacto.</p>
         <form
@@ -82,7 +82,7 @@ export default function SeccionAmigos({
         )}
       </section>
 
-      <section className="form-card">
+      <section className="form-card social-wide">
         <h2 className="form-title">Mis amigos</h2>
         {!amistades ? (
           <p className="social-muted">
@@ -112,64 +112,70 @@ export default function SeccionAmigos({
         )}
       </section>
 
-      <section className="form-card">
-        <h2 className="form-title">Solicitudes recibidas</h2>
-        {cargandoInicial ? (
-          <p className="social-muted">Cargando solicitudes…</p>
-        ) : !amistades ? (
-          <p className="social-muted">No se pudieron cargar las solicitudes.</p>
-        ) : amistades.recibidas.length ? (
-          amistades.recibidas.map((s) => (
-            <div className="social-row" key={s.id}>
-              <span>
-                {s.nombre_visible}{" "}
-                <span className="social-muted">@{s.nombre_usuario}</span>
-              </span>
-              <div className={`social-actions ${estilos.actionsColumna}`}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={ocupado}
-                  onClick={() => void onResponderAmistad(s.id, true)}
-                >
-                  Aceptar
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={ocupado}
-                  onClick={() => void onResponderAmistad(s.id, false)}
-                >
-                  Rechazar
-                </button>
+      <div className="social-wide grid grid-cols-1 md:grid-cols-2 gap-4.5 items-stretch">
+        <section className="form-card">
+          <h2 className="form-title">Solicitudes recibidas</h2>
+          {cargandoInicial ? (
+            <p className="social-muted">Cargando solicitudes…</p>
+          ) : !amistades ? (
+            <p className="social-muted">
+              No se pudieron cargar las solicitudes.
+            </p>
+          ) : amistades.recibidas.length ? (
+            amistades.recibidas.map((s) => (
+              <div className="social-row" key={s.id}>
+                <span>
+                  {s.nombre_visible}{" "}
+                  <span className="social-muted">@{s.nombre_usuario}</span>
+                </span>
+                <div className={`social-actions ${estilos.actionsColumna}`}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={ocupado}
+                    onClick={() => void onResponderAmistad(s.id, true)}
+                  >
+                    Aceptar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={ocupado}
+                    onClick={() => void onResponderAmistad(s.id, false)}
+                  >
+                    Rechazar
+                  </button>
+                </div>
               </div>
-            </div>
-          ))
-        ) : (
-          <p className="social-muted">No tienes solicitudes recibidas.</p>
-        )}
-      </section>
+            ))
+          ) : (
+            <p className="social-muted">No tienes solicitudes recibidas.</p>
+          )}
+        </section>
 
-      <section className="form-card">
-        <h2 className="form-title">Solicitudes enviadas</h2>
-        {cargandoInicial ? (
-          <p className="social-muted">Cargando solicitudes…</p>
-        ) : !amistades ? (
-          <p className="social-muted">No se pudieron cargar las solicitudes.</p>
-        ) : amistades.enviadas.length ? (
-          amistades.enviadas.map((s) => (
-            <div className="social-row" key={s.id}>
-              <span>
-                {s.nombre_visible}{" "}
-                <span className="social-muted">@{s.nombre_usuario}</span>
-              </span>
-              <span className="social-muted">Pendiente</span>
-            </div>
-          ))
-        ) : (
-          <p className="social-muted">No tienes solicitudes pendientes.</p>
-        )}
-      </section>
+        <section className="form-card">
+          <h2 className="form-title">Solicitudes enviadas</h2>
+          {cargandoInicial ? (
+            <p className="social-muted">Cargando solicitudes…</p>
+          ) : !amistades ? (
+            <p className="social-muted">
+              No se pudieron cargar las solicitudes.
+            </p>
+          ) : amistades.enviadas.length ? (
+            amistades.enviadas.map((s) => (
+              <div className="social-row" key={s.id}>
+                <span>
+                  {s.nombre_visible}{" "}
+                  <span className="social-muted">@{s.nombre_usuario}</span>
+                </span>
+                <span className="social-muted">Pendiente</span>
+              </div>
+            ))
+          ) : (
+            <p className="social-muted">No tienes solicitudes pendientes.</p>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

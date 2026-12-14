@@ -73,7 +73,16 @@ pub fn ejecutar_registrar_tasa<R: RepositorioEventos>(
 ) -> Result<TasaCambio, ErrorDominio> {
     // Las llamadas anteriores no tenian una fecha final
     ejecutar_registrar_tasa_con_vigencia(
-        repo, origen, destino, valor, fecha, fuente, None, dispositivo_id, reloj, ids,
+        repo,
+        origen,
+        destino,
+        valor,
+        fecha,
+        fuente,
+        None,
+        dispositivo_id,
+        reloj,
+        ids,
     )
 }
 

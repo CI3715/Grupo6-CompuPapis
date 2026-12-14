@@ -1,26 +1,21 @@
 // Arranque del servidor HTTP de Cuentas Claras y composición de rutas
 
-#[path = "infraestructura/amistades_db.rs"]
-pub mod amistades_db;
-mod auth;
-#[path = "infraestructura/db.rs"]
-mod db;
-pub mod division;
-pub mod gastos;
-#[path = "infraestructura/gastos_db.rs"]
-pub mod gastos_db;
-mod grupos;
-#[path = "infraestructura/montos_db.rs"]
-mod montos_db;
-pub mod sincronizacion;
-#[path = "infraestructura/sincronizacion_db.rs"]
-pub mod sincronizacion_db;
-mod social;
-#[path = "infraestructura/usuarios_db.rs"]
-pub mod usuarios_db;
+pub mod aplicacion;
+pub mod dominio;
+pub mod infraestructura;
+
+pub use aplicacion::{auth, gastos, grupos, sincronizacion, social};
+pub use dominio::division;
+pub use infraestructura::postgres::{
+    self as db, amistades as amistades_db, gastos as gastos_db, montos as montos_db,
+    sincronizacion as sincronizacion_db, usuarios as usuarios_db,
+};
 
 pub use gastos::*;
+pub use infraestructura::http::gastos::*;
+pub use infraestructura::http::sincronizacion::obtener_cambios_http;
 pub use sincronizacion::*;
+pub use sincronizacion_db::emitir_eventos_gasto;
 
 use axum::{Json, Router, routing::get};
 use serde::Serialize;
@@ -45,7 +40,7 @@ async fn ping() -> Json<PingResponse> {
 pub fn construir_app(estado: auth::State) -> Router {
     Router::new()
         .route("/ping", get(ping))
-        .route("/cambios", get(sincronizacion::obtener_cambios_http))
+        .route("/cambios", get(obtener_cambios_http))
         .with_state(estado.clone())
         .merge(grupos::routes(estado.clone()))
         .merge(social::routes(estado.clone()))
@@ -106,5 +101,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
-#[path = "pruebas/servidor.rs"]
-mod tests;
+mod pruebas;

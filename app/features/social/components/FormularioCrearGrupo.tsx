@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Moneda } from "@/lib/tipos";
 
 interface Props {
   monedasDisponibles: Moneda[];
   ocupado: boolean;
+  onCancelar?: () => void;
   onCrear: (datos: {
     nombre: string;
     descripcion: string | null;
@@ -17,12 +18,23 @@ interface Props {
 export default function FormularioCrearGrupo({
   monedasDisponibles,
   ocupado,
+  onCancelar,
   onCrear,
 }: Props) {
   const [nombre, setNombre] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [actividad, setActividad] = useState("");
   const [moneda, setMoneda] = useState("");
+  const seccionRef = useRef<HTMLElement>(null);
+  const nombreInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    seccionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+    nombreInputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const monedaSeleccionada = monedasDisponibles.some((m) => m.codigo === moneda)
     ? moneda
@@ -48,7 +60,7 @@ export default function FormularioCrearGrupo({
   };
 
   return (
-    <section className="form-card">
+    <section ref={seccionRef} className="form-card social-wide">
       <h2 className="form-title">Crear grupo</h2>
 
       <form onSubmit={(e) => void manejarEnvio(e)}>
@@ -57,6 +69,7 @@ export default function FormularioCrearGrupo({
         </label>
 
         <input
+          ref={nombreInputRef}
           id="nombre-grupo"
           className="form-control"
           value={nombre}
@@ -110,15 +123,27 @@ export default function FormularioCrearGrupo({
           ))}
         </select>
 
-        <button
-          type="submit"
-          className="btn btn-primary social-submit"
-          disabled={
-            ocupado || !monedaSeleccionada || monedasDisponibles.length === 0
-          }
-        >
-          Crear grupo
-        </button>
+        <div className="form-actions form-actions-spaced">
+          {onCancelar && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={ocupado}
+              onClick={onCancelar}
+            >
+              Cancelar
+            </button>
+          )}
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={
+              ocupado || !monedaSeleccionada || monedasDisponibles.length === 0
+            }
+          >
+            Crear grupo
+          </button>
+        </div>
       </form>
     </section>
   );

@@ -38,7 +38,10 @@ export default function DiagnosticoLibro({
         El diagnóstico identifica el primer evento que no puede proyectarse. El
         libro se conserva sin cambios.
       </p>
-      <div className="diagnostico-acciones">
+      <div className="form-actions form-actions-spaced">
+        <button className="btn btn-ghost" type="button" onClick={onRespaldar}>
+          Exportar copia
+        </button>
         <button
           className="btn btn-primary"
           type="button"
@@ -46,9 +49,6 @@ export default function DiagnosticoLibro({
           onClick={diagnosticar}
         >
           {ocupado ? "Revisando…" : "Revisar eventos"}
-        </button>
-        <button className="btn btn-ghost" type="button" onClick={onRespaldar}>
-          Exportar copia
         </button>
       </div>
       {error && (

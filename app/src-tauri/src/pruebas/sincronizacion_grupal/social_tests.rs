@@ -452,7 +452,7 @@ async fn ping_servidor_usa_url_configurada_en_app_state() {
         http_client: reqwest::Client::new(),
     });
 
-    let resultado = crate::ping_servidor(app.state(), app.state())
+    let resultado = crate::comandos::sistema::ping_servidor(app.state(), app.state())
         .await
         .expect("El servidor de prueba debe responder al ping");
     assert_eq!(resultado.estado, "ok");
@@ -490,7 +490,7 @@ async fn ping_servidor_inaccesible_devuelve_mensaje_claro_y_mantiene_operaciones
         http_client: reqwest::Client::new(),
     });
 
-    let error = crate::ping_servidor(app.state(), app.state())
+    let error = crate::comandos::sistema::ping_servidor(app.state(), app.state())
         .await
         .err()
         .expect("Un servidor apagado debe devolver error");

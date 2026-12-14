@@ -74,6 +74,10 @@ impl HistorialValoraciones {
         Ok(())
     }
 
+    pub(crate) fn reservar_movimientos(&mut self, capacidad: usize) {
+        self.movimientos.reserve(capacidad);
+    }
+
     pub(crate) fn registrar_movimiento(&mut self, id: &str, orden: usize) {
         self.movimientos.insert(id.to_string(), orden);
     }
@@ -266,8 +270,8 @@ impl HistorialValoraciones {
 
         // Guardamos los datos de los movimientos originales
         for cta in cuentas.values() {
-            for (id, (tipo, _, _, fecha)) in &cta.originales {
-                movs.insert(id.as_str(), (cta.moneda.as_str(), fecha.as_str(), tipo));
+            for (id, (tipo, _, fecha)) in &cta.originales {
+                movs.insert(id.as_str(), (cta.moneda.as_str(), *fecha, tipo));
             }
         }
 
@@ -297,10 +301,7 @@ impl HistorialValoraciones {
                 return Err(error_valoracion());
             }
 
-            let dia = match NaiveDate::parse_from_str(fecha, "%Y-%m-%d") {
-                Ok(f) => f,
-                Err(_) => return Err(error_valoracion()),
-            };
+            let dia = fecha;
 
             let pos = match self.indices.get(&d.tasa_id) {
                 Some(i) => *i,
@@ -360,8 +361,8 @@ pub fn fijaciones_faltantes(eventos: &[EventoLibro]) -> Result<Vec<EventoLibro>,
 
     // Recorremos los ingresos y gastos sin tomar los ajustes por separado
     for cta in libro.cuentas.values() {
-        for (id, (tipo, _, _, fecha)) in &cta.originales {
-            let dia = NaiveDate::parse_from_str(fecha, "%Y-%m-%d").map_err(|_| error_libro())?;
+        for (id, (tipo, _, dia)) in &cta.originales {
+            let dia = *dia;
             let tipo_evento = tipo_fijacion(tipo);
 
             for moneda in &libro.monedas {

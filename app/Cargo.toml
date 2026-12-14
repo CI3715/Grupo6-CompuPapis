@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = [
+    "src-tauri",
+    "crates/dominio",
+    "crates/aplicacion",
+    "crates/pruebas-bd",
+]

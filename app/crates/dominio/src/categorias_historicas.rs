@@ -48,6 +48,33 @@ fn agregar(
     Ok(())
 }
 
+pub(crate) fn catalogo_historico_desde_categorias(
+    categorias_extra: impl IntoIterator<Item = Categoria>,
+) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
+    let mut cats = Vec::new();
+    let mut ids = HashSet::new();
+
+    for cat in categorias_de_fabrica() {
+        agregar(&mut cats, &mut ids, cat)?;
+    }
+
+    let mut nombres_gasto = HashSet::new();
+    let mut nombres_ingreso = HashSet::new();
+
+    for c in categorias_extra {
+        let nombres = match c.tipo {
+            TipoMovimiento::Gasto => &mut nombres_gasto,
+            TipoMovimiento::Ingreso => &mut nombres_ingreso,
+        };
+        if !nombres.contains(&c.nombre) {
+            nombres.insert(c.nombre.clone());
+            agregar(&mut cats, &mut ids, c)?;
+        }
+    }
+
+    Ok(cats)
+}
+
 pub(crate) fn catalogo_historico(
     eventos_ordenados: &[&EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
@@ -60,7 +87,7 @@ pub(crate) fn catalogo_historico(
 
     let mut nombres_gasto = HashSet::new();
     let mut nombres_ingreso = HashSet::new();
-    let mut vistos: HashMap<&str, &EventoLibro> = HashMap::new();
+    let mut vistos: HashMap<&str, &EventoLibro> = HashMap::with_capacity(eventos_ordenados.len());
 
     // Revisamos cada evento una sola vez
     for &ev in eventos_ordenados {

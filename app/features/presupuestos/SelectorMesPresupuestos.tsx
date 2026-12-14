@@ -73,7 +73,7 @@ export default function SelectorMesPresupuestos({
 }: SelectorMesPresupuestosProps) {
   const [abierto, setAbierto] = useState(false);
   const parsedActual = parsearMes(mes) ?? parsearMes(mesActual);
-  const anioPorDefecto = parsedActual?.anio ?? new Date().getFullYear();
+  const anioPorDefecto = parsedActual?.anio ?? new Date().getUTCFullYear();
   const [anioVista, setAnioVista] = useState(anioPorDefecto);
   const contenedorRef = useRef<HTMLDivElement>(null);
 
@@ -125,7 +125,7 @@ export default function SelectorMesPresupuestos({
 
   return (
     <section
-      className={`card mb-[18px] flex flex-wrap items-center justify-between gap-3 ${styles.toolbarCard}`}
+      className={`card mb-4.5 flex flex-wrap items-center justify-between gap-3 ${styles.toolbarCard}`}
       aria-label="Selector de mes de consulta"
     >
       <div

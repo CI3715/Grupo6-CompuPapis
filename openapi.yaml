@@ -162,7 +162,7 @@ paths:
                 nombre: { type: string }
                 descripcion: { type: string, nullable: true }
                 actividad: { type: string, nullable: true }
-                moneda: { type: string, pattern: "^[A-Z]{3}$" }
+                moneda: { type: string, pattern: "^[A-Z]{3,5}$" }
       responses:
         "201": { description: Grupo creado }
         "400": { description: Datos inválidos }
@@ -214,7 +214,7 @@ paths:
                 monto:
                   {
                     type: string,
-                    description: Decimal exacto con hasta dos decimales,
+                    description: Decimal exacto positivo con hasta ocho decimales,
                   }
                 fecha: { type: string, format: date }
                 pagado_por: { type: string, format: uuid }
@@ -232,7 +232,7 @@ paths:
                         {
                           type: string,
                           nullable: true,
-                          description: Porcentaje o monto fijo exacto,
+                          description: Porcentaje positivo de hasta dos decimales o monto fijo positivo de hasta ocho decimales,
                         }
       # Declara creación inicial, reintento idempotente y errores de validación o conflicto
       responses:
@@ -435,14 +435,14 @@ components:
           description: Fecha civil del gasto compartido.
         moneda:
           type: string
-          pattern: "^[A-Z]{3}$"
-          description: Código ISO de tres letras de la moneda del grupo.
+          pattern: "^[A-Z]{3,5}$"
+          description: Código de tres a cinco letras mayúsculas de la moneda del grupo.
         monto_parte:
           type: string
-          description: Monto decimal exacto de la parte del participante con hasta dos decimales.
+          description: Monto decimal exacto de la parte del participante con hasta ocho decimales.
         incluye_centimos_redondeo:
           type: boolean
-          description: Indica si la parte incluye céntimos del residuo de redondeo.
+          description: Indica si la parte recibió una unidad del residuo a la escala del reparto.
     # Lote paginado de cambios compartidos con nuevo cursor e indicador de continuidad
     RespuestaCambios:
       type: object

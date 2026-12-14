@@ -38,7 +38,7 @@ fn unidades(monto: Decimal) -> i128 {
 
     // Pasamos todo a 8 decimales
     for _ in n..8 {
-        valor = valor * 10;
+        valor *= 10;
     }
 
     valor

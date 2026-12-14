@@ -36,6 +36,7 @@ Este directorio registra decisiones arquitectónicas de Cuentas Claras. Cada ADR
 - [ADR 030: empaquetado multiplataforma, actualización de dependencias y distribución AppImage](030-empaquetado-distribucion-appimage.md)
 - [ADR 031: vigencia de las tasas de cambio](031-vigencia-tasas.md)
 - [ADR 032: separacion de los libros personales](032-separacion-libros.md)
+- [ADR 033: fronteras de gastos, cambios y sincronización local](033-fronteras-backend.md)
 
 ## Documentación técnica complementaria
 

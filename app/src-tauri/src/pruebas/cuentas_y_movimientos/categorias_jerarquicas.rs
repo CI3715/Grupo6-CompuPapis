@@ -194,3 +194,80 @@ fn importar_movimiento_con_categoria_inexistente_o_tipo_incompatible_no_modifica
         assert_eq!(origen.obtener_eventos().unwrap(), eventos);
     }
 }
+
+#[test]
+fn desarchivar_categoria_restaura_activas_y_valida_padre_y_duplicados() {
+    use cuentas_claras_aplicacion::categorias::desarchivar_categoria_jerarquica;
+
+    let mut repo = RepositorioEnMemoria::default();
+    let padre = crear_categoria_jerarquica(
+        &mut repo,
+        "Viajes",
+        "gasto",
+        None,
+        "d",
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+    .unwrap();
+    let hija = crear_categoria_jerarquica(
+        &mut repo,
+        "Vuelos",
+        "gasto",
+        Some(padre.id.as_str()),
+        "d",
+        &RelojSistema,
+        &GeneradorUuid,
+    )
+    .unwrap();
+
+    let archivada = crear(
+        &mut repo,
+        "Archivada antes que su padre",
+        "gasto",
+        Some(&padre.id),
+    );
+    archivar_categoria_jerarquica(&mut repo, &archivada.id, "d", &RelojSistema, &GeneradorUuid)
+        .unwrap();
+
+    archivar_categoria_jerarquica(&mut repo, &padre.id, "d", &RelojSistema, &GeneradorUuid)
+        .unwrap();
+
+    // No se puede desarchivar la subcategoría mientras el padre siga archivado
+    assert!(
+        desarchivar_categoria_jerarquica(&mut repo, &hija.id, "d", &RelojSistema, &GeneradorUuid)
+            .is_err()
+    );
+
+    // Al desarchivar el padre, vuelven a estar activos padre e hija
+    desarchivar_categoria_jerarquica(&mut repo, &padre.id, "d", &RelojSistema, &GeneradorUuid)
+        .unwrap();
+    let activas = listar_categorias_jerarquicas(&repo).unwrap();
+    assert!(activas.iter().any(|c| c.id == padre.id && !c.archivada));
+    assert!(activas.iter().any(|c| c.id == hija.id && !c.archivada));
+    assert!(activas.iter().any(|c| c.id == archivada.id && c.archivada));
+
+    // Archivar y desarchivar solo una subcategoría con padre activo funciona
+    archivar_categoria_jerarquica(&mut repo, &hija.id, "d", &RelojSistema, &GeneradorUuid).unwrap();
+    let tras_archivar_hija = listar_categorias_jerarquicas(&repo).unwrap();
+    assert!(
+        tras_archivar_hija
+            .iter()
+            .any(|c| c.id == hija.id && c.archivada)
+    );
+
+    desarchivar_categoria_jerarquica(&mut repo, &hija.id, "d", &RelojSistema, &GeneradorUuid)
+        .unwrap();
+    let tras_desarchivar_hija = listar_categorias_jerarquicas(&repo).unwrap();
+    assert!(
+        tras_desarchivar_hija
+            .iter()
+            .any(|c| c.id == hija.id && !c.archivada)
+    );
+
+    // No permite desarchivar una categoría que ya está activa
+    assert!(
+        desarchivar_categoria_jerarquica(&mut repo, &hija.id, "d", &RelojSistema, &GeneradorUuid)
+            .is_err()
+    );
+}

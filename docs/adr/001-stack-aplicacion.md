@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada e implementada (`v1.1.1`).
+Aceptada e implementada (`v1.2.0`).
 
 ## Contexto
 
@@ -26,7 +26,7 @@ La aplicación puede compartir una interfaz basada en tecnologías web mantenien
 
 La interfaz no puede utilizar API Routes, Server Actions ni depender de un servidor de Next.js en producción.
 
-## Estado definitivo (v1.1.1)
+## Estado definitivo (v1.2.0)
 
 - **Versiones definitivas:** Next.js `16.5.1` (`output: "export"`), React `19.3.0`, TypeScript `5.9.3`, Tauri `2.12.1` (sin plugins externos `tauri-plugin-*`) y Rust edición `2024` (`rust-version = "1.90"`).
 - **Referencias relacionadas:** [ADR 005](005-arquitectura-hexagonal.md), [ADR 007](007-libro-local-compatible.md), [ADR 017](017-graficas-svg-propio.md) y [ADR 030](030-empaquetado-distribucion-appimage.md).

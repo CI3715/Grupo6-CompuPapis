@@ -60,7 +60,14 @@ pub fn proyectar_categorias(
 pub(crate) fn proyectar_categorias_ordenadas(
     ordenados: &[&EventoLibro],
 ) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
-    let mut categorias = crate::categorias_historicas::catalogo_historico(ordenados)?;
+    let categorias = crate::categorias_historicas::catalogo_historico(ordenados)?;
+    proyectar_categorias_con_base(ordenados, categorias)
+}
+
+pub(crate) fn proyectar_categorias_con_base(
+    ordenados: &[&EventoLibro],
+    mut categorias: Vec<CategoriaJerarquica>,
+) -> Result<Vec<CategoriaJerarquica>, ErrorDominio> {
     let mut vistos = HashSet::new();
 
     for &ev in ordenados {
@@ -69,6 +76,7 @@ pub(crate) fn proyectar_categorias_ordenadas(
             "CategoriaJerarquicaCreada"
                 | "CategoriaRenombrada"
                 | "CategoriaArchivada"
+                | "CategoriaDesarchivada"
                 | "CategoriaEliminada"
         ) || !vistos.insert(ev.id.as_str())
         {
@@ -115,19 +123,25 @@ pub(crate) fn proyectar_categorias_ordenadas(
                     .ok_or_else(invalido)?
                     .nombre = d.nombre;
             }
-            "CategoriaArchivada" | "CategoriaEliminada" => {
+            "CategoriaArchivada" | "CategoriaDesarchivada" | "CategoriaEliminada" => {
                 let d: CategoriaModificada =
                     serde_json::from_str(&ev.datos_json).map_err(|_| invalido())?;
                 if !categorias.iter().any(|c| c.id == d.categoria_id) {
                     return Err(invalido());
                 }
                 for c in &mut categorias {
-                    if c.id == d.categoria_id || c.padre_id.as_deref() == Some(&d.categoria_id) {
-                        if ev.tipo == "CategoriaArchivada" {
-                            c.archivada = true;
-                        } else {
+                    let seleccionada = c.id == d.categoria_id;
+                    match ev.tipo.as_str() {
+                        "CategoriaArchivada" if seleccionada => c.archivada = true,
+                        "CategoriaDesarchivada" if seleccionada && !c.eliminada => {
+                            c.archivada = false;
+                        }
+                        "CategoriaEliminada"
+                            if seleccionada || c.padre_id.as_deref() == Some(&d.categoria_id) =>
+                        {
                             c.eliminada = true;
                         }
+                        _ => {}
                     }
                 }
             }

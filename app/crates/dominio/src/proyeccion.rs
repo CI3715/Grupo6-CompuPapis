@@ -82,6 +82,26 @@ pub fn estado_resoluciones_gastos(
 // ==========================================
 // PROYECCIÓN DEL LIBRO (INV-04, INV-05, INV-13)
 // ==========================================
+/// Parsea rápidamente fechas ISO exactas `YYYY-MM-DD` sin sobrecarga de formato.
+pub(crate) fn parse_fecha_iso(s: &str) -> Option<NaiveDate> {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let d = |i: usize| -> Option<u32> {
+        let c = b[i];
+        if c.is_ascii_digit() {
+            Some((c - b'0') as u32)
+        } else {
+            None
+        }
+    };
+    let year = (d(0)? * 1000 + d(1)? * 100 + d(2)? * 10 + d(3)?) as i32;
+    let month = d(5)? * 10 + d(6)?;
+    let day = d(8)? * 10 + d(9)?;
+    NaiveDate::from_ymd_opt(year, month, day)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MovimientoVista {
@@ -97,6 +117,12 @@ pub struct MovimientoVista {
     pub es_ajuste: bool,
     pub referencia_id: Option<String>,
     pub es_gasto_de_grupo: bool,
+    #[serde(skip)]
+    pub(crate) fecha_naive: Option<NaiveDate>,
+    #[serde(skip)]
+    pub(crate) monto_num: Decimal,
+    #[serde(skip)]
+    pub(crate) monto_vigente_num: Decimal,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -130,8 +156,8 @@ pub(crate) struct EstadoCuentaInterno {
     pub(crate) ajustes: Decimal,
     pub(crate) transferencias: Decimal,
     pub(crate) movimientos: Vec<MovimientoVista>,
-    // Mapa movimiento_original_id -> (TipoMovimiento, monto_vigente_positivo, categoria, fecha)
-    pub(crate) originales: HashMap<String, (TipoMovimiento, Decimal, String, String)>,
+    // Mapa movimiento_original_id -> (TipoMovimiento, monto_vigente_positivo, fecha)
+    pub(crate) originales: HashMap<String, (TipoMovimiento, Decimal, NaiveDate)>,
     pub(crate) gastos_de_grupo: HashSet<String>,
 }
 
@@ -208,16 +234,56 @@ struct MovimientoHistorico {
     nota: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum MovimientoAlmacenado {
     Actual(DatosMovimientoRegistrado),
     Historico(MovimientoHistorico),
 }
 
+impl MovimientoAlmacenado {
+    fn leer(datos: &str) -> serde_json::Result<Self> {
+        // El formato actual es el habitual. Deserialízalo directamente para evitar
+        // el búfer intermedio que necesita un enum sin etiqueta.
+        serde_json::from_str(datos)
+            .map(Self::Actual)
+            .or_else(|_| serde_json::from_str(datos).map(Self::Historico))
+    }
+}
+
+#[derive(Deserialize)]
+struct CategoriaMovRapida<'a> {
+    #[serde(default)]
+    categoria_id: Option<std::borrow::Cow<'a, str>>,
+    #[serde(default)]
+    categoria: Option<std::borrow::Cow<'a, str>>,
+    #[serde(default)]
+    tipo: Option<TipoMovimiento>,
+    #[serde(default)]
+    tipo_movimiento: Option<std::borrow::Cow<'a, str>>,
+}
+
 pub(crate) fn categoria_movimiento_historico(
     datos: &str,
 ) -> Result<Option<Categoria>, ErrorDominio> {
+    if let Ok(rapida) = serde_json::from_str::<CategoriaMovRapida<'_>>(datos) {
+        if rapida.categoria_id.is_some() {
+            return Ok(None);
+        }
+        if let Some(nombre) = rapida.categoria {
+            if let Some(tipo) = rapida.tipo {
+                return Ok(Some(Categoria {
+                    nombre: nombre.into_owned(),
+                    tipo,
+                }));
+            }
+            if let Some(tipo_mov) = rapida.tipo_movimiento {
+                return Ok(Some(Categoria {
+                    nombre: nombre.into_owned(),
+                    tipo: TipoMovimiento::desde_str(&tipo_mov)?,
+                }));
+            }
+        }
+    }
+
     if let Ok(d) = serde_json::from_str::<DatosMovimientoRegistrado>(datos) {
         return Ok(d.categoria_id.is_none().then_some(Categoria {
             nombre: d.categoria,
@@ -232,7 +298,7 @@ pub(crate) fn categoria_movimiento_historico(
     }))
 }
 pub fn id_categoria_movimiento(datos: &str) -> Result<String, ErrorDominio> {
-    let mov: MovimientoAlmacenado = serde_json::from_str(datos).map_err(|_| error_libro())?;
+    let mov = MovimientoAlmacenado::leer(datos).map_err(|_| error_libro())?;
 
     match mov {
         MovimientoAlmacenado::Actual(d) => Ok(clave_categoria(
@@ -257,11 +323,17 @@ struct CorreccionHistorica {
     monto_ajuste: Decimal,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum CorreccionAlmacenada {
     Actual(DatosMovimientoCorregido),
     Historica(CorreccionHistorica),
+}
+
+impl CorreccionAlmacenada {
+    fn leer(datos: &str) -> serde_json::Result<Self> {
+        serde_json::from_str(datos)
+            .map(Self::Actual)
+            .or_else(|_| serde_json::from_str(datos).map(Self::Historica))
+    }
 }
 
 pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
@@ -269,8 +341,8 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
     match tipo {
         "CuentaCreada" => serde_json::from_str::<DatosCuentaCreada>(datos).is_ok(),
         "CategoriaCreada" => serde_json::from_str::<DatosCategoriaCreada>(datos).is_ok(),
-        "MovimientoRegistrado" => serde_json::from_str::<MovimientoAlmacenado>(datos).is_ok(),
-        "MovimientoCorregido" => serde_json::from_str::<CorreccionAlmacenada>(datos).is_ok(),
+        "MovimientoRegistrado" => MovimientoAlmacenado::leer(datos).is_ok(),
+        "MovimientoCorregido" => CorreccionAlmacenada::leer(datos).is_ok(),
         "TransferenciaRegistrada" => {
             serde_json::from_str::<DatosTransferenciaRegistrada>(datos).is_ok()
         }
@@ -281,8 +353,9 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
                 .unwrap_or(false)
         }
         "MonedaCreada" => serde_json::from_str::<Moneda>(datos).is_ok(),
-        "TasaRegistrada" => serde_json::from_str::<TasaCambio>(datos)
-            .is_ok_and(|t| t.periodo().is_ok()),
+        "TasaRegistrada" => {
+            serde_json::from_str::<TasaCambio>(datos).is_ok_and(|t| t.periodo().is_ok())
+        }
         "TasaEliminada" => serde_json::from_str::<DatosTasaEliminada>(datos).is_ok(),
         "MonedaBaseCambiada" => serde_json::from_str::<DatosMonedaBaseCambiada>(datos).is_ok(),
         _ => crate::eventos_e9::leer_cambio(tipo, datos).is_ok_and(|c| c.is_some()),
@@ -290,15 +363,91 @@ pub fn datos_evento_validos(tipo: &str, datos: &str) -> bool {
 }
 
 pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro, ErrorDominio> {
-    // Ordenamos el libro una vez para las cuentas y categorias
+    proyectar_libro_interno(eventos, true)
+}
+
+pub(crate) fn proyectar_libro_para_informes(
+    eventos: &[EventoLibro],
+) -> Result<ProyeccionLibro, ErrorDominio> {
+    proyectar_libro_interno(eventos, false)
+}
+
+fn proyectar_libro_interno(
+    eventos: &[EventoLibro],
+    formatear_vista: bool,
+) -> Result<ProyeccionLibro, ErrorDominio> {
+    // Ordenamos y deduplicamos el libro una sola vez para categorías y proyección
     let ordenados = ordenar_eventos_determinista(eventos);
-    let arbol_categorias = crate::categorias::proyectar_categorias_ordenadas(&ordenados)?;
-    let mut catalogo = HashMap::new();
+    let mut eventos_aplicados = HashMap::with_capacity(ordenados.len());
+    let mut unicos: Vec<&EventoLibro> = Vec::with_capacity(ordenados.len());
+    let mut movimientos_leidos: Vec<MovimientoAlmacenado> = Vec::new();
+    let mut categorias_historicas: Vec<Categoria> = Vec::new();
+    let mut conteo_por_cuenta: HashMap<String, usize> = HashMap::new();
+    let mut hay_ajustes = false;
+
+    for ev in ordenados {
+        if let Some(anterior) = eventos_aplicados.insert(ev.id.as_str(), ev) {
+            if !eventos_equivalentes(anterior, ev) {
+                return Err(error_libro());
+            }
+            continue;
+        }
+        match ev.tipo.as_str() {
+            "MovimientoRegistrado" => {
+                let mov = MovimientoAlmacenado::leer(&ev.datos_json).map_err(|_| error_libro())?;
+                match &mov {
+                    MovimientoAlmacenado::Actual(d) => {
+                        if let Some(c) = conteo_por_cuenta.get_mut(&d.cuenta_id) {
+                            *c += 1;
+                        } else {
+                            conteo_por_cuenta.insert(d.cuenta_id.clone(), 1);
+                        }
+                        if d.categoria_id.is_none() {
+                            categorias_historicas.push(Categoria {
+                                nombre: d.categoria.clone(),
+                                tipo: d.tipo.clone(),
+                            });
+                        }
+                    }
+                    MovimientoAlmacenado::Historico(d) => {
+                        if let Some(c) = conteo_por_cuenta.get_mut(&d.cuenta_id) {
+                            *c += 1;
+                        } else {
+                            conteo_por_cuenta.insert(d.cuenta_id.clone(), 1);
+                        }
+                        categorias_historicas.push(Categoria {
+                            nombre: d.categoria.clone(),
+                            tipo: TipoMovimiento::desde_str(&d.tipo_movimiento)?,
+                        });
+                    }
+                }
+                movimientos_leidos.push(mov);
+            }
+            "CategoriaCreada" => {
+                let d: DatosCategoriaCreada =
+                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                categorias_historicas.push(Categoria {
+                    nombre: d.nombre,
+                    tipo: d.tipo,
+                });
+            }
+            "MovimientoCorregido" => {
+                hay_ajustes = true;
+            }
+            _ => {}
+        }
+        unicos.push(ev);
+    }
+
+    let base_categorias =
+        crate::categorias_historicas::catalogo_historico_desde_categorias(categorias_historicas)?;
+    let arbol_categorias =
+        crate::categorias::proyectar_categorias_con_base(&unicos, base_categorias)?;
+    let mut catalogo = HashMap::with_capacity(arbol_categorias.len());
 
     for cat in &arbol_categorias {
         catalogo.insert(cat.id.as_str(), cat);
     }
-    let mut eventos_aplicados = HashMap::new();
     let mut cuentas_orden = Vec::new();
     let mut cuentas: HashMap<String, EstadoCuentaInterno> = HashMap::new();
     // Inicializa el catálogo con las monedas de fábrica y USD como base
@@ -306,7 +455,8 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
     let mut tasas = Vec::new();
     let mut moneda_base = "USD".to_string();
     let mut historial_valoraciones = HistorialValoraciones::default();
-    let mut ids_movimientos = HashSet::new();
+    historial_valoraciones.reservar_movimientos(movimientos_leidos.len());
+    let mut ids_movimientos = HashSet::with_capacity(unicos.len());
     let mut eventos_servidor_aplicados = HashSet::new();
     let mut gastos_por_servidor: HashMap<String, DatosGastoDeGrupoAplicado> = HashMap::new();
     // Resoluciones del usuario por gasto del servidor; se aplican al final. BTreeMap para
@@ -315,16 +465,14 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         std::collections::BTreeMap::new();
 
     // Solo hay que buscar por posicion si hay correcciones
-    let hay_ajustes = eventos.iter().any(|ev| ev.tipo == "MovimientoCorregido");
-    let mut posiciones = HashMap::new();
+    let mut posiciones = if hay_ajustes {
+        HashMap::with_capacity(movimientos_leidos.len())
+    } else {
+        HashMap::new()
+    };
+    let mut movimientos_iter = movimientos_leidos.into_iter();
 
-    for (orden, ev) in ordenados.into_iter().enumerate() {
-        if let Some(anterior) = eventos_aplicados.insert(ev.id.as_str(), ev) {
-            if !eventos_equivalentes(anterior, ev) {
-                return Err(error_libro());
-            }
-            continue;
-        }
+    for (orden, ev) in unicos.into_iter().enumerate() {
         // Si el evento viejo no tiene fecha usamos el dia UTC
         let fecha_registro = || ev.momento_registro.date_naive().to_string();
         match ev.tipo.as_str() {
@@ -366,8 +514,10 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     &t.fecha,
                     &t.fuente,
                     &monedas,
-                    ev.momento_registro.checked_add_signed(chrono::Duration::hours(14))
-                        .unwrap_or(ev.momento_registro).date_naive(),
+                    ev.momento_registro
+                        .checked_add_signed(chrono::Duration::hours(14))
+                        .unwrap_or(ev.momento_registro)
+                        .date_naive(),
                 )
                 .and_then(|nueva| nueva.con_fin_vigencia(t.vigente_hasta.as_deref()))
                 {
@@ -439,6 +589,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 {
                     return Err(error_libro());
                 }
+                let cap_movs = conteo_por_cuenta.get(&d.cuenta_id).copied().unwrap_or(0);
                 cuentas_orden.push(d.cuenta_id.clone());
                 cuentas.insert(
                     d.cuenta_id.clone(),
@@ -448,27 +599,30 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                         tipo: d.tipo,
                         moneda: inicial.moneda().to_string(),
                         inicial: inicial.cantidad(),
-                        fecha_creacion: d.fecha_creacion
+                        fecha_creacion: d
+                            .fecha_creacion
                             .unwrap_or_else(|| ev.momento_registro.date_naive())
                             .to_string(),
-                        fecha_minima_transferencia: d.fecha_creacion.unwrap_or_else(|| {
-                            let fecha = ev.momento_registro.date_naive();
-                            fecha.pred_opt().unwrap_or(fecha)
-                        }).to_string(),
+                        fecha_minima_transferencia: d
+                            .fecha_creacion
+                            .unwrap_or_else(|| {
+                                let fecha = ev.momento_registro.date_naive();
+                                fecha.pred_opt().unwrap_or(fecha)
+                            })
+                            .to_string(),
                         ingresos: Decimal::ZERO,
                         gastos: Decimal::ZERO,
                         ajustes: Decimal::ZERO,
                         transferencias: Decimal::ZERO,
-                        movimientos: Vec::new(),
-                        originales: HashMap::new(),
+                        movimientos: Vec::with_capacity(cap_movs),
+                        originales: HashMap::with_capacity(cap_movs),
                         gastos_de_grupo: HashSet::new(),
                     },
                 );
             }
             "CategoriaCreada" => {}
             "MovimientoRegistrado" => {
-                let almacenado: MovimientoAlmacenado =
-                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                let almacenado = movimientos_iter.next().ok_or_else(error_libro)?;
                 let d = match almacenado {
                     MovimientoAlmacenado::Actual(d) => d,
                     MovimientoAlmacenado::Historico(d) => {
@@ -501,12 +655,15 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 let cat = resolver_categoria(&catalogo, &id, &d.tipo)?;
                 let cta = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
                 // Valida el monto y formatea con los decimales propios de la moneda
-                let moneda = buscar_moneda_en(&cta.moneda, &monedas).map_err(|_| error_libro())?;
+                let moneda = monedas
+                    .iter()
+                    .find(|m| m.codigo == cta.moneda)
+                    .ok_or_else(error_libro)?;
+                let fecha_mov = parse_fecha_iso(&d.fecha).ok_or_else(error_libro)?;
                 if d.movimiento_id.is_empty()
                     || !ids_movimientos.insert(d.movimiento_id.clone())
                     || d.monto.moneda() != cta.moneda
                     || d.categoria.trim().is_empty()
-                    || NaiveDate::parse_from_str(&d.fecha, "%Y-%m-%d").is_err()
                 {
                     return Err(error_libro());
                 }
@@ -528,27 +685,46 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                         ("gasto", -cant)
                     }
                 };
-                cta.originales.insert(
-                    d.movimiento_id.clone(),
-                    (d.tipo, cant, d.categoria.clone(), d.fecha.clone()),
-                );
+                cta.originales
+                    .insert(d.movimiento_id.clone(), (d.tipo, cant, fecha_mov));
                 let dec = moneda.decimales as usize;
                 if hay_ajustes {
                     posiciones.insert(d.movimiento_id.clone(), cta.movimientos.len());
                 }
+                let (fecha_str, categoria_str, nota_opt, monto_str, monto_vigente_str) =
+                    if formatear_vista {
+                        (
+                            d.fecha,
+                            cat.nombre.clone(),
+                            d.nota,
+                            format!("{:.*}", dec, firmado),
+                            format!("{:.*}", dec, cant),
+                        )
+                    } else {
+                        (
+                            String::new(),
+                            String::new(),
+                            None,
+                            String::new(),
+                            String::new(),
+                        )
+                    };
                 cta.movimientos.push(MovimientoVista {
                     id: d.movimiento_id,
-                    fecha: d.fecha,
+                    fecha: fecha_str,
                     tipo: tipo.into(),
-                    categoria: cat.nombre.clone(),
+                    categoria: categoria_str,
                     categoria_id: Some(id),
-                    nota: d.nota,
-                    monto: format!("{:.*}", dec, firmado),
-                    monto_vigente: format!("{:.*}", dec, cant),
+                    nota: nota_opt,
+                    monto: monto_str,
+                    monto_vigente: monto_vigente_str,
                     corregido: false,
                     es_ajuste: false,
                     referencia_id: None,
                     es_gasto_de_grupo: false,
+                    fecha_naive: Some(fecha_mov),
+                    monto_num: firmado,
+                    monto_vigente_num: cant,
                 });
                 cta.saldo_actual()?;
             }
@@ -561,8 +737,8 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 )?;
             }
             "MovimientoCorregido" => {
-                let almacenada: CorreccionAlmacenada =
-                    serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
+                let almacenada =
+                    CorreccionAlmacenada::leer(&ev.datos_json).map_err(|_| error_libro())?;
                 let d = match almacenada {
                     CorreccionAlmacenada::Actual(d) => d,
                     CorreccionAlmacenada::Historica(d) => {
@@ -570,7 +746,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                         // Busca la moneda en el catálogo dinámico para reconstruir el ajuste
                         let moneda =
                             buscar_moneda_en(&cta.moneda, &monedas).map_err(|_| error_libro())?;
-                        let (tipo, vigente, _, _) = cta
+                        let (tipo, vigente, _) = cta
                             .originales
                             .get(&d.movimiento_original_id)
                             .ok_or_else(error_libro)?;
@@ -601,14 +777,17 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
 
                 let cta = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
                 // Revalida el monto corregido y formatea el ajuste según sus decimales
-                let moneda = buscar_moneda_en(&cta.moneda, &monedas).map_err(|_| error_libro())?;
-                let (tipo, vigente, _, _) = cta
+                let moneda = monedas
+                    .iter()
+                    .find(|m| m.codigo == cta.moneda)
+                    .ok_or_else(error_libro)?;
+                let (tipo, vigente, _) = cta
                     .originales
                     .get_mut(&d.movimiento_original_id)
                     .ok_or_else(error_libro)?;
                 let nuevo = Monto::desde_str_con_moneda(
                     &d.monto_correcto.cantidad().to_string(),
-                    &moneda,
+                    moneda,
                     "monto",
                     true,
                 )
@@ -618,11 +797,11 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     TipoMovimiento::Ingreso => sumar_exacto(nuevo, -*vigente)?,
                     TipoMovimiento::Gasto => sumar_exacto(*vigente, -nuevo)?,
                 };
+                let fecha_ajuste = parse_fecha_iso(&d.fecha).ok_or_else(error_libro)?;
                 if d.monto_correcto.moneda() != cta.moneda
                     || d.diferencia != esperado
                     || d.ajuste_id.is_empty()
                     || !ids_movimientos.insert(d.ajuste_id.clone())
-                    || NaiveDate::parse_from_str(&d.fecha, "%Y-%m-%d").is_err()
                 {
                     return Err(error_libro());
                 }
@@ -642,6 +821,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
 
                 mov.corregido = true;
                 mov.monto_vigente = format!("{:.*}", dec, nuevo);
+                mov.monto_vigente_num = nuevo;
 
                 // Tomamos la categoria del movimiento
                 let categoria = mov.categoria.clone();
@@ -659,6 +839,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     es_ajuste: true,
                     referencia_id: Some(d.movimiento_original_id),
                     es_gasto_de_grupo: false,
+                    fecha_naive: Some(fecha_ajuste),
+                    monto_num: d.diferencia,
+                    monto_vigente_num: nuevo,
                 });
                 cta.saldo_actual()?;
             }
@@ -666,7 +849,10 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 let d: DatosGastoDeGrupoAplicado =
                     serde_json::from_str(&ev.datos_json).map_err(|_| error_libro())?;
                 let cta = cuentas.get_mut(&d.cuenta_id).ok_or_else(error_libro)?;
-                let moneda = buscar_moneda_en(&cta.moneda, &monedas).map_err(|_| error_libro())?;
+                let moneda = monedas
+                    .iter()
+                    .find(|m| m.codigo == cta.moneda)
+                    .ok_or_else(error_libro)?;
                 // Un mismo gasto del servidor se aplica una sola vez. Si otro dispositivo lo
                 // registró con otra cuenta, esa variante no suma: gana la primera en el orden
                 // determinista. Si difiere en algo más que la cuenta, el libro es inconsistente.
@@ -680,17 +866,17 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     }
                     continue;
                 }
+                let fecha_grupo = parse_fecha_iso(&d.fecha).ok_or_else(error_libro)?;
                 if d.movimiento_id.is_empty()
                     || !ids_movimientos.insert(d.movimiento_id.clone())
                     || d.monto.moneda() != cta.moneda
                     || d.concepto.trim().is_empty()
-                    || NaiveDate::parse_from_str(&d.fecha, "%Y-%m-%d").is_err()
                 {
                     return Err(error_libro());
                 }
                 let cant = Monto::desde_str_con_moneda(
                     &d.monto.cantidad().to_string(),
-                    &moneda,
+                    moneda,
                     "monto",
                     true,
                 )
@@ -701,12 +887,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                 historial_valoraciones.registrar_movimiento(&d.movimiento_id, orden);
                 cta.originales.insert(
                     d.movimiento_id.clone(),
-                    (
-                        TipoMovimiento::Gasto,
-                        cant,
-                        d.concepto.clone(),
-                        d.fecha.clone(),
-                    ),
+                    (TipoMovimiento::Gasto, cant, fecha_grupo),
                 );
                 cta.gastos_de_grupo.insert(d.movimiento_id.clone());
                 eventos_servidor_aplicados.insert(d.evento_servidor_id.clone());
@@ -740,6 +921,9 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
                     es_ajuste: false,
                     referencia_id: None,
                     es_gasto_de_grupo: true,
+                    fecha_naive: Some(fecha_grupo),
+                    monto_num: -cant,
+                    monto_vigente_num: cant,
                 });
                 cta.saldo_actual()?;
             }
@@ -782,7 +966,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         else {
             return Err(error_libro());
         };
-        let Some((tipo, cant, concepto, fecha)) = origen.originales.remove(&d.movimiento_id) else {
+        let Some((tipo, cant, fecha)) = origen.originales.remove(&d.movimiento_id) else {
             return Err(error_libro());
         };
         let vista = origen.movimientos.remove(pos);
@@ -794,7 +978,7 @@ pub(crate) fn proyectar_libro(eventos: &[EventoLibro]) -> Result<ProyeccionLibro
         destino.gastos = sumar_exacto(destino.gastos, cant)?;
         destino
             .originales
-            .insert(d.movimiento_id.clone(), (tipo, cant, concepto, fecha));
+            .insert(d.movimiento_id.clone(), (tipo, cant, fecha));
         destino.gastos_de_grupo.insert(d.movimiento_id.clone());
         destino.movimientos.push(vista);
         destino.saldo_actual()?;
