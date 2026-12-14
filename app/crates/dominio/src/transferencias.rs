@@ -88,6 +88,9 @@ fn guardar_parte(
         es_ajuste: false,
         referencia_id: Some(otra),
         es_gasto_de_grupo: false,
+        fecha_naive: crate::proyeccion::parse_fecha_iso(&d.fecha),
+        monto_num: cant,
+        monto_vigente_num: cant.abs(),
     });
 
     cta.saldo_actual()?;

@@ -256,6 +256,67 @@ pub(super) fn leer_eventos_categorias(conn: &Connection) -> Result<Vec<EventoLib
     )
 }
 
+/// Parsea rápidamente timestamps RFC3339 en UTC (`YYYY-MM-DDTHH:MM:SS(.fffffffff)?(Z|+00:00)`)
+/// y recurre al parser completo de `chrono` para otros desplazamientos válidos.
+fn parse_rfc3339_utc(s: &str) -> Result<DateTime<Utc>, String> {
+    let b = s.as_bytes();
+    if b.len() >= 20
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && (b[10] == b'T' || b[10] == b't')
+        && b[13] == b':'
+        && b[16] == b':'
+    {
+        let d2 = |i: usize| -> Option<u32> {
+            let a = b[i];
+            let c = b[i + 1];
+            if a.is_ascii_digit() && c.is_ascii_digit() {
+                Some(((a - b'0') as u32) * 10 + (c - b'0') as u32)
+            } else {
+                None
+            }
+        };
+        if let (Some(y_hi), Some(y_lo), Some(mo), Some(day), Some(h), Some(mi), Some(se)) =
+            (d2(0), d2(2), d2(5), d2(8), d2(11), d2(14), d2(17))
+        {
+            let mut idx = 19;
+            let mut nanos: u32 = 0;
+            if idx < b.len() && b[idx] == b'.' {
+                idx += 1;
+                let start = idx;
+                let mut mult = 100_000_000u32;
+                while idx < b.len() && b[idx].is_ascii_digit() {
+                    if mult > 0 {
+                        nanos += ((b[idx] - b'0') as u32) * mult;
+                        mult /= 10;
+                    }
+                    idx += 1;
+                }
+                if idx == start {
+                    idx = 0; // fuerza fallback
+                }
+            }
+            let es_utc = idx > 0
+                && ((idx + 1 == b.len() && (b[idx] == b'Z' || b[idx] == b'z'))
+                    || (idx + 6 == b.len() && &b[idx..] == b"+00:00"));
+            if es_utc
+                && let Some(fecha) =
+                    chrono::NaiveDate::from_ymd_opt((y_hi * 100 + y_lo) as i32, mo, day)
+                && let Some(hora) = chrono::NaiveTime::from_hms_nano_opt(h, mi, se, nanos)
+            {
+                return Ok(DateTime::<Utc>::from_naive_utc_and_offset(
+                    fecha.and_time(hora),
+                    Utc,
+                ));
+            }
+        }
+    }
+
+    DateTime::parse_from_rfc3339(s)
+        .map(|dt| dt.with_timezone(&Utc))
+        .map_err(|_| "El libro contiene una fecha de registro inválida.".to_string())
+}
+
 fn leer_eventos_sql(
     conn: &Connection,
     sql: &str,
@@ -271,9 +332,7 @@ fn leer_eventos_sql(
         let momento = fila.get_ref(2).map_err(|e| e.to_string())?;
         let momento_str = momento.as_str().map_err(|e| e.to_string())?;
 
-        let momento_registro = DateTime::parse_from_rfc3339(momento_str)
-            .map(|dt| dt.with_timezone(&Utc))
-            .map_err(|_| "El libro contiene una fecha de registro inválida.".to_string())?;
+        let momento_registro = parse_rfc3339_utc(momento_str)?;
 
         eventos.push(EventoLibro {
             id: fila.get(0).map_err(|e| e.to_string())?,

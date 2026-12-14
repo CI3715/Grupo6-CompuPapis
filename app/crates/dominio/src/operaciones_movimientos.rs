@@ -159,7 +159,7 @@ pub fn ejecutar_corregir_movimiento_con_puertos<R: RepositorioEventos>(
         .ok_or_else(|| ErrorDominio::nuevo("cuenta", "La cuenta indicada no existe."))?;
 
     // Verificar que sea un movimiento original y no un ajuste
-    let (tipo_orig, monto_vigente, _cat_orig, _fecha_orig) =
+    let (tipo_orig, monto_vigente, _fecha_orig) =
         cta.originales.get(movimiento_id).ok_or_else(|| {
             ErrorDominio::nuevo(
                 "movimiento",

@@ -610,8 +610,11 @@ cargo test --manifest-path app/src-tauri/Cargo.toml respaldo::tests
 Para ejecutar opcionalmente la prueba del almacén de secretos contra el llavero activo del sistema operativo:
 
 ```bash
-cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so -- --ignored
+cargo test --manifest-path app/src-tauri/Cargo.toml contrato_almacen_secretos_so -- --ignored --nocapture
 ```
+
+En escritorio, si el llavero deniega el acceso a la comprobación inicial, la prueba imprime `OMITIDA` y termina sin ejecutar el contrato. Desbloquea el llavero y vuelve a lanzar el comando para verificar la escritura, lectura y eliminación de secretos. Cualquier fallo del contrato después de comprobar el acceso sigue fallando la prueba.
+
 ## Entrega 9: categorías, presupuestos y valoraciones
 
 Para los comandos de frontend, rendimiento y los resultados de integración, consulta [verificación de la entrega 9](../entrega-9-verificacion.md).

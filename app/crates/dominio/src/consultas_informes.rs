@@ -2,7 +2,7 @@ use crate::consultas_gastos::datos_desde_partes;
 use crate::consultas_presupuestos::leer_historial_con_categorias;
 use crate::{
     AjusteGasto, CambioPresupuesto, DatosConsultaGastos, ErrorDominio, EventoLibro,
-    GastoVigenteLibro, TipoCuenta, TipoMovimiento, error_libro, proyectar_libro,
+    GastoVigenteLibro, TipoCuenta, TipoMovimiento, error_libro,
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -40,25 +40,24 @@ pub struct DatosInformes {
 }
 
 fn leer_fecha(fecha: &str) -> Result<NaiveDate, ErrorDominio> {
-    NaiveDate::parse_from_str(fecha, "%Y-%m-%d").map_err(|_| error_libro())
-}
-
-fn leer_monto(monto: &str) -> Result<Decimal, ErrorDominio> {
-    Decimal::from_str_exact(monto).map_err(|_| error_libro())
+    crate::proyeccion::parse_fecha_iso(fecha).ok_or_else(error_libro)
 }
 
 pub fn reconstruir_datos_informes(eventos: &[EventoLibro]) -> Result<DatosInformes, ErrorDominio> {
-    let libro = proyectar_libro(eventos)?;
+    let mut libro = crate::proyeccion::proyectar_libro_para_informes(eventos)?;
     let mut cuentas = Vec::with_capacity(libro.cuentas_orden.len());
     let mut gastos = Vec::new();
     let mut ajustes = Vec::new();
 
     for id in &libro.cuentas_orden {
-        let cta = libro.cuentas.get(id).ok_or_else(error_libro)?;
+        let cta = libro.cuentas.remove(id).ok_or_else(error_libro)?;
         let mut movimientos = Vec::with_capacity(cta.movimientos.len());
 
-        for mov in &cta.movimientos {
-            let fecha = leer_fecha(&mov.fecha)?;
+        for mov in cta.movimientos {
+            let fecha = match mov.fecha_naive {
+                Some(f) => f,
+                None => leer_fecha(&mov.fecha)?,
+            };
 
             // Las transferencias no tienen tipo de ingreso ni de gasto
             let (tipo_original, fecha_original) = if mov.tipo == "transferencia" {
@@ -67,16 +66,20 @@ pub fn reconstruir_datos_informes(eventos: &[EventoLibro]) -> Result<DatosInform
                 let id = mov.referencia_id.as_deref().ok_or_else(error_libro)?;
                 let original = cta.originales.get(id).ok_or_else(error_libro)?;
 
-                (Some(original.0.clone()), leer_fecha(&original.3)?)
+                (Some(original.0.clone()), original.2)
             } else {
-                let tipo = TipoMovimiento::desde_str(&mov.tipo).map_err(|_| error_libro())?;
+                let tipo = match mov.tipo.as_str() {
+                    "ingreso" => TipoMovimiento::Ingreso,
+                    "gasto" => TipoMovimiento::Gasto,
+                    _ => TipoMovimiento::desde_str(&mov.tipo).map_err(|_| error_libro())?,
+                };
 
                 (Some(tipo), fecha)
             };
 
-            // Leemos los montos una vez para los 3 informes
-            let monto = leer_monto(&mov.monto)?;
-            let monto_vigente = leer_monto(&mov.monto_vigente)?;
+            // Reutilizamos los montos exactos ya validados durante la proyección
+            let monto = mov.monto_num;
+            let monto_vigente = mov.monto_vigente_num;
 
             if tipo_original == Some(TipoMovimiento::Gasto) {
                 if mov.es_ajuste {
@@ -113,27 +116,28 @@ pub fn reconstruir_datos_informes(eventos: &[EventoLibro]) -> Result<DatosInform
             }
 
             movimientos.push(MovimientoInforme {
-                id: mov.id.clone(),
+                id: mov.id,
                 fecha,
                 fecha_original,
                 tipo_original,
-                categoria_id: mov.categoria_id.clone(),
+                categoria_id: mov.categoria_id,
                 // El signo muestra si el saldo aumenta o disminuye
                 monto,
                 monto_vigente,
                 es_ajuste: mov.es_ajuste,
-                referencia_id: mov.referencia_id.clone(),
+                referencia_id: mov.referencia_id,
                 es_gasto_de_grupo: mov.es_gasto_de_grupo,
             });
         }
 
         // Tambien guardamos las cuentas sin movimientos
+        let fecha_creacion = leer_fecha(&cta.fecha_creacion)?;
         cuentas.push(CuentaInforme {
-            id: cta.id.clone(),
-            nombre: cta.nombre.clone(),
-            tipo: cta.tipo.clone(),
-            moneda: cta.moneda.clone(),
-            fecha_creacion: leer_fecha(&cta.fecha_creacion)?,
+            id: cta.id,
+            nombre: cta.nombre,
+            tipo: cta.tipo,
+            moneda: cta.moneda,
+            fecha_creacion,
             saldo_inicial: cta.inicial,
             movimientos,
         });

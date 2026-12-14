@@ -23,6 +23,16 @@ impl AlmacenSecretosSo {
             servicio: format!("{SERVICIO_KEYRING}-{}", &sufijo[..12]),
         }
     }
+
+    #[cfg(all(test, not(target_os = "android")))]
+    pub fn comprobar_escritura_para_prueba(&self) -> Result<(), keyring::Error> {
+        let entrada = keyring::Entry::new(&self.servicio, "sonda-de-prueba")?;
+        entrada.set_password("secreto-temporal-de-prueba")?;
+        entrada
+            .delete_credential()
+            .expect("El llavero debe permitir borrar el secreto temporal de prueba");
+        Ok(())
+    }
 }
 
 #[cfg(not(target_os = "android"))]
