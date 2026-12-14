@@ -203,8 +203,7 @@ fn mes_presupuesto_valida_formato_fecha_y_orden() {
     assert_eq!(diciembre.como_texto(), "2026-12");
     assert!(enero < diciembre);
 
-    let desde_fecha =
-        MesPresupuesto::desde_fecha(NaiveDate::from_ymd_opt(2026, 5, 19).unwrap());
+    let desde_fecha = MesPresupuesto::desde_fecha(NaiveDate::from_ymd_opt(2026, 5, 19).unwrap());
     assert_eq!(desde_fecha.como_texto(), "2026-05");
 
     for invalido in [
@@ -287,12 +286,7 @@ fn eventos_presupuesto_conservan_campo_categoria_id_en_json() {
     assert!(quitado.contains("\"categoria_id\":\"cat-1\""));
 }
 
-fn crear_evento_prueba(
-    id: &str,
-    segundo: i64,
-    tipo: &str,
-    datos: impl Serialize,
-) -> EventoLibro {
+fn crear_evento_prueba(id: &str, segundo: i64, tipo: &str, datos: impl Serialize) -> EventoLibro {
     let base = chrono::DateTime::parse_from_rfc3339("2026-01-01T12:00:00Z")
         .unwrap()
         .with_timezone(&chrono::Utc);

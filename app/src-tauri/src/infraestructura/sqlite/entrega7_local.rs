@@ -2,11 +2,11 @@
 
 use super::RepositorioSqlite;
 use crate::domain::EventoLibro;
-use chrono::Utc;
-use rusqlite::{Connection, params};
 use crate::domain::{
     DatosMovimientoRegistrado, Monto, TipoMovimiento, ejecutar_obtener_detalle_cuenta,
 };
+use chrono::Utc;
+use rusqlite::{Connection, params};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
@@ -166,8 +166,7 @@ fn aplicar_parte_en_tx(
         return Ok(false);
     }
 
-    let (evento, movimiento_id) =
-        construir_evento_gasto_grupo(parte, cuenta_id, dispositivo_id)?;
+    let (evento, movimiento_id) = construir_evento_gasto_grupo(parte, cuenta_id, dispositivo_id)?;
 
     tx.execute(
         "INSERT OR IGNORE INTO eventos_libro (id, tipo, momento_registro, dispositivo_origen, datos_json)
@@ -591,4 +590,3 @@ impl RepositorioSqlite {
         ejecutar_obtener_detalle_cuenta(self, cuenta_id).map_err(|e| e.mensaje)
     }
 }
-

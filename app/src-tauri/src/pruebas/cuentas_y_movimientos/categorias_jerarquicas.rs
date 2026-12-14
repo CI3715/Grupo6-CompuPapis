@@ -221,6 +221,15 @@ fn desarchivar_categoria_restaura_activas_y_valida_padre_y_duplicados() {
     )
     .unwrap();
 
+    let archivada = crear(
+        &mut repo,
+        "Archivada antes que su padre",
+        "gasto",
+        Some(&padre.id),
+    );
+    archivar_categoria_jerarquica(&mut repo, &archivada.id, "d", &RelojSistema, &GeneradorUuid)
+        .unwrap();
+
     archivar_categoria_jerarquica(&mut repo, &padre.id, "d", &RelojSistema, &GeneradorUuid)
         .unwrap();
 
@@ -236,12 +245,16 @@ fn desarchivar_categoria_restaura_activas_y_valida_padre_y_duplicados() {
     let activas = listar_categorias_jerarquicas(&repo).unwrap();
     assert!(activas.iter().any(|c| c.id == padre.id && !c.archivada));
     assert!(activas.iter().any(|c| c.id == hija.id && !c.archivada));
+    assert!(activas.iter().any(|c| c.id == archivada.id && c.archivada));
 
     // Archivar y desarchivar solo una subcategoría con padre activo funciona
-    archivar_categoria_jerarquica(&mut repo, &hija.id, "d", &RelojSistema, &GeneradorUuid)
-        .unwrap();
+    archivar_categoria_jerarquica(&mut repo, &hija.id, "d", &RelojSistema, &GeneradorUuid).unwrap();
     let tras_archivar_hija = listar_categorias_jerarquicas(&repo).unwrap();
-    assert!(tras_archivar_hija.iter().any(|c| c.id == hija.id && c.archivada));
+    assert!(
+        tras_archivar_hija
+            .iter()
+            .any(|c| c.id == hija.id && c.archivada)
+    );
 
     desarchivar_categoria_jerarquica(&mut repo, &hija.id, "d", &RelojSistema, &GeneradorUuid)
         .unwrap();

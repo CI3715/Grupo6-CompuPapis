@@ -56,12 +56,8 @@ impl RepositorioEventos for RepoSyncMemoria {
 }
 
 impl RepositorioFusion for RepoSyncMemoria {
-    fn fusionar_eventos(
-        &mut self,
-        entrantes: &[EventoLibro],
-    ) -> Result<ResultadoFusion, String> {
-        let (nuevos, informe) =
-            preparar_fusion(&self.eventos, entrantes).map_err(|e| e.mensaje)?;
+    fn fusionar_eventos(&mut self, entrantes: &[EventoLibro]) -> Result<ResultadoFusion, String> {
+        let (nuevos, informe) = preparar_fusion(&self.eventos, entrantes).map_err(|e| e.mensaje)?;
         self.eventos.extend(nuevos);
         Ok(informe)
     }

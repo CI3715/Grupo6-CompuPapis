@@ -27,26 +27,23 @@ pub(crate) use comandos::respaldo::{
 };
 
 #[cfg(test)]
-#[path = "pruebas/sqlite/mod.rs"]
-mod pruebas_sqlite;
-#[cfg(test)]
 #[path = "pruebas/soporte/memoria_pruebas.rs"]
 mod memoria_pruebas;
 #[cfg(test)]
-#[path = "pruebas/respaldo_y_sincronizacion/mod.rs"]
-mod pruebas_respaldo_y_sincronizacion;
-#[cfg(test)]
-#[path = "pruebas/cuentas_y_movimientos/categorias_jerarquicas.rs"]
-mod pruebas_categorias_jerarquicas;
-#[cfg(test)]
-#[path = "pruebas/cuentas_y_movimientos/pruebas_bd9.rs"]
-mod pruebas_bd9;
+#[path = "pruebas/sincronizacion_grupal/ping_tests.rs"]
+mod ping_tests;
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_bd10.rs"]
 mod pruebas_bd10;
 #[cfg(test)]
-#[path = "pruebas/cuentas_y_movimientos/presupuestos.rs"]
-mod pruebas_presupuestos;
+#[path = "pruebas/cuentas_y_movimientos/pruebas_bd9.rs"]
+mod pruebas_bd9;
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/categorias_jerarquicas.rs"]
+mod pruebas_categorias_jerarquicas;
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/entrega9_cierre.rs"]
+mod pruebas_entrega9_cierre;
 #[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/gasto_mensual.rs"]
 mod pruebas_gasto_mensual;
@@ -54,29 +51,32 @@ mod pruebas_gasto_mensual;
 #[path = "pruebas/cuentas_y_movimientos/informe_y_avisos.rs"]
 mod pruebas_informe_y_avisos;
 #[cfg(test)]
-#[path = "pruebas/cuentas_y_movimientos/entrega9_cierre.rs"]
-mod pruebas_entrega9_cierre;
-#[cfg(test)]
-#[path = "pruebas/cuentas_y_movimientos/sugerencias_y_grupos.rs"]
-mod pruebas_sugerencias_y_grupos;
-#[cfg(test)]
-#[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
-mod pruebas_movimientos;
-#[cfg(test)]
 #[path = "pruebas/cuentas_y_movimientos/pruebas_integracion.rs"]
 mod pruebas_integracion;
-#[cfg(test)]
-#[path = "pruebas/monedas_y_patrimonio/pruebas_patrimonio.rs"]
-mod pruebas_patrimonio;
-#[cfg(test)]
-#[path = "pruebas/sincronizacion_grupal/pruebas_sincronizacion.rs"]
-mod pruebas_sincronizacion;
 #[cfg(test)]
 #[path = "pruebas/sincronizacion_grupal/pruebas_motor.rs"]
 mod pruebas_motor_sincronizacion;
 #[cfg(test)]
-#[path = "pruebas/sincronizacion_grupal/ping_tests.rs"]
-mod ping_tests;
+#[path = "pruebas/cuentas_y_movimientos/pruebas_movimientos.rs"]
+mod pruebas_movimientos;
+#[cfg(test)]
+#[path = "pruebas/monedas_y_patrimonio/pruebas_patrimonio.rs"]
+mod pruebas_patrimonio;
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/presupuestos.rs"]
+mod pruebas_presupuestos;
+#[cfg(test)]
+#[path = "pruebas/respaldo_y_sincronizacion/mod.rs"]
+mod pruebas_respaldo_y_sincronizacion;
+#[cfg(test)]
+#[path = "pruebas/sincronizacion_grupal/pruebas_sincronizacion.rs"]
+mod pruebas_sincronizacion;
+#[cfg(test)]
+#[path = "pruebas/sqlite/mod.rs"]
+mod pruebas_sqlite;
+#[cfg(test)]
+#[path = "pruebas/cuentas_y_movimientos/sugerencias_y_grupos.rs"]
+mod pruebas_sugerencias_y_grupos;
 #[cfg(test)]
 #[path = "pruebas/monedas_y_patrimonio/pruebas_tasas_cambio.rs"]
 mod pruebas_tasas_cambio;

@@ -77,4 +77,5 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: cuentas-claras-linux-bundle
-          path: app/src-tauri/target/release/bundle/
+          path: app/target/release/bundle/
+          if-no-files-found: error

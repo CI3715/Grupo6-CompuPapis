@@ -241,8 +241,7 @@ fn rango_por_defecto_usa_mes_en_curso_del_reloj_y_lee_una_sola_vez() {
     );
 
     repo.lecturas.set(0);
-    let informe =
-        consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
+    let informe = consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
 
     assert_eq!(repo.lecturas.get(), 1);
     assert_eq!(informe.desde, "2026-11-01");
@@ -445,10 +444,7 @@ fn filtro_por_cuenta_incluye_gasto_de_grupo_resuelto_y_rechaza_cuenta_inexistent
     agregar_gasto_grupo(
         &mut repo,
         DatosGastoDeGrupoAplicado {
-            movimiento_id: id_derivado_evento_servidor(
-                "cuentas-claras:gasto-grupo-mov",
-                "srv-1",
-            ),
+            movimiento_id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-mov", "srv-1"),
             cuenta_id: cta_1.clone(),
             evento_servidor_id: "srv-1".to_string(),
             grupo_id: "grp-1".to_string(),
@@ -564,8 +560,7 @@ fn categorias_y_subcategorias_archivadas_solo_aparecen_con_gastos() {
     archivar_categoria_jerarquica(&mut repo, &padre_arch_sin_gasto.id, "disp-1", &reloj, &ids)
         .unwrap();
 
-    let informe =
-        consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
+    let informe = consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
 
     assert_eq!(informe.categorias.len(), 2);
     assert_eq!(informe.categorias[0].categoria_id, padre_arch_con_gasto.id);
@@ -648,8 +643,7 @@ fn ajustes_gastos_de_grupo_y_exclusion_total_de_ingresos() {
         &reloj,
     );
 
-    let informe =
-        consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
+    let informe = consultar_informe_gastos_por_categoria(&repo, None, None, None, &reloj).unwrap();
 
     assert_eq!(informe.cantidad_gastos, 2);
     assert_eq!(

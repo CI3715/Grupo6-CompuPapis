@@ -2645,6 +2645,21 @@ fn reintento_sync_falla_guardado_ultima_sync() {
 
 #[test]
 fn reintento_sync_git_con_lote_pendiente() {
+    probar_reintento_sync_git(|url, clon| TransporteGit::nuevo(url, "main".into(), clon, None));
+}
+
+#[test]
+fn reintento_sync_git_nativo_con_lote_pendiente() {
+    use crate::sincronizacion_personal::git_nativo::TransporteGitNativo;
+
+    probar_reintento_sync_git(|url, clon| {
+        TransporteGitNativo::nuevo(url, "main".into(), clon, None)
+    });
+}
+
+fn probar_reintento_sync_git<T: TransporteSincronizacion>(
+    crear_transporte: impl Fn(String, PathBuf) -> T,
+) {
     let dir = LibroPrueba::nuevo();
     let remoto = dir.0.join("remoto.git");
 
@@ -2659,8 +2674,8 @@ fn reintento_sync_git_con_lote_pendiente() {
     let ruta_b = dir.0.join("git-b");
     let url = remoto.to_string_lossy().to_string();
 
-    let mut ta = TransporteGit::nuevo(url.clone(), "main".into(), ruta_a.clone(), None);
-    let mut tb = TransporteGit::nuevo(url.clone(), "main".into(), ruta_b, None);
+    let mut ta = crear_transporte(url.clone(), ruta_a.clone());
+    let mut tb = crear_transporte(url.clone(), ruta_b);
 
     let mut a = dir.abrir("a");
     let mut b = dir.abrir("b");
@@ -2695,6 +2710,12 @@ fn reintento_sync_git_con_lote_pendiente() {
 
     ta.escribir_lote(&disp, "pendiente.ccsync", &bytes).unwrap();
 
+    std::fs::write(
+        ruta_a.join("dispositivos").join(&disp).join(".lote.tmp-1"),
+        b"incompleto",
+    )
+    .unwrap();
+
     // Simulamos que cerramos la aplicacion despues de hacer git add
     let salida = std::process::Command::new("git")
         .current_dir(&ruta_a)
@@ -2703,12 +2724,6 @@ fn reintento_sync_git_con_lote_pendiente() {
         .unwrap();
 
     assert!(salida.status.success());
-
-    std::fs::write(
-        ruta_a.join("dispositivos").join(&disp).join(".lote.tmp-1"),
-        b"incompleto",
-    )
-    .unwrap();
 
     drop(ta);
     drop(a);
@@ -2726,7 +2741,7 @@ fn reintento_sync_git_con_lote_pendiente() {
     sincronizar_reintento(&mut b, &mut tb).unwrap();
 
     let mut a = dir.abrir("a");
-    let mut ta = TransporteGit::nuevo(url, "main".into(), ruta_a, None);
+    let mut ta = crear_transporte(url, ruta_a);
     let inf = sincronizar_reintento(&mut a, &mut ta).unwrap();
 
     assert_eq!(inf.recibidos, 1);

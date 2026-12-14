@@ -94,10 +94,10 @@ mod pruebas {
 }
 
 mod tests_entrega7 {
+    use crate::domain::ejecutar_crear_cuenta;
     use crate::sqlite_repo::RepositorioSqlite;
     use crate::sqlite_repo::entrega7_local::*;
     use std::path::PathBuf;
-    use crate::domain::ejecutar_crear_cuenta;
 
     fn crear_repo_temporal() -> (RepositorioSqlite, PathBuf) {
         let ruta = std::env::temp_dir().join(format!("e7_prueba_{}.db", uuid::Uuid::new_v4()));
@@ -170,8 +170,7 @@ mod tests_entrega7 {
         assert_eq!(repo.listar_partes_pendientes().unwrap().len(), 1);
 
         let cuenta =
-            ejecutar_crear_cuenta(&mut repo, "Banco USD", "banco", "USD", "100.00", "t")
-                .unwrap();
+            ejecutar_crear_cuenta(&mut repo, "Banco USD", "banco", "USD", "100.00", "t").unwrap();
         let aplicados = repo
             .asignar_cuenta_grupo("grp-2", cuenta.id(), "USD", "t")
             .unwrap();

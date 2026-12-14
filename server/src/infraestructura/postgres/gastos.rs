@@ -1,74 +1,43 @@
 //! Persistencia de gastos compartidos; el acceso se comprueba en cada operación.
+use crate::aplicacion::gastos::RepositorioGastos;
+pub use crate::aplicacion::gastos::{
+    Balance, ErrorGasto, GastoGuardado, GastoNuevo, ParteGuardada, ParticipanteNuevo,
+    ResultadoRegistroGasto,
+};
+impl From<sqlx::Error> for ErrorGasto {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Base(Box::new(error))
+    }
+}
+
 use crate::division::{self, Participante, Regla};
 use crate::sincronizacion_db::{self, ResultadoClave};
-use chrono::NaiveDate;
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-#[derive(Debug)]
-pub enum ErrorGasto {
-    SinAcceso,
-    Invalido(String),
-    Base(sqlx::Error),
-}
-impl From<sqlx::Error> for ErrorGasto {
-    fn from(error: sqlx::Error) -> Self {
-        Self::Base(error)
+impl RepositorioGastos for PgPool {
+    async fn es_miembro_aceptado(&self, grupo_id: Uuid, usuario_id: Uuid) -> Result<bool, ()> {
+        let es_miembro: Option<bool> = sqlx::query_scalar(
+            "SELECT es_admin FROM grupo_miembros WHERE grupo_id = $1 AND usuario_id = $2 AND estado_invitacion = 'aceptada'",
+        )
+        .bind(grupo_id)
+        .bind(usuario_id)
+        .fetch_optional(self)
+        .await
+        .map_err(|_| ())?;
+        Ok(es_miembro.is_some())
     }
-}
-#[derive(Debug)]
-pub struct ParticipanteNuevo {
-    pub usuario_id: Uuid,
-    pub valor: Option<String>,
-}
-#[derive(Debug)]
-pub struct GastoNuevo {
-    pub grupo_id: Uuid,
-    pub pagado_por: Uuid,
-    pub concepto: String,
-    pub monto: String,
-    pub fecha: NaiveDate,
-    pub regla: Regla,
-    pub participantes: Vec<ParticipanteNuevo>,
-}
-#[derive(Debug, Serialize)]
-pub struct ParteGuardada {
-    pub usuario_id: Uuid,
-    pub nombre_usuario: String,
-    pub monto: String,
-    pub recibio_residuo: Option<bool>,
-}
-#[derive(Debug, Serialize)]
-pub struct GastoGuardado {
-    pub id: Uuid,
-    pub pagado_por: Uuid,
-    pub concepto: String,
-    pub monto: String,
-    pub fecha: String,
-    pub regla: Option<String>,
-    pub partes: Vec<ParteGuardada>,
-}
-#[derive(Debug, Serialize)]
-pub struct Balance {
-    pub usuario_id: Uuid,
-    pub nombre_usuario: String,
-    pub nombre_visible: String,
-    pub pagado: String,
-    pub corresponde: String,
-    pub balance: String,
-}
 
-// Desenlace del registro de un gasto con control de idempotencia
-#[derive(Debug)]
-pub enum ResultadoRegistroGasto {
-    // Gasto recién creado y persistido junto con su clave opcional
-    Creado(GastoGuardado),
-    // Gasto previamente registrado recuperado por coincidencia exacta de clave
-    Existente(GastoGuardado),
-    // Clave ya procesada anteriormente con grupo o datos distintos
-    ConflictoIdempotencia,
+    async fn registrar_con_idempotencia(
+        &self,
+        solicitante_id: Uuid,
+        datos: GastoNuevo,
+        clave_idempotencia: Option<&str>,
+    ) -> Result<ResultadoRegistroGasto, ErrorGasto> {
+        registrar_con_idempotencia(self, solicitante_id, datos, clave_idempotencia).await
+    }
 }
 
 // Recupera un gasto existente y sus partes ordenadas dentro de la transacción
@@ -463,4 +432,3 @@ pub async fn consultar(
     tx.commit().await?;
     Ok((gastos, balances))
 }
-

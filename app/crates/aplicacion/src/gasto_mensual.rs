@@ -10,9 +10,7 @@ use cuentas_claras_dominio::{
     extraer_gastos_vigentes_del_libro, filtrar_gastos_de_categoria_en_mes,
     ids_categoria_con_subcategorias, proyectar_categorias, proyectar_presupuestos_en_mes,
 };
-use cuentas_claras_dominio::{
-    DatosConsultaGastos, reconstruir_datos_gastos, tasa_para_gasto,
-};
+use cuentas_claras_dominio::{DatosConsultaGastos, reconstruir_datos_gastos, tasa_para_gasto};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -195,8 +193,7 @@ pub(crate) fn valorar_categoria_del_libro(
     moneda: &Moneda,
     datos: &DatosConsultaGastos,
 ) -> Result<ResumenGastoMensual, ErrorDominio> {
-    let (categoria, ids) =
-        ids_categoria_con_subcategorias(categoria_id, &datos.categorias)?;
+    let (categoria, ids) = ids_categoria_con_subcategorias(categoria_id, &datos.categorias)?;
 
     // Nos quedamos con los gastos de la categoria y sus subcategorias
     let gastos = filtrar_gastos_de_categoria_en_mes(&datos.gastos, mes, &ids);

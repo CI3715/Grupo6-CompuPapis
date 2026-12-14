@@ -1,7 +1,8 @@
 //! sincronizacion_db.rs: acceso a PostgreSQL para eventos de sincronización y claves de idempotencia.
 //! Usado para consultar lotes incrementales y evitar duplicados.
 
-use crate::gastos_db::ErrorGasto;
+use crate::aplicacion::gastos::ErrorGasto;
+pub use crate::aplicacion::sincronizacion::{EventoCambioDb, EventoUsuario, PaginaCambiosDb};
 use crate::sincronizacion::{
     ErrorDestinatarios, RepositorioSincronizacion, filtrar_destinatarios_evento,
 };
@@ -166,20 +167,6 @@ pub async fn guardar_clave(
 }
 
 // Fila de un evento compartido de gasto grupal almacenado por usuario
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EventoUsuario {
-    pub id: Uuid,
-    pub posicion: i64,
-    pub tipo: String,
-    pub gasto_id: Uuid,
-    pub grupo_id: Uuid,
-    pub concepto: String,
-    pub fecha: NaiveDate,
-    pub moneda: String,
-    pub monto_parte: String,
-    pub recibio_residuo: bool,
-}
-
 // Lote paginado de eventos leídos de PostgreSQL con cursor e indicador de continuidad
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoteCambios {
@@ -289,23 +276,6 @@ type FilaCambioDb = (
     String,
     bool,
 );
-
-// Evento compartido de un usuario acompañado del nombre de su grupo
-#[allow(dead_code)]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EventoCambioDb {
-    pub evento: EventoUsuario,
-    pub grupo_nombre: String,
-}
-
-// Página de eventos ordenados de un usuario con cursor y continuidad
-#[allow(dead_code)]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PaginaCambiosDb {
-    pub eventos: Vec<EventoCambioDb>,
-    pub nuevo_cursor: i64,
-    pub hay_mas: bool,
-}
 
 // Recorta hasta cien eventos, calcula el nuevo cursor e indica continuidad
 #[allow(dead_code)]

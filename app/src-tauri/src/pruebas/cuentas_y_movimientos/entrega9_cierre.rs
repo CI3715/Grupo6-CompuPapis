@@ -1,14 +1,7 @@
 //! Pruebas de cierre para comandos Tauri y escenario completo de la Entrega 9.
 
-use crate::GeneradorUuid;
-use crate::domain::{
-    ErrorDominio, EstadoPresupuesto, Monto, RegistrarMovimiento, Reloj, RepositorioEventos,
-    ResultadoAvancePresupuesto, TipoAvisoPresupuesto, TipoMovimiento,
-    ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_cuenta_con_puertos,
-    id_categoria_historica,
-};
-use crate::sqlite_repo::RepositorioSqlite;
 use crate::AppState;
+use crate::GeneradorUuid;
 use crate::comandos::categorias::crear_categoria_jerarquica;
 use crate::comandos::cuentas::{crear_cuenta, registrar_movimiento};
 use crate::comandos::informes::consultar_informe_gastos_por_categoria;
@@ -16,6 +9,13 @@ use crate::comandos::presupuestos::{
     cambiar_presupuesto, consultar_avance_presupuestos, consultar_gasto_mensual_categoria,
     definir_presupuesto, listar_presupuestos, quitar_presupuesto,
 };
+use crate::domain::{
+    ErrorDominio, EstadoPresupuesto, Monto, RegistrarMovimiento, Reloj, RepositorioEventos,
+    ResultadoAvancePresupuesto, TipoAvisoPresupuesto, TipoMovimiento,
+    ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_cuenta_con_puertos,
+    id_categoria_historica,
+};
+use crate::sqlite_repo::RepositorioSqlite;
 use chrono::{DateTime, Local, Utc};
 use cuentas_claras_aplicacion::avisos_presupuesto::{
     ResultadoRegistroMovimiento, registrar_movimiento_con_avisos,

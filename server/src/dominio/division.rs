@@ -337,7 +337,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            partes_3.iter().map(|p| p.monto.as_str()).collect::<Vec<_>>(),
+            partes_3
+                .iter()
+                .map(|p| p.monto.as_str())
+                .collect::<Vec<_>>(),
             vec!["3.334", "3.333", "3.333"]
         );
         assert!(partes_3[0].recibio_residuo);
@@ -351,7 +354,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            partes_8.iter().map(|p| p.monto.as_str()).collect::<Vec<_>>(),
+            partes_8
+                .iter()
+                .map(|p| p.monto.as_str())
+                .collect::<Vec<_>>(),
             vec!["0.00000004", "0.00000003", "0.00000003"]
         );
         assert!(partes_8[0].recibio_residuo);

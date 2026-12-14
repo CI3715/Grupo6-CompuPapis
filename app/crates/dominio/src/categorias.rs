@@ -123,16 +123,18 @@ pub(crate) fn proyectar_categorias_ordenadas(
                     return Err(invalido());
                 }
                 for c in &mut categorias {
-                    if c.id == d.categoria_id || c.padre_id.as_deref() == Some(&d.categoria_id) {
-                        if ev.tipo == "CategoriaArchivada" {
-                            c.archivada = true;
-                        } else if ev.tipo == "CategoriaDesarchivada" {
-                            if !c.eliminada {
-                                c.archivada = false;
-                            }
-                        } else {
+                    let seleccionada = c.id == d.categoria_id;
+                    match ev.tipo.as_str() {
+                        "CategoriaArchivada" if seleccionada => c.archivada = true,
+                        "CategoriaDesarchivada" if seleccionada && !c.eliminada => {
+                            c.archivada = false;
+                        }
+                        "CategoriaEliminada"
+                            if seleccionada || c.padre_id.as_deref() == Some(&d.categoria_id) =>
+                        {
                             c.eliminada = true;
                         }
+                        _ => {}
                     }
                 }
             }

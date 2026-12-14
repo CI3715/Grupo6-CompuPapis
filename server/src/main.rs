@@ -12,7 +12,10 @@ pub use infraestructura::postgres::{
 };
 
 pub use gastos::*;
+pub use infraestructura::http::gastos::*;
+pub use infraestructura::http::sincronizacion::obtener_cambios_http;
 pub use sincronizacion::*;
+pub use sincronizacion_db::emitir_eventos_gasto;
 
 use axum::{Json, Router, routing::get};
 use serde::Serialize;
@@ -37,7 +40,7 @@ async fn ping() -> Json<PingResponse> {
 pub fn construir_app(estado: auth::State) -> Router {
     Router::new()
         .route("/ping", get(ping))
-        .route("/cambios", get(sincronizacion::obtener_cambios_http))
+        .route("/cambios", get(obtener_cambios_http))
         .with_state(estado.clone())
         .merge(grupos::routes(estado.clone()))
         .merge(social::routes(estado.clone()))

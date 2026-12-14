@@ -16,7 +16,6 @@ impl crate::domain::GeneradorIdDominio for RepositorioSqlite {
     }
 }
 
-
 impl crate::domain::HistorialSugerencias for RepositorioSqlite {
     fn historial_para_sugerencias(&self) -> Result<Vec<crate::domain::EntradaHistorial>, String> {
         let conn = self.abrir()?;

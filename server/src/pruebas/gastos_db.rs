@@ -4,9 +4,9 @@ mod tests {
     use crate::division::Regla;
     use crate::gastos_db::*;
     use chrono::NaiveDate;
+    use serde::Deserialize;
     use sqlx::{PgPool, Row};
     use uuid::Uuid;
-    use serde::Deserialize;
 
     // Modelo temporal para comprobar independencia del orden de llaves JSON
     #[derive(Deserialize)]

@@ -197,16 +197,11 @@ pub fn desarchivar_categoria_jerarquica<R: RepositorioEventos>(
         .iter()
         .find(|c| c.id == id && c.archivada)
         .ok_or_else(|| {
-            ErrorDominio::nuevo(
-                "categoria",
-                "La categoría no existe o no está archivada.",
-            )
+            ErrorDominio::nuevo("categoria", "La categoría no existe o no está archivada.")
         })?;
 
     if let Some(padre_id) = &actual.padre_id {
-        let padre_activo = categorias
-            .iter()
-            .any(|c| &c.id == padre_id && !c.archivada);
+        let padre_activo = categorias.iter().any(|c| &c.id == padre_id && !c.archivada);
         if !padre_activo {
             return Err(ErrorDominio::nuevo(
                 "categoria",

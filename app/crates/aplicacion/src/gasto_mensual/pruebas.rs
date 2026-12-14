@@ -6,11 +6,11 @@ use crate::tasas_monedas::{
 };
 use chrono::{DateTime, Utc};
 use cuentas_claras_dominio::{
-    DatosGastoDeGrupoAplicado, DatosMovimientoRegistrado, EstadoPresupuesto, GeneradorId,
-    Monto, RegistrarMovimiento, SubtotalMoneda, TipoMovimiento, catalogo_monedas,
+    DatosGastoDeGrupoAplicado, DatosMovimientoRegistrado, EstadoPresupuesto, GeneradorId, Monto,
+    RegistrarMovimiento, SubtotalMoneda, TipoMovimiento, catalogo_monedas,
     ejecutar_corregir_movimiento_con_puertos, ejecutar_crear_cuenta_con_puertos,
-    ejecutar_registrar_movimiento_con_puertos, id_categoria_historica,
-    id_derivado_evento_servidor, id_evento_gasto_grupo,
+    ejecutar_registrar_movimiento_con_puertos, id_categoria_historica, id_derivado_evento_servidor,
+    id_evento_gasto_grupo,
 };
 use std::cell::Cell;
 
@@ -263,8 +263,7 @@ fn jerarquia_categorias_padre_suma_subcategorias_y_subcategoria_solo_lo_propio()
     );
 
     let resumen_sub =
-        consultar_gasto_mensual_categoria(&repo, &sub_super.id, Some("2026-11"), &reloj)
-            .unwrap();
+        consultar_gasto_mensual_categoria(&repo, &sub_super.id, Some("2026-11"), &reloj).unwrap();
     assert_eq!(resumen_sub.cantidad_gastos, 1);
     assert_eq!(
         resumen_sub.total_en_base.unwrap().cantidad().to_string(),
@@ -391,10 +390,7 @@ fn gastos_de_grupo_usa_otros_gastos_subcategoria_explicita_y_sin_duplicar() {
     agregar_gasto_grupo(
         &mut repo,
         DatosGastoDeGrupoAplicado {
-            movimiento_id: id_derivado_evento_servidor(
-                "cuentas-claras:gasto-grupo-mov",
-                "srv-2",
-            ),
+            movimiento_id: id_derivado_evento_servidor("cuentas-claras:gasto-grupo-mov", "srv-2"),
             cuenta_id: cta_1,
             evento_servidor_id: "srv-2".to_string(),
             grupo_id: "grp-1".to_string(),
@@ -420,8 +416,7 @@ fn gastos_de_grupo_usa_otros_gastos_subcategoria_explicita_y_sin_duplicar() {
     assert!(resumen_otros.detalle[0].es_gasto_de_grupo);
 
     let resumen_sub =
-        consultar_gasto_mensual_categoria(&repo, &sub_hotel.id, Some("2026-11"), &reloj)
-            .unwrap();
+        consultar_gasto_mensual_categoria(&repo, &sub_hotel.id, Some("2026-11"), &reloj).unwrap();
     assert_eq!(resumen_sub.cantidad_gastos, 1);
     assert_eq!(
         resumen_sub.total_en_base.unwrap().cantidad().to_string(),
@@ -430,8 +425,7 @@ fn gastos_de_grupo_usa_otros_gastos_subcategoria_explicita_y_sin_duplicar() {
     assert!(resumen_sub.detalle[0].es_gasto_de_grupo);
 
     let resumen_padre =
-        consultar_gasto_mensual_categoria(&repo, &cat_viajes.id, Some("2026-11"), &reloj)
-            .unwrap();
+        consultar_gasto_mensual_categoria(&repo, &cat_viajes.id, Some("2026-11"), &reloj).unwrap();
     assert_eq!(resumen_padre.cantidad_gastos, 1);
     assert_eq!(
         resumen_padre.total_en_base.unwrap().cantidad().to_string(),
@@ -600,8 +594,7 @@ fn multiples_monedas_por_fecha_y_caso_referencia_no_alteran_pasado() {
     let ref_antes =
         consultar_gasto_mensual_categoria(&repo, &cat_ref.id, Some("2026-11"), &reloj).unwrap();
     let multi_antes =
-        consultar_gasto_mensual_categoria(&repo, &cat_multi.id, Some("2026-11"), &reloj)
-            .unwrap();
+        consultar_gasto_mensual_categoria(&repo, &cat_multi.id, Some("2026-11"), &reloj).unwrap();
     assert_eq!(
         ref_antes.total_en_base.unwrap().cantidad().to_string(),
         "26610.00"
@@ -640,8 +633,7 @@ fn multiples_monedas_por_fecha_y_caso_referencia_no_alteran_pasado() {
     let ref_despues =
         consultar_gasto_mensual_categoria(&repo, &cat_ref.id, Some("2026-11"), &reloj).unwrap();
     let multi_despues =
-        consultar_gasto_mensual_categoria(&repo, &cat_multi.id, Some("2026-11"), &reloj)
-            .unwrap();
+        consultar_gasto_mensual_categoria(&repo, &cat_multi.id, Some("2026-11"), &reloj).unwrap();
     assert_eq!(
         ref_despues.total_en_base.unwrap().cantidad().to_string(),
         "26610.00"
@@ -660,10 +652,9 @@ fn conservacion_con_valoraciones_memoria_resiste_tasa_retroactiva_y_eliminada() 
 
     ejecutar_cambiar_moneda_base(&mut repo, "VES", "disp-1", &reloj, &ids).unwrap();
     let cta_usd = crear_cuenta(&mut repo, "Dólares", "USD", &reloj, &ids);
-    let cat = crear_categoria_jerarquica(
-        &mut repo, "Equipaje", "gasto", None, "disp-1", &reloj, &ids,
-    )
-    .unwrap();
+    let cat =
+        crear_categoria_jerarquica(&mut repo, "Equipaje", "gasto", None, "disp-1", &reloj, &ids)
+            .unwrap();
 
     let tasa_inicial = ejecutar_registrar_tasa(
         &mut repo,
@@ -736,8 +727,7 @@ fn conservacion_con_valoraciones_memoria_resiste_tasa_retroactiva_y_eliminada() 
     assert_eq!(valoraciones.llamadas_guardar, 1);
 
     // La consulta normal tambien debe mantener el valor anterior
-    let resp =
-        consultar_gasto_mensual_categoria(&repo, &cat.id, Some("2026-11"), &reloj).unwrap();
+    let resp = consultar_gasto_mensual_categoria(&repo, &cat.id, Some("2026-11"), &reloj).unwrap();
 
     assert_eq!(
         resp.total_en_base.unwrap().cantidad().to_string(),
@@ -1016,8 +1006,7 @@ fn rechaza_mes_invalido_con_campo_mes() {
         consultar_gasto_mensual_categoria(&repo, "cat-1", Some("2026-13"), &reloj).unwrap_err();
     assert_eq!(err_gasto.campo, "mes");
 
-    let err_avance =
-        consultar_avance_presupuestos_mes(&repo, Some("2026-13"), &reloj).unwrap_err();
+    let err_avance = consultar_avance_presupuestos_mes(&repo, Some("2026-13"), &reloj).unwrap_err();
     assert_eq!(err_avance.campo, "mes");
 }
 
@@ -1140,14 +1129,12 @@ fn aislamiento_entre_presupuestos_del_mismo_mes_con_y_sin_tasa() {
 
     let cta_usd = crear_cuenta(&mut repo, "Dólares", "USD", &reloj, &ids);
     let cta_eur = crear_cuenta(&mut repo, "Euros", "EUR", &reloj, &ids);
-    let cat_pendiente = crear_categoria_jerarquica(
-        &mut repo, "Sin tasa", "gasto", None, "disp-1", &reloj, &ids,
-    )
-    .unwrap();
-    let cat_calculada = crear_categoria_jerarquica(
-        &mut repo, "Con tasa", "gasto", None, "disp-1", &reloj, &ids,
-    )
-    .unwrap();
+    let cat_pendiente =
+        crear_categoria_jerarquica(&mut repo, "Sin tasa", "gasto", None, "disp-1", &reloj, &ids)
+            .unwrap();
+    let cat_calculada =
+        crear_categoria_jerarquica(&mut repo, "Con tasa", "gasto", None, "disp-1", &reloj, &ids)
+            .unwrap();
 
     for cat_id in [&cat_pendiente.id, &cat_calculada.id] {
         definir_presupuesto(

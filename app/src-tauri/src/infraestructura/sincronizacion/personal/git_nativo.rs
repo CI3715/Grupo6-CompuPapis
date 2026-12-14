@@ -130,14 +130,25 @@ impl TransporteGitNativo {
                 "No se pudieron confirmar los lotes locales de sincronización.".into(),
             )
         };
+        let padre = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
         let mut indice = repo.index().map_err(|_| fallo())?;
-        indice
-            .add_all(["dispositivos"], git2::IndexAddOption::DEFAULT, None)
-            .map_err(|_| fallo())?;
+        // Rehacer el índice del clon administrado evita publicar archivos temporales
+        // o ajenos que hayan quedado preparados antes de una interrupción.
+        if let Some(padre) = &padre {
+            let arbol = padre.tree().map_err(|_| fallo())?;
+            indice.read_tree(&arbol).map_err(|_| fallo())?;
+        } else {
+            indice.clear().map_err(|_| fallo())?;
+        }
+        for lote in listar_lotes_en_carpeta(&self.directorio.join("dispositivos"))? {
+            let ruta = Path::new("dispositivos")
+                .join(lote.dispositivo_id)
+                .join(lote.nombre_archivo);
+            indice.add_path(&ruta).map_err(|_| fallo())?;
+        }
         indice.write().map_err(|_| fallo())?;
         let arbol_id = indice.write_tree().map_err(|_| fallo())?;
         let arbol = repo.find_tree(arbol_id).map_err(|_| fallo())?;
-        let padre = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
         if padre.as_ref().is_some_and(|p| p.tree_id() == arbol_id) {
             return Ok(());
         }

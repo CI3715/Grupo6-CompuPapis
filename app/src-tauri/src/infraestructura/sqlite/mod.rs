@@ -70,7 +70,6 @@ pub struct EventoCambioRecibido {
     pub incluye_centimos_redondeo: bool,
 }
 
-
 #[derive(Clone)]
 pub struct RepositorioSqlite {
     ruta_db: PathBuf,
@@ -116,7 +115,9 @@ pub(super) fn abrir_conexion(ruta: &std::path::Path) -> Result<Connection, Strin
     Ok(conn)
 }
 
-pub(super) fn iniciar_escritura(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
+pub(super) fn iniciar_escritura(
+    conn: &mut Connection,
+) -> Result<rusqlite::Transaction<'_>, String> {
     // Pedimos el permiso de escritura antes de comenzar
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -124,7 +125,6 @@ pub(super) fn iniciar_escritura(conn: &mut Connection) -> Result<rusqlite::Trans
 
     Ok(tx)
 }
-
 
 impl RepositorioSqlite {
     pub fn inicializar(ruta_db: PathBuf) -> Result<Self, String> {
@@ -174,7 +174,6 @@ impl RepositorioSqlite {
         abrir_conexion(&self.ruta_db)
     }
 
-
     pub fn dispositivo_id(&self) -> Result<String, String> {
         let conn = self.abrir()?;
         conn.query_row(
@@ -213,7 +212,6 @@ impl RepositorioSqlite {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-
 
     pub(crate) fn sql(&self, texto: &str) -> String {
         let mut resultado = texto.to_owned();
@@ -369,7 +367,6 @@ impl RepositorioSqlite {
         integridad::revisar_datos_sociales(&tx, &destino)?;
         tx.commit().map_err(|e| e.to_string())
     }
-
 }
 
 pub fn migrar_libro_anterior(

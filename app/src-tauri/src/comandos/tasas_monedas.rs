@@ -125,11 +125,7 @@ pub fn consultar_patrimonio(
         .repo
         .lock()
         .map_err(|_| ErrorDominio::nuevo("general", "Error de acceso al almacenamiento."))?;
-    domain::ejecutar_consultar_patrimonio(
-        &*repo,
-        fecha.as_deref(),
-        chrono::Utc::now().date_naive(),
-    )
+    domain::ejecutar_consultar_patrimonio(&*repo, fecha.as_deref(), chrono::Utc::now().date_naive())
 }
 
 #[tauri::command]

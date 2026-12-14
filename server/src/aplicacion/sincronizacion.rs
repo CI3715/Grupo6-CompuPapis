@@ -1,18 +1,11 @@
-//! Puerto, casos de uso, modelos de eventos y handler HTTP para GET /cambios.
-use crate::auth;
-use crate::gastos_db::ErrorGasto;
+//! Puerto y casos de uso de sincronización grupal.
+use super::gastos::ErrorGasto;
 #[cfg(test)]
 use crate::sincronizacion_db;
-pub use crate::sincronizacion_db::emitir_eventos_gasto;
-use crate::sincronizacion_db::{EventoUsuario, PaginaCambiosDb};
-use axum::{
-    Json,
-    extract::{Query, State as AxumState, rejection::QueryRejection},
-    http::{HeaderMap, StatusCode},
-};
+mod modelos;
 use chrono::NaiveDate;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+pub use modelos::*;
+use serde::Serialize;
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -121,15 +114,6 @@ pub enum ErrorDestinatarios {
 
 #[allow(dead_code)]
 impl ErrorDestinatarios {
-    pub fn codigo_http(&self) -> StatusCode {
-        match self {
-            Self::GrupoNoAccesible => StatusCode::NOT_FOUND,
-            Self::SinParticipantes
-            | Self::ParticipanteDuplicado(_)
-            | Self::ParticipanteNoMiembro(_) => StatusCode::BAD_REQUEST,
-        }
-    }
-
     pub fn a_error_gasto(self) -> ErrorGasto {
         match self {
             Self::GrupoNoAccesible => ErrorGasto::SinAcceso,
@@ -174,30 +158,9 @@ pub fn filtrar_destinatarios_evento(
 }
 
 #[allow(dead_code)]
-#[derive(Debug, Deserialize)]
-pub struct ParametrosCambios {
-    pub desde: Option<String>,
-}
-
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErrorCursorCambios {
     CursorInvalido(&'static str),
-}
-
-#[allow(dead_code)]
-impl ErrorCursorCambios {
-    pub fn a_respuesta_http(&self) -> (StatusCode, Json<Value>) {
-        match self {
-            Self::CursorInvalido(mensaje) => (
-                StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "codigo": "cursor_invalido",
-                    "mensaje": mensaje
-                })),
-            ),
-        }
-    }
 }
 
 #[allow(dead_code)]
@@ -327,118 +290,5 @@ pub async fn obtener_cambios_con_puerto<R: RepositorioSincronizacion>(
     Ok(respuesta)
 }
 
-fn error_interno_cambios() -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({
-            "codigo": "error_interno",
-            "mensaje": "No se pudo completar la operación."
-        })),
-    )
-}
-
-pub async fn obtener_cambios_http(
-    AxumState(estado): AxumState<auth::State>,
-    headers: HeaderMap,
-    parametros: Result<Query<ParametrosCambios>, QueryRejection>,
-) -> Result<(StatusCode, Json<RespuestaCambios>), (StatusCode, Json<Value>)> {
-    let usuario_id = auth::autenticar(&headers, &estado).map_err(|_| {
-        (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({
-                "codigo": "no_autorizado",
-                "mensaje": "Sesión inválida o vencida."
-            })),
-        )
-    })?;
-
-    let Query(consulta) = parametros.map_err(|_| {
-        ErrorCursorCambios::CursorInvalido("El parámetro de consulta desde es inválido.")
-            .a_respuesta_http()
-    })?;
-
-    let respuesta = obtener_cambios_con_puerto(&estado.pool, usuario_id, consulta.desde.as_deref())
-        .await
-        .map_err(|err| match err {
-            ErrorCambios::CursorInvalido(msg) => {
-                ErrorCursorCambios::CursorInvalido(msg).a_respuesta_http()
-            }
-            ErrorCambios::Interno => error_interno_cambios(),
-        })?;
-
-    Ok((StatusCode::OK, Json(respuesta)))
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::sincronizacion_db::EventoCambioDb;
-
-    struct FakeSincronizacion {
-        eventos: Vec<(Uuid, EventoCambioDb)>,
-    }
-
-    impl RepositorioSincronizacion for FakeSincronizacion {
-        async fn consultar_cambios_paginados(
-            &self,
-            usuario_id: Uuid,
-            desde: i64,
-        ) -> Result<PaginaCambiosDb, ()> {
-            let filtrados: Vec<EventoCambioDb> = self
-                .eventos
-                .iter()
-                .filter(|(uid, item)| *uid == usuario_id && item.evento.posicion > desde)
-                .map(|(_, item)| item.clone())
-                .collect();
-            Ok(sincronizacion_db::armar_pagina_cambios(filtrados, desde))
-        }
-    }
-
-    #[tokio::test]
-    async fn cambios_filtra_por_usuario_y_cursor_con_repositorio_falso() {
-        let ana = Uuid::new_v4();
-        let otro = Uuid::new_v4();
-        let grupo = Uuid::new_v4();
-        let evento = |usuario_id: Uuid, posicion: i64, concepto: &str| {
-            (
-                usuario_id,
-                EventoCambioDb {
-                    evento: EventoUsuario {
-                        id: Uuid::new_v4(),
-                        posicion,
-                        tipo: TIPO_EVENTO_GASTO_GRUPO.into(),
-                        grupo_id: grupo,
-                        gasto_id: Uuid::new_v4(),
-                        concepto: concepto.into(),
-                        fecha: NaiveDate::from_ymd_opt(2026, 10, 20).unwrap(),
-                        moneda: "USD".into(),
-                        monto_parte: "33.34".into(),
-                        recibio_residuo: true,
-                    },
-                    grupo_nombre: "Viaje".into(),
-                },
-            )
-        };
-        let repo = FakeSincronizacion {
-            eventos: vec![
-                evento(ana, 1, "Hotel"),
-                evento(otro, 2, "Ajeno"),
-                evento(ana, 3, "Cena"),
-            ],
-        };
-
-        let resp = obtener_cambios_con_puerto(&repo, ana, Some("1"))
-            .await
-            .unwrap();
-        assert_eq!(resp.usuario_id, Some(ana));
-        assert_eq!(resp.eventos.len(), 1);
-        assert_eq!(resp.eventos[0].concepto, "Cena");
-        assert_eq!(resp.nuevo_cursor, 3);
-        assert!(!resp.hay_mas);
-
-        assert!(matches!(
-            obtener_cambios_con_puerto(&repo, ana, Some("-5")).await,
-            Err(ErrorCambios::CursorInvalido(_))
-        ));
-    }
-}
+mod tests;

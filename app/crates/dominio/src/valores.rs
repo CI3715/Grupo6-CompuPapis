@@ -102,7 +102,11 @@ pub struct TasaCambio {
     #[serde(with = "rust_decimal::serde::str")]
     pub valor: Decimal,
     pub fecha: String,
-    #[serde(default, rename = "vigenteHasta", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "vigenteHasta",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub vigente_hasta: Option<String>,
     pub fuente: String,
 }
@@ -124,7 +128,12 @@ impl TasaCambio {
 
         let hasta = match NaiveDate::parse_from_str(fin, "%Y-%m-%d") {
             Ok(d) => d,
-            Err(_) => return Err(ErrorDominio::nuevo("vigenteHasta", "Revisa la fecha final.")),
+            Err(_) => {
+                return Err(ErrorDominio::nuevo(
+                    "vigenteHasta",
+                    "Revisa la fecha final.",
+                ));
+            }
         };
 
         if hasta < desde {

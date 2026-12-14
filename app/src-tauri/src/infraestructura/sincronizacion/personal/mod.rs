@@ -37,7 +37,6 @@ pub(super) fn validar_segmento_seguro(segmento: &str) -> Result<(), ErrorTranspo
     Ok(())
 }
 
-
 // =========================================================
 // CONFIGURACIÓN Y MOTOR DE SINCRONIZACIÓN INCREMENTAL
 // =========================================================

@@ -281,4 +281,3 @@ impl cuentas_claras_aplicacion::sincronizacion_personal::RepositorioSincronizaci
         RepositorioSqlite::confirmar_publicacion_sync(self, destino, lotes, ids, ultima)
     }
 }
-

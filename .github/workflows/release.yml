@@ -78,7 +78,7 @@ jobs:
       - name: Caché de Cargo
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri -> target
+          workspaces: app -> target
 
       - name: Instalar dependencias de frontend
         working-directory: app
@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          MSI_FILE=$(find app/src-tauri/target/release/bundle/msi -name "*.msi" | head -n 1)
+          MSI_FILE=$(find app/target/release/bundle/msi -type f -name "*.msi" -print -quit)
           if [[ -z "$MSI_FILE" ]]; then
             echo "::error::No se encontró el archivo .msi generado."
             exit 1
@@ -146,7 +146,7 @@ jobs:
       - name: Caché de Cargo
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri -> target
+          workspaces: app -> target
 
       - name: Instalar dependencias de frontend
         working-directory: app
@@ -164,13 +164,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          DEB_FILE=$(find app/src-tauri/target/release/bundle/deb -name "*.deb" | head -n 1)
+          DEB_FILE=$(find app/target/release/bundle/deb -type f -name "*.deb" -print -quit)
           if [[ -z "$DEB_FILE" ]]; then
             echo "::error::No se encontró el archivo .deb generado."
             exit 1
           fi
           cp "$DEB_FILE" "dist/Cuentas-Claras-${{ needs.verificar-version.outputs.version }}-linux-amd64.deb"
-          APPIMAGE_FILE=$(find app/src-tauri/target/release/bundle/appimage -name "*.AppImage" | head -n 1)
+          APPIMAGE_FILE=$(find app/target/release/bundle/appimage -type f -name "*.AppImage" -print -quit)
           if [[ -z "$APPIMAGE_FILE" ]]; then
             echo "::error::No se encontró el archivo AppImage generado."
             exit 1
@@ -237,7 +237,7 @@ jobs:
       - name: Caché de Cargo
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri -> target
+          workspaces: app -> target
 
       - name: Instalar dependencias de frontend
         working-directory: app
@@ -262,7 +262,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          RAW_APK=$(find app/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | sort | head -n 1)
+          RAW_APK=$(find app/src-tauri/gen/android/app/build/outputs/apk -type f -name "*release*.apk" -print -quit)
           if [[ -z "$RAW_APK" ]]; then
             echo "::error::No se encontró el archivo .apk generado."
             exit 1
