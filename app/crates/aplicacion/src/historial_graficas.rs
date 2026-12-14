@@ -77,16 +77,16 @@ pub fn consultar_grafica_tasas<R: RepositorioEventos>(
         };
 
         // Dejamos por fuera las tasas que no estan en el rango
-        if let Some(i) = inicio {
-            if fecha < i {
-                continue;
-            }
+        if let Some(i) = inicio
+            && fecha < i
+        {
+            continue;
         }
 
-        if let Some(f) = fin {
-            if fecha > f {
-                continue;
-            }
+        if let Some(f) = fin
+            && fecha > f
+        {
+            continue;
         }
 
         datos.push((t, fecha));
@@ -133,22 +133,20 @@ pub fn consultar_grafica_tasas<R: RepositorioEventos>(
 
     // Sacamos la posicion de cada tasa dentro de la grafica
     for (t, fecha) in datos {
-        let altura;
-
-        if minimo == maximo {
+        let altura = if minimo == maximo {
             // Si todas valen lo mismo las ponemos en el medio
-            altura = "0.5".to_string();
+            "0.5".to_string()
         } else {
             let distancia = t
                 .valor
                 .checked_sub(minimo)
                 .ok_or_else(|| ErrorDominio::nuevo("valor", "No se pudo preparar la grafica."))?;
 
-            altura = distancia
+            distancia
                 .checked_div(diferencia)
                 .ok_or_else(|| ErrorDominio::nuevo("valor", "No se pudo preparar la grafica."))?
-                .to_string();
-        }
+                .to_string()
+        };
 
         grafica.puntos.push(PuntoTasa {
             tasa: t,
