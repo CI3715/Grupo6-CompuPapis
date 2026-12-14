@@ -7,21 +7,16 @@ El libro financiero vive en SQLite en cada instalación. PostgreSQL contiene ide
 | Tabla | Propósito y campos principales | Claves e índices |
 | --- | --- | --- |
 | `eventos_libro` | Eventos inmutables: `tipo`, `momento_registro`, `dispositivo_origen`, `datos_json` | PK `id`; índice `idx_eventos_libro_tipo`; triggers impiden actualizar y borrar |
-| `config_local` | Configuración del dispositivo (`clave`, `valor`) | PK `clave` |
-| `cuentas_grupos`, `monedas_grupos`, `categorias_grupos` | Preferencias locales por grupo | PK `grupo_id` en cada tabla |
-| `pendientes_aplicar` | Partes recibidas que esperan aplicación (`gasto_id`, `grupo_id`, monto y fecha) | PK `id` |
-| `cola_gastos` | Operaciones sociales pendientes, contenido, estado y motivo | PK `clave` |
-| `estado_sincronizacion` | Estado local en pares clave/valor | PK `clave` |
+| `config_local` | Configuración del dispositivo (`clave`, `valor`, incluidos `dispositivo_id` y `libro_propietario`) | PK `clave` |
+| `cuentas_grupos`, `monedas_grupos`, `categorias_grupos` | Preferencias locales por grupo (tablas con sufijo por usuario) | PK `grupo_id` en cada tabla |
+| `pendientes_aplicar` | Partes recibidas que esperan aplicación (`gasto_id`, `grupo_id`, monto y fecha; por usuario) | PK `id` |
+| `cola_gastos` | Operaciones sociales pendientes, contenido, estado y motivo (por usuario) | PK `clave` |
+| `estado_sincronizacion` | Estado local en pares clave/valor (cursor y última sincronización; por usuario) | PK `clave` |
 | `sync_personal_lotes_leidos` | Lotes importados por destino y fecha | PK (`destino_clave`, `lote_clave`) |
 | `sync_personal_eventos_enviados` | Eventos publicados por destino | PK (`destino_clave`, `evento_id`) |
 | `sync_personal_conflictos` | Conflictos detectados y motivo | PK (`evento_id`, `tipo`) |
-| `grupo_cuentas` | Cuenta y moneda elegidas para un grupo | PK `grupo_id` |
-| `partes_pendientes` | Partes sociales pendientes de aplicar, con cursor y datos del gasto | PK `evento_servidor_id`; índice `idx_partes_pendientes_grupo` |
-| `estado_sincronizacion_grupos` | Cursor y fecha de última sincronización | PK `id`, restringida a 1 |
-| `eventos_grupo_aplicados` | Relación entre evento del servidor, movimiento y cuenta | PK `evento_servidor_id` |
-| `cola_gastos_grupo` | Operaciones sociales para reenviar y motivo de rechazo | PK `id`; `idempotency_key` única; índice `idx_cola_gastos_estado_orden` |
 
-Las tablas sociales anteriores corresponden a estructuras existentes distintas; no deben confundirse ni suponerse relacionadas mediante claves foráneas declaradas. Las cuentas, categorías, tasas y movimientos del libro se representan mediante eventos y proyecciones, no como tablas independientes en este esquema.
+Las tablas operativas de grupos llevan un sufijo por usuario para aislar sesiones en un mismo dispositivo ([ADR 032](adr/032-separacion-libros.md)). Las cuentas, categorías, tasas y movimientos del libro se representan mediante eventos y proyecciones, no como tablas independientes en este esquema.
 
 ## PostgreSQL social
 
@@ -30,11 +25,11 @@ Las tablas sociales anteriores corresponden a estructuras existentes distintas; 
 | `usuarios` | Identidad, nombre, correo y hash de contraseña | PK `id`; nombre único e índice único sobre correo normalizado |
 | `solicitudes_amistad` | Emisor, destinatario, estado y fechas | PK `id`; FK a usuarios; índice único parcial para solicitudes pendientes y otros índices de consulta |
 | `amistades` | Pares de usuarios y fecha | PK `id`; FK a usuarios; par único e índice por segundo usuario |
-| `grupos` | Nombre, moneda y creador | PK `id`; FK `creador_id` |
+| `grupos` | Nombre, moneda (`VARCHAR(5)`, `^[A-Z]{3,5}$`) y creador | PK `id`; FK `creador_id` |
 | `grupo_miembros` | Miembros, rol y estado de invitación | PK (`grupo_id`, `usuario_id`); FK a grupos y usuarios; índice por usuario |
-| `gastos` | Concepto, monto, grupo, pagador y fecha | PK `id`; FK a grupo y pagador; índices por grupo y fecha |
-| `gasto_participantes` | Parte del gasto asignada a cada usuario | PK (`gasto_id`, `usuario_id`); FK a gasto y usuario; índice por usuario |
-| `eventos_usuario` | Eventos de partes de grupo para sincronización incremental | PK `id`; FK compuesta a participantes y FK a grupo; únicos (`usuario_id`, `posicion`) y (`usuario_id`, `gasto_id`) |
+| `gastos` | Concepto, monto (`NUMERIC`, hasta 8 decimales), grupo, pagador y fecha | PK `id`; FK a grupo y pagador; índices por grupo y fecha |
+| `gasto_participantes` | Parte del gasto asignada a cada usuario (`NUMERIC`, hasta 8 decimales) | PK (`gasto_id`, `usuario_id`); FK a gasto y usuario; índice por usuario |
+| `eventos_usuario` | Eventos de partes de grupo (`moneda` `VARCHAR(5)`, `monto_parte` `NUMERIC` hasta 8 decimales) | PK `id`; FK compuesta a participantes y FK a grupo; únicos (`usuario_id`, `posicion`) y (`usuario_id`, `gasto_id`) |
 | `claves_gastos` | Idempotencia de creación de gastos | PK (`usuario_id`, `clave`); FK a usuario, grupo y gasto |
 
 ## Relaciones PostgreSQL
